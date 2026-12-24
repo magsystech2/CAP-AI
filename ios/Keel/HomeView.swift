@@ -5,6 +5,10 @@ import SwiftUI
 struct HomeView: View {
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
+    @State private var launch: EditorView.Tool?
+    @State private var choosing: EditorView.Tool?
+    @State private var pendingProject: UUID?
+    @State private var single: PhotosPickerItem?
     @State private var path: [UUID] = []
     @State private var picked: [PhotosPickerItem] = []
     @State private var filming = false
@@ -56,13 +60,15 @@ struct HomeView: View {
     private var screen: some View {
         NavigationStack(path: $path) {
             Group {
-                if tab == .profile {
+                if tab == .home { dashboard }
+                else if tab == .profile {
                     PreferencesView(replay: { introduced = false })
                 } else if library.projects.isEmpty && library.queue.isEmpty { empty } else { list }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.paper)
             .navigationTitle(tab == .home ? "CapAI" : tab.rawValue)
+            .navigationBarTitleDisplayMode(tab == .home ? .inline : .large)
             .toolbar {
                 if !library.projects.isEmpty && tab == .projects {
                     ToolbarItem(placement: .topBarLeading) {
@@ -83,13 +89,42 @@ struct HomeView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if editing.isEditing { manyButtons.padding(.horizontal, 20).padding(.bottom, 8) }
-                else if tab != .profile && !(library.projects.isEmpty && library.queue.isEmpty) { buttons.padding(.horizontal, 20).padding(.bottom, 8) }
+                else if tab != .home && tab != .profile && !(library.projects.isEmpty && library.queue.isEmpty) { buttons.padding(.horizontal, 20).padding(.bottom, 8) }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let project = library.projects.first(where: { $0.id == id }) {
-                    EditorView(project: project, library: library, studio: tab == .studio).id(id)
+                    EditorView(project: project, library: library, initial: launch ?? (tab == .studio ? .studio : nil)).id(id)
                 }
             }
+        }
+        .onChange(of: path) { _, ids in if ids.isEmpty { launch = nil } }
+        .sheet(item: $choosing, onDismiss: {
+            if let item = single {
+                single = nil
+                start(PickedVideo.load(item))
+            } else if let destination = pendingProject {
+                pendingProject = nil
+                path = [destination]
+            }
+        }) { choice in
+            NavigationStack {
+                List {
+                    PhotosPicker(selection: $single, matching: .videos, preferredItemEncoding: .current) {
+                        Label("Choose a new video", systemImage: "plus.circle.fill")
+                    }.disabled(library.isWorking)
+                    if !library.projects.isEmpty {
+                        Section("Or use a project") {
+                            ForEach(library.projects) { project in
+                                Button { launch = choice; pendingProject = project.id; choosing = nil } label: { row(project) }
+                            }
+                        }
+                    }
+                }
+                .onChange(of: single) { _, item in if item != nil { launch = choice; choosing = nil } }
+                .navigationTitle(choice.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Cancel") { choosing = nil } }
+            }.presentationDetents([.medium, .large])
         }
         .onChange(of: library.projects.map(\.id)) { _, ids in
             if ids.isEmpty { editing = .inactive; chosen = [] }
@@ -133,7 +168,7 @@ struct HomeView: View {
             start { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value }
         }
         .fullScreenCover(isPresented: .constant(importing != nil)) {
-            WorkingView(stage: library.stage ?? .copying, problem: problem) { importing?.cancel(); importing = nil; problem = nil }
+            WorkingView(stage: library.stage ?? .copying, problem: problem) { importing?.cancel(); importing = nil; problem = nil; launch = nil }
         }
         .fullScreenCover(isPresented: .constant(library.saving != nil)) { SavingView() }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { project in
@@ -163,6 +198,50 @@ struct HomeView: View {
                 guard !Task.isCancelled else { return }
                 problem = Library.explain(error)
             }
+        }
+    }
+
+    private var dashboard: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered,
+                             matching: .videos, preferredItemEncoding: .current) { NewCutLabel() }
+                    .buttonStyle(.plain).disabled(library.isWorking)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    StudioShortcut(title: "AI edit", icon: "sparkles", tint: .periwinkle) { choosing = .assist }
+                    StudioShortcut(title: "Make Shorts", icon: "rectangle.portrait.on.rectangle.portrait", tint: .mint) { choosing = .shorts }
+                    StudioShortcut(title: "Captions", icon: "captions.bubble", tint: .orange) { choosing = .captions }
+                }
+                if !library.queue.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(library.queue) { job in jobRow(job) }
+                        if library.isWorking { Button("Stop all", role: .destructive) { library.stopQueue() } }
+                    }.padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
+                }
+                if library.projects.isEmpty {
+                    Label("Your edits stay on this device. You can always go back to the original.", systemImage: "lock")
+                        .font(.subheadline).foregroundStyle(Color.muted)
+                } else {
+                    HStack {
+                        Text("Continue editing").font(.title3.bold())
+                        Spacer()
+                        Button("See all") { tab = .projects }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 146), spacing: 14)], spacing: 20) {
+                        ForEach(library.projects.prefix(6)) { project in
+                            NavigationLink(value: project.id) {
+                                PosterTile(project: project, url: library.poster(project))
+                            }.buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Rename", systemImage: "pencil") { newName = project.title; renaming = project }
+                                Button("Duplicate", systemImage: "plus.square.on.square") { library.duplicate(project) }
+                                Button("Move to folder", systemImage: "folder") { folderName = labels[project.id] ?? ""; moving = project }
+                                Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }
+                            }
+                        }
+                    }
+                }
+            }.padding(.horizontal, 18).padding(.vertical, 14).frame(maxWidth: 840)
         }
     }
 
@@ -209,18 +288,8 @@ struct HomeView: View {
     private var list: some View {
         List(selection: editing.isEditing ? $chosen : nil) {
             if !editing.isEditing && search.isEmpty {
-                if tab == .home {
-                    Section {
-                        Button { tab = .studio } label: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label("AI Studio", systemImage: "sparkles").font(.title2.bold())
-                                Text("Choose a take, describe your edit and review the changes.").foregroundStyle(Color.ink)
-                                Text(total).font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
-                            }.padding(.vertical, 10)
-                        }
-                    }.listRowBackground(LinearGradient(colors: [.brassSoft, .surface], startPoint: .topLeading, endPoint: .bottomTrailing))
-                } else if tab == .studio {
-                    Text("Choose a project to open Magic Edit, caption styles and on-device suggestions.").listRowBackground(Color.brassSoft)
+                if tab == .studio {
+                    Text("Choose a project to edit with AI, make Shorts or add layers.").listRowBackground(Color.brassSoft)
                 } else {
                     Picker("Folder", selection: $folder) {
                         Text("All projects").tag("")
@@ -253,10 +322,6 @@ struct HomeView: View {
                     }
             }
             .listRowBackground(Color.surface)
-            } header: {
-                if tab == .home && search.isEmpty { Text("Recent projects") }
-            } footer: {
-                if tab == .home && search.isEmpty { Button("All projects") { tab = .projects } }
             }
         }
         .scrollContentBackground(.hidden)
@@ -288,11 +353,6 @@ struct HomeView: View {
         let all = library.projects.filter { !active || map[$0.id] == folder }
         guard !search.isEmpty else { return tab == .home ? Array(all.prefix(5)) : all }
         return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
-    }
-
-    private var total: String {
-        let saved = library.projects.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
-        return "\(library.projects.count) \(library.projects.count == 1 ? "cut" : "cuts"), \(clock(saved)) taken out so far."
     }
 
     private var manyButtons: some View {

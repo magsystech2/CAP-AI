@@ -15,8 +15,9 @@ struct Timeline: View {
 
     private struct Shot: Identifiable { var id: Int; var clip: Int; var start: Double; var length: Double; var span: Span; var gap: Span? }
 
-    private var shots: [Shot] {
-        let plan = model.playing
+    @State private var shots: [Shot] = []
+
+    private func makeShots(_ plan: CutPlan) -> [Shot] {
         var at = 0.0
         return plan.pieces.enumerated().map { index, piece in
             defer { at += piece.span.length / plan.speed }
@@ -27,8 +28,15 @@ struct Timeline: View {
     }
 
     var body: some View {
-        let shots = shots, rows = (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
-        GeometryReader { box in
+        let rows = (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
+        VStack(spacing: 3) {
+            HStack(spacing: 5) {
+                Text(clock(model.time)).foregroundStyle(Color.brass)
+                Text("/ " + clock(model.length)).foregroundStyle(Color.muted)
+                Spacer()
+                Text(model.showsCut ? "Edited" : "Original").foregroundStyle(Color.muted)
+            }.font(.caption.monospacedDigit().weight(.medium)).padding(.horizontal, 16)
+            GeometryReader { box in
             let left = box.size.width / 2 - model.time * scale
             ZStack(alignment: .topLeading) {
                 film(shots, left: left).frame(height: 56)
@@ -39,8 +47,9 @@ struct Timeline: View {
                     }
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: 60) }
                 }
-                Capsule().fill(Color.ink).frame(width: 3, height: 64).overlay { Capsule().stroke(.white, lineWidth: 1) }
-                    .position(x: box.size.width / 2, y: 28).allowsHitTesting(false)
+                Capsule().fill(Color.ink).frame(width: 2, height: box.size.height)
+                    .shadow(color: .black, radius: 2)
+                    .position(x: box.size.width / 2, y: box.size.height / 2).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
             .contentShape(.rect)
@@ -55,6 +64,8 @@ struct Timeline: View {
             }.onEnded { _ in scaleBefore = nil })
         }
         .frame(height: model.showsCut ? 58 + 28 * Double(rows) : 58)
+        }
+        .onChange(of: model.playing, initial: true) { _, plan in shots = makeShots(plan) }
         .task(id: model.project.clips.map(\.file)) {
             for clip in model.project.clips where peaks[clip.file] == nil {
                 guard !Task.isCancelled else { return }
@@ -80,11 +91,21 @@ struct Timeline: View {
                 var inside = context
                 inside.clip(to: Path(roundedRect: CGRect(x: x, y: 0, width: width, height: size.height), cornerRadius: min(8, width / 3)))
                 inside.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(.hairline))
-                for index in max(0, Int(-x / tile))..<max(1, Int((width / tile).rounded(.up))) {
+                let first = max(0, Int(-x / tile))
+                let last = min(first + Int(size.width / tile) + 2, max(1, Int((width / tile).rounded(.up))))
+                guard first < last else { continue }
+                for index in first..<last {
                     let at = x + Double(index) * tile
                     guard at < size.width else { break }
                     let moment = shot.span.start + min(shot.length, (Double(index) + 0.5) * tile / scale) * speed
-                    guard let nearest = thumbs.min(by: { abs($0.time - moment) < abs($1.time - moment) }) else { break }
+                    guard !thumbs.isEmpty else { break }
+                    var lo = 0, hi = thumbs.count
+                    while lo < hi {
+                        let middle = (lo + hi) / 2
+                        if thumbs[middle].time < moment { lo = middle + 1 } else { hi = middle }
+                    }
+                    let a = thumbs[max(0, lo - 1)], b = thumbs[min(lo, thumbs.count - 1)]
+                    let nearest = abs(a.time - moment) <= abs(b.time - moment) ? a : b
                     let image = inside.resolve(nearest.image), fit = max(tile / image.size.width, size.height / image.size.height)
                     var cell = inside
                     cell.clip(to: Path(CGRect(x: at, y: 0, width: tile, height: size.height)))

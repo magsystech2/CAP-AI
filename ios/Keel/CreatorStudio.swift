@@ -6,6 +6,7 @@ import PhotosUI
 struct StoryStudio: View {
     let model: EditorModel
     @State private var seconds = 30
+    @State private var visibleCount = 3
     @State private var candidates: [StoryIdea] = []
     @State private var snapshot: Project?
     @State private var status = ""
@@ -19,14 +20,14 @@ struct StoryStudio: View {
                     ForEach([15, 30, 60], id: \.self) { Text("\($0)s").tag($0) }
                 }.pickerStyle(.segmented).disabled(ranking)
                 if !candidates.isEmpty {
-                    Button(ranking ? "Ranking…" : "Choose up to three with on-device AI") { ranking = true }
+                    Button(ranking ? "Ranking…" : "Find my best moments") { ranking = true }
                         .disabled(ranking || candidates.count < 2)
                 }
                 if !status.isEmpty { Text(status) }
             } footer: {
-                Text("Local suggestions favor questions, numbers and complete sentences. AI can rank the first 12 by opening and payoff. Locked words must fit in the same section.")
+                Text("Choose a length. Save any idea as a new draft.")
             }
-            ForEach(candidates) { idea in
+            ForEach(candidates.prefix(visibleCount)) { idea in
                 Section {
                     Text(idea.text).lineLimit(8)
                     Button(saved.contains(idea.id) ? "Saved in Projects" : "Save vertical draft") {
@@ -49,11 +50,13 @@ struct StoryStudio: View {
                     }.disabled(saved.contains(idea.id) || ranking)
                 }
             }
+            if candidates.count > visibleCount { Button("Show more ideas") { visibleCount += 6 } }
             Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption)
         }
-        .navigationTitle("Story Studio")
+        .navigationTitle("Make Shorts")
         .task(id: seconds) {
             let p = model.project, duration = Double(seconds)
+            visibleCount = 3
             candidates = []
             saved = []
             status = "Finding sections…"
@@ -70,8 +73,10 @@ struct StoryStudio: View {
                 let choices = try await StoryIdea.rank(candidates)
                 try Task.checkCancellation()
                 guard !choices.isEmpty else { status = "No AI matches. Showing local suggestions."; return }
-                candidates = choices
-                status = "On-device picks · strongest opening first"
+                let selected = Set(choices.map(\.id))
+                candidates = choices + candidates.filter { !selected.contains($0.id) }
+                visibleCount = choices.count
+                status = "Top picks · " + String(choices.count)
             } catch { status = "AI unavailable. Local suggestions remain available." }
         }
     }

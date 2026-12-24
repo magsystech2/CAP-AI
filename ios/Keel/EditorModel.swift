@@ -31,6 +31,7 @@ final class EditorModel {
     private(set) var playing = CutPlan(pieces: [])
     private(set) var thumbs: [(time: Double, image: Image)] = []
     private var thumbed = 0
+    @ObservationIgnored private var thumbnailTask: Task<Void, Never>?
     private var history: [Project] = []
     private var undone: [Project] = []
     private var lastChange: (key: String, at: Date)?
@@ -87,6 +88,10 @@ final class EditorModel {
         if let clock = observers.first { player.removeTimeObserver(clock) }
         if observers.count > 1 { NotificationCenter.default.removeObserver(observers[1]) }
         observers = []
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        thumbs = []
+        thumbed = 0
         building?.cancel()
         cancelExport()
     }
@@ -173,8 +178,11 @@ final class EditorModel {
         let clips = Array(project.clips.enumerated().dropFirst(thumbed))
         guard !clips.isEmpty else { return }
         thumbed = project.clips.count
-        Task {
+        let prior = thumbnailTask
+        thumbnailTask = Task {
+            await withTaskCancellationHandler { await prior?.value } onCancel: { prior?.cancel() }
             for (_, clip) in clips {
+                guard !Task.isCancelled else { return }
                 let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file(clip.file)))
                 maker.appliesPreferredTrackTransform = true
                 maker.maximumSize = CGSize(width: 160, height: 160)
@@ -182,7 +190,14 @@ final class EditorModel {
                 let step = max(0.75, clip.info.duration / 100)
                 let times = stride(from: step / 2, to: clip.info.duration, by: step).map { CMTime(seconds: $0, preferredTimescale: 600) }
                 for await result in maker.images(for: times) {
-                    if case .success(let asked, let image, _) = result { thumbs.append((clip.start + asked.seconds, Image(decorative: image, scale: 1))) }
+                    guard !Task.isCancelled else { maker.cancelAllCGImageGeneration(); return }
+                    if case .success(let asked, let image, _) = result {
+                        let time = clip.start + asked.seconds
+                        let item = (time, Image(decorative: image, scale: 1))
+                        if let last = thumbs.last, last.time > time {
+                            thumbs.insert(item, at: thumbs.firstIndex { $0.time > time } ?? thumbs.count)
+                        } else { thumbs.append(item) }
+                    }
                 }
             }
         }

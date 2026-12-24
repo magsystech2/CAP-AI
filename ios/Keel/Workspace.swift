@@ -26,10 +26,10 @@ struct WorkspaceBar: View {
                 Button {
                     if item == .camera { record() } else { selection = item }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 5) {
                         Image(systemName: item.icon).font(.headline)
                             .foregroundStyle(item == .camera ? Color.paper : selection == item ? Color.brass : Color.muted)
-                            .frame(width: 46, height: 30)
+                            .frame(width: 48, height: 32)
                             .background(item == .camera ? Color.brass : Color.clear, in: .capsule)
                         Text(item.rawValue).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
                     }.frame(maxWidth: .infinity, minHeight: 52)
@@ -38,7 +38,7 @@ struct WorkspaceBar: View {
                 .foregroundStyle(selection == item ? Color.brass : Color.muted)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
             }
-        }.padding(.vertical, 6).background(.ultraThinMaterial)
+        }.padding(.vertical, 7).background(.ultraThinMaterial).overlay(alignment: .top) { Color.hairline.opacity(0.4).frame(height: 1) }
     }
 }
 
@@ -83,32 +83,43 @@ struct ArrangeView: View {
 
 struct IntroView: View {
     let finish: () -> Void
-    @State private var edited = false
+    @State private var edited = true
     @State private var keepPause = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Label("CapAI", systemImage: "sparkles").foregroundStyle(Color.brass).font(.headline)
-                    Text("Keep the story.\nChoose the cuts.").font(.largeTitle.bold())
-                    Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
-                    VStack(alignment: .leading, spacing: 16) {
-                        Picker("Sample", selection: $edited) {
-                            Text("Original").tag(false)
-                            Text("Cut").tag(true)
+                VStack(alignment: .leading, spacing: 24) {
+                    ZStack(alignment: .leading) {
+                        LinearGradient(colors: [.mint, .brass, .periwinkle], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        CutRibbon()
+                        Image(systemName: "scissors").font(.system(size: 38, weight: .medium))
+                            .foregroundStyle(Color.paper).padding(24)
+                    }.frame(height: 132).clipShape(.rect(cornerRadius: 24)).accessibilityHidden(true)
+                    Text("Edit your video by tapping words.").font(.largeTitle.bold()).tracking(-0.7)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Picker("Example", selection: $edited) {
+                            Text("Original · 0:08").tag(false)
+                            Text("Edited · " + (keepPause ? "0:06" : "0:04")).tag(true)
                         }.pickerStyle(.segmented)
                         Text("Um, let’s…").strikethrough(edited).foregroundStyle(edited ? Color.muted : Color.ink)
                         Text("Let’s walk through")
-                        Button(!edited ? "2s pause" : keepPause ? "Remove 2s pause" : "Restore 2s pause") { keepPause.toggle() }
-                            .buttonStyle(.bordered).disabled(!edited)
+                        Button { keepPause.toggle() } label: {
+                            Label(edited && !keepPause ? "Restore 2s pause" : "2s pause", systemImage: edited && !keepPause ? "plus" : "pause.fill")
+                        }.buttonStyle(.bordered).disabled(!edited)
                         Text("the new studio.")
-                        Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).background(Color.surface, in: .rect(cornerRadius: 20))
-                    Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").foregroundStyle(Color.paper) }.buttonStyle(.borderedProminent).controlSize(.large)
-                }.padding(24)
-            }.background(Color.paper)
+                    Text("CapAI suggests cuts. Tap a crossed-out word to bring it back. Your original stays untouched.")
+                        .foregroundStyle(Color.muted)
+                }.padding(22)
+            }
+            .background(Color.paper)
+            .safeAreaInset(edge: .bottom) {
+                Button(action: finish) {
+                    Text("Get started").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(Color.paper)
+                }.buttonStyle(.borderedProminent).controlSize(.large).padding(18).background(Color.paper)
+            }
+            .navigationTitle("CapAI").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Skip", action: finish) }
         }
     }

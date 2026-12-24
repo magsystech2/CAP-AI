@@ -13,6 +13,7 @@ struct KeelApp: App {
 }
 
 extension Color {
+    static let periwinkle = Color(red: 0.66, green: 0.63, blue: 1)
     static let paper = Color(red: 0.047, green: 0.055, blue: 0.078)
     static let surface = Color(red: 0.094, green: 0.108, blue: 0.145)
     static let ink = Color(white: 0.97)

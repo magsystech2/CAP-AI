@@ -8,6 +8,8 @@ struct ReviewTools: View {
     @State private var report: CutReview?
     @State private var peaks: [String] = []
     @State private var scanning = false
+    @State private var detecting = false
+    @State private var beatNote = ""
     @State private var bpm = 120
     @State private var offset = 0.0
 
@@ -30,11 +32,32 @@ struct ReviewTools: View {
             Section("Speech mix") {
                 Button("Balance speech and background music") { model.update { $0.balanceSpeech() } }
                 Text("Reduces room tone in speech gaps, turns on music ducking and caps music at 28%.").font(.caption)
+                if model.project.finish.quietPauses == true && model.project.hasTranscript {
+                    let amount = 1 - (model.project.finish.gapLevel ?? 0.2)
+                    Dial(title: "Reduce noise in pauses", value: amount, range: 0...1, shown: "\(Int(amount * 100))%") { value in
+                        model.update("gapLevel") { $0.finish.gapLevel = 1 - value }
+                    }
+                }
                 Button(scanning ? "Stop scan" : "Scan original audio") { scanning.toggle() }
                 ForEach(peaks, id: \.self) { Text($0) }
                 Text("Sample peaks use the original 16 kHz mono downmix. They do not measure the final mix.").font(.caption)
             }
             Section("Align graphics to a beat") {
+                if let music = model.project.sounds.first(where: { $0.kind == .music }) {
+                    Button(detecting ? "Cancel detection" : "Find beat in " + music.title) { detecting.toggle() }
+                        .task(id: detecting) {
+                            guard detecting else { return }
+                            defer { detecting = false }
+                            let estimate = try? await PulseEstimate.analyze(model.file(music.file))
+                            guard !Task.isCancelled else { return }
+                            if let estimate {
+                                bpm = estimate.bpm
+                                offset = estimate.offset
+                                beatNote = "Estimated tempo. Check it before snapping."
+                            } else { beatNote = "No steady beat found. Set the tempo manually." }
+                        }
+                    if !beatNote.isEmpty { Text(beatNote).font(.caption) }
+                }
                 Stepper("\(bpm) BPM", value: $bpm, in: 30...300)
                 Dial(title: "First beat", value: offset, range: 0...2, shown: String(format: "%.2f s", offset)) { offset = $0 }
                 Button("Snap titles, images and inset videos") {
