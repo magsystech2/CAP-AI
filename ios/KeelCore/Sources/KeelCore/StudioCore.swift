@@ -47,6 +47,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
     case tall = "Vertical crop"
     case black = "Replace background with black"
     case quiet = "Reduce room tone in speech gaps"
+    case animated = "Animate highlighted captions"
     case noCaptions = "Turn captions off"
 
     /// The menu line the on-device model reads.
@@ -64,6 +65,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         case .tall: "Vertical crop only"
         case .black: "Remove the background, make it black"
         case .quiet: "Reduce noise, hiss and room tone between sentences"
+        case .animated: "Animate captions or subtitles with a pop"
         case .noCaptions: "Turn captions off"
         }
     }
@@ -99,6 +101,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         case .tall: p.finish.shape = .tall
         case .black: p.finish.replaceBackground = true; p.finish.portraitBlur = false
         case .quiet: p.finish.quietPauses = true
+        case .animated: p.look.style = .pop; p.look.motion = .pop
         case .noCaptions: p.look.style = .off
         }
     }
@@ -110,7 +113,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         case .square, .tall: 1
         case .blur, .black: 2
         case .loose, .tight: 3
-        case .captions, .noCaptions: 4
+        case .captions, .animated, .noCaptions: 4
         case .duck: 5
         case .quiet: 6
         }
@@ -127,6 +130,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         case .duck: ["music", "song", "duck"]
         case .quiet: ["nois", "hiss", "hum", "room", "quiet", "tone"]
         case .captions: ["caption", "subtitle", "highlight", "word", "text"]
+        case .animated: ["animat", "bounc", "pop"]
         case .noCaptions: ["caption", "subtitle"]
         case .square: ["square", "1:1"]
         case .tall: ["vertical", "tall", "9:16", "portrait"]
@@ -145,6 +149,16 @@ public enum StudioAction: String, CaseIterable, Sendable {
             return groups.insert(action.group).inserted
         }
         return fit.filter { $0.group == 0 } + fit.filter { $0.group != 0 }
+    }
+
+    /// Follow-ups replace only competing requests. Apply the broad style before overrides.
+    public static func refining(_ current: [StudioAction], with additions: [StudioAction]) -> [StudioAction] {
+        var result = current
+        for action in additions {
+            result.removeAll { $0.group == action.group }
+            result.append(action)
+        }
+        return result.filter { $0.group == 0 } + result.filter { $0.group != 0 }
     }
 
     /// Naming the wishes before choosing numbers makes the small model far more accurate.
@@ -234,5 +248,33 @@ extension Project {
         return captions(plan).enumerated().map { index, line in
             "\(index + 1)\n\(stamp(line.start)) --> \(stamp(line.end))\n\(line.text)\n"
         }.joined(separator: "\n")
+    }
+}
+
+/// Versions share the source clips. Only the chosen version enters the undo history.
+public enum CutVersion: String, CaseIterable, Sendable {
+    case natural = "Natural"
+    case balanced = "Balanced"
+    case quick = "Quick"
+
+    public func make(from source: Project) -> Project {
+        var result = source
+        switch self {
+        case .natural:
+            result.edits.tightness = .loose
+            result.finish.zoom = .off
+        case .balanced:
+            result.edits.tightness = .standard
+            result.finish.zoom = .smooth
+        case .quick:
+            result.edits.tightness = .tight
+            result.finish.zoom = .punch
+            if source.hasTranscript && source.look.style != .off {
+                result.look.style = .pop
+                result.look.motion = .pop
+                result.look.perLine = 3
+            }
+        }
+        return result
     }
 }

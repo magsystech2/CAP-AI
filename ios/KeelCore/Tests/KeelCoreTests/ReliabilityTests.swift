@@ -118,3 +118,64 @@ private func shelf(_ body: (RecordingShelf, URL) async throws -> Void) async thr
     info.duration += 1
     #expect(!it.hasRoom(for: info))
 }
+
+private func unread(_ lengths: [Double]) -> Project {
+    func clip(_ index: Int) -> Clip { Clip(file: "\(index).mov", info: SourceInfo(duration: lengths[index], width: 1080, height: 1920, fps: 1000)) }
+    var it = Project(title: "t", clip: clip(0), take: .silent(lengths[0]), hasTranscript: false, hearsFillers: false)
+    it.deferredSpeech = true
+    for index in lengths.indices.dropFirst() { it.add(clip(index), .silent(lengths[index]), heard: nil) }
+    it.keepEverything()
+    return it
+}
+private func same(_ a: CutPlan, _ b: CutPlan) -> Bool {
+    a.pieces.count == b.pieces.count && zip(a.pieces, b.pieces).allSatisfy { $0.clip == $1.clip && near($0.span.start, $1.span.start) && near($0.span.end, $1.span.end) }
+}
+
+@Test func readingLaterCutsNothing() throws {
+    let read = say("um the lid | the lid seals tight | | today")
+    var it = unread([read.duration])
+    #expect(it.plan.pieces.count == 1 && !it.hasOwnCuts)
+    let saved = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(it))
+    #expect(saved.deferredSpeech == true)
+    let before = it.plan
+    let used = it.use([(clip: it.clips[0], take: read, heard: true)])
+    #expect(used && it.deferredSpeech == nil && it.hasTranscript && same(it.plan, before))
+    #expect(captionWords(it) == ["um", "the", "lid", "the", "lid", "seals", "tight", "today"])
+}
+
+@Test func readingLaterKeepsCutsMadeByEye() {
+    let one = say("um the lid seals | | tight today for real | friends and more words"), two = say("another clip | with words")
+    var it = unread([one.duration, two.duration])
+    // Inside a word, inside a pause, and inside a word again.
+    for at in [0.75, 1.9, 4.0] { it.divide(at: at) }
+    it.keep(it.scenes[1], false)
+    it.moveScenes(IndexSet(integer: 3), to: 0)
+    it.trim(it.scenes[1].id, start: 0.2, end: 0.1)
+    let locked = it.scenes[3].first
+    it.edits.locked.insert(locked)
+    let before = it.plan, clips = it.clips
+    let used = it.use([(clip: clips[0], take: one, heard: true), (clip: clips[1], take: two, heard: true)])
+    #expect(used && it.deferredSpeech == nil)
+    #expect(same(it.plan, before), "\(before.pieces) \(it.plan.pieces)")
+    #expect(!it.edits.locked.isEmpty && Set(it.take.words.map(\.id)).count == it.take.words.count)
+}
+
+@Test func readingLaterKeepsAnyCut() {
+    var random = SystemRandomNumberGenerator()
+    let one = say("um the lid seals | tight today | | for real friends | and so many more words | here um now")
+    for _ in 0..<200 {
+        var it = unread([one.duration])
+        var edges: [Double] = []
+        for _ in 0..<4 {
+            let at = Double.random(in: 0.2...(one.duration - 0.2), using: &random)
+            // An edge a hair from a word's own edge moves to it, less than a frame away.
+            guard one.words.allSatisfy({ abs($0.start - at) > 0.021 && abs($0.end - at) > 0.021 }) else { continue }
+            if it.canDivide(at: at) { it.divide(at: at); edges.append(at) }
+        }
+        let scenes = it.scenes
+        if scenes.count > 2 { it.keep(scenes[Int.random(in: 0..<scenes.count, using: &random)], false); it.moveScenes(IndexSet(integer: 0), to: scenes.count) }
+        let before = it.plan
+        _ = it.use([(clip: it.clips[0], take: one, heard: true)])
+        #expect(same(it.plan, before), "\(edges) \(before.pieces) \(it.plan.pieces)")
+    }
+}

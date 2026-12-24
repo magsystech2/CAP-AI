@@ -170,6 +170,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var brief = ""
     /// False when speech could not be read, so only pauses are marked.
     public var hasTranscript: Bool
+    /// Plain imports use one editable shot per clip until speech is requested.
+    public var deferredSpeech: Bool?
     /// False on phones whose speech model leaves out "um" and "uh".
     public var hearsFillers: Bool
     /// When this version was last saved to Photos.
@@ -204,6 +206,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
         brief = try box.decodeIfPresent(String.self, forKey: .brief) ?? ""
+        deferredSpeech = try box.decodeIfPresent(Bool.self, forKey: .deferredSpeech)
         hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)
@@ -257,19 +260,70 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var hasOwnCuts: Bool {
         var untouched = Edits()
         untouched.tightness = edits.tightness
+        if deferredSpeech == true {
+            for word in take.words { untouched.keep[word.id] = true }
+        }
         return edits != untouched
     }
 
-    /// Puts in newly read words and keeps everything else. The cuts belong to the old words, so they start over.
+    /// Puts in newly read words and keeps everything else. The cuts belong to the old words, so they start over,
+    /// unless the video was never read: those cuts were made by eye and stay where they are.
     /// False, with nothing changed, when the clips are no longer the ones that were read.
     public mutating func use(_ reads: [(clip: Clip, take: Take, heard: Bool?)]) -> Bool {
         guard let first = reads.first, reads.map(\.clip.file) == clips.map(\.file) else { return false }
         var fresh = Project(title: title, clip: first.clip, take: first.take, hasTranscript: first.heard != nil, hearsFillers: first.heard ?? false)
         for read in reads.dropFirst() { fresh.add(read.clip, read.take, heard: read.heard) }
-        (clips, take, hasTranscript, hearsFillers) = (fresh.clips, fresh.take, fresh.hasTranscript, fresh.hearsFillers)
         fresh.edits.tightness = edits.tightness
-        edits = fresh.edits
+        if deferredSpeech == true { fresh.carryCuts(from: self) }
+        (clips, take, hasTranscript, hearsFillers) = (fresh.clips, fresh.take, fresh.hasTranscript, fresh.hearsFillers)
+        (edits, deferredSpeech) = (fresh.edits, nil)
         return true
+    }
+
+    /// Repeats cuts made before the words were known. Every edge lands on the same moment, and nothing else is cut.
+    private mutating func carryCuts(from old: Project) {
+        let parts = old.take.words, kept = Dictionary(uniqueKeysWithValues: zip(parts.map(\.id), old.take.kept(old.edits)))
+        // An edge can fall inside a word. The larger side keeps the text, and the other counts as sound.
+        for edge in parts.dropFirst().map(\.start) {
+            guard let index = take.words.firstIndex(where: { edge - $0.start > 0.02 && $0.end - edge > 0.02 }) else { continue }
+            var head = take.words[index], tail = head
+            (head.end, tail.start) = (edge, edge)
+            if head.kind == .word {
+                if head.length >= tail.length { (tail.kind, tail.text, tail.auto) = (.sound, "", nil) }
+                else { (head.kind, head.text, head.auto) = (.sound, "", nil) }
+            }
+            take.words.replaceSubrange(index...index, with: [head, tail])
+        }
+        for index in take.words.indices { take.words[index].id = index }
+        guard old.hasOwnCuts else { keepEverything(); return }
+
+        func inside(_ part: Word) -> [Word] {
+            take.words.filter { let middle = ($0.start + $0.end) / 2; return middle >= part.start && middle < part.end }
+        }
+        for part in parts {
+            for word in inside(part) {
+                if kept[part.id] != true { edits.keep[word.id] = false }
+                else if word.kind == .pause || word.auto != nil { edits.keep[word.id] = true }
+                if old.edits.locked.contains(part.id) { edits.locked.insert(word.id) }
+            }
+        }
+        let filmed = Set(take.filmedScenes(clips: clips).map(\.first))
+        var list: [Scene] = []
+        for scene in old.scenes {
+            let ids = old.take.words(in: scene).flatMap(inside).map(\.id)
+            guard let first = ids.min(), let last = ids.max() else { continue }
+            var whole = Scene(first, last)
+            (whole.trimStart, whole.trimEnd) = (scene.trimStart, scene.trimEnd)
+            guard scene.trimStart == 0, scene.trimEnd == 0 else { list.append(whole); continue }
+            // Long talk still reads as separate lines. A sliver never stands alone, because the cut would drop it.
+            var starts = [first]
+            for id in (first...last).dropFirst() where filmed.contains(id) {
+                let at = take.words[id].start
+                if at - take.words[starts[starts.count - 1]].start >= 0.1, take.words[last].end - at >= 0.1 { starts.append(id) }
+            }
+            for (index, start) in starts.enumerated() { list.append(Scene(start, index + 1 < starts.count ? starts[index + 1] - 1 : last)) }
+        }
+        edits.scenes = list
     }
 
     /// Adds a clip with what was heard in it. Nil means its words couldn't be read, or it has no sound.

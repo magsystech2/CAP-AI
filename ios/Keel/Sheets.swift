@@ -8,6 +8,7 @@ struct CaptionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
                 if model.project.look.style != .off {
                     Section { NavigationLink { CaptionList(model: model) } label: { Label("Read and correct captions", systemImage: "text.bubble") } }
                 }
@@ -18,6 +19,13 @@ struct CaptionSheet: View {
                 } footer: { Text("Pop lights up each word as it is said.") }
                 if model.project.look.style != .off {
                     Section {
+                        Picker("Animation", selection: Binding(get: { model.project.look.motion }, set: { motion in
+                            model.update { $0.look.motion = motion }
+                        })) {
+                            ForEach([Motion.none, .fade, .pop, .rise], id: \.self) { motion in
+                                Text(motion.rawValue.capitalized).tag(motion)
+                            }
+                        }
                         choice("Position", \.place) { $0.rawValue.capitalized }
                         choice("Size", \.size) { $0.rawValue.capitalized }
                         Picker("Font", selection: Binding(get: { model.project.look.face }, set: { face in model.update { $0.look.face = face } })) { ForEach(Face.allCases) { Text($0.rawValue.capitalized).tag($0) } }

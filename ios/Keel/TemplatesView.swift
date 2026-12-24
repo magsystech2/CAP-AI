@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import KeelCore
 import PhotosUI
 import SwiftUI
@@ -220,28 +221,32 @@ private struct TemplateViewer: View {
         self.fill = fill
         _now = State(initialValue: first)
     }
+    /// The room the title and buttons take, which grows with the text size.
+    @State private var controlsHeight: CGFloat = 170
 
     private var saved = SavedTemplates()
     private var place: Int { (all.firstIndex(of: now) ?? 0) + 1 }
 
     var body: some View {
-        GeometryReader { screen in
-            let size = screen.size
+        GeometryReader { safe in
+            let edges = safe.safeAreaInsets
+            let size = CGSize(width: safe.size.width + edges.leading + edges.trailing, height: safe.size.height + edges.top + edges.bottom)
+            // Phones are taller than the videos, so each one is shown whole between the counter and its title.
+            let tall = max(120, min(safe.size.height - controlsHeight - 12, (size.width - 24) * 16 / 9))
             ZStack(alignment: .top) {
                 // The one shown, and its neighbors waiting on the side the finger moves along.
                 ForEach(all.enumerated().filter { abs($0.offset - (place - 1)) < 2 }, id: \.element) { index, template in
                     let steps = CGFloat(index - (place - 1))
-                    let large = max(size.width, size.height * 9 / 16)
                     ZStack(alignment: .top) {
-                        TemplatePreview(template: template, plays: template == now && !template.fillsPage, corner: 0)
-                            .frame(width: large, height: size.height).blur(radius: template.fillsPage ? 40 : 0)
-                        // Its words sit at the edges, so it is shown whole, between the counter and the buttons.
-                        if template.fillsPage {
-                            TemplatePreview(template: template, plays: template == now, corner: 0)
-                                .frame(width: size.width, height: size.width * 16 / 9)
-                                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05), .init(color: .black, location: 0.95), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                                .offset(y: size.height * 0.062)
+                        // The same picture, out of focus, fills the rest of the screen.
+                        if let image = TemplatePreview.picture(template) {
+                            Image(uiImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height)
+                                .blur(radius: 40, opaque: true).overlay(Color.black.opacity(0.35)).accessibilityHidden(true)
                         }
+                        TemplatePreview(template: template, plays: template == now)
+                            .frame(width: tall * 9 / 16, height: tall)
+                            .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                            .padding(.top, edges.top + 4)
                     }
                         .frame(width: size.width, height: size.height).clipped()
                         .offset(x: upright ? 0 : steps * size.width + pull, y: upright ? steps * size.height + pull : 0)
@@ -268,11 +273,10 @@ private struct TemplateViewer: View {
                     dragging = false
                     withAnimation(.snappy(duration: 0.3)) { pull = 0 }
                 })
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
-        .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150).ignoresSafeArea().allowsHitTesting(false) }
-        .overlay(alignment: .bottom) { controls }
+        .overlay(alignment: .bottom) { controls.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).shadow(radius: 3) } }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -288,7 +292,7 @@ private struct TemplateViewer: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(now.title).font(.title2.bold())
+                Text(now.title).font(.title3.bold())
                 Text(now.detail).font(.subheadline)
                 HStack(spacing: 14) {
                     Label("\(now.seconds) sec", systemImage: "clock")
@@ -304,7 +308,7 @@ private struct TemplateViewer: View {
                 if all.indices.contains(at) { now = all[at] }
             }
             HStack(spacing: 12) {
-                PhotosPicker(selection: $picks, maxSelectionCount: now.most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 54).background(Color.accentColor, in: .capsule)
                 }
@@ -317,8 +321,8 @@ private struct TemplateViewer: View {
                 .sensoryFeedback(.selection, trigger: saved.has(now))
             }
         }
-        .padding(.horizontal, 20).padding(.top, 70).padding(.bottom, 8)
-        .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
+        .padding(.horizontal, 20).padding(.bottom, 8)
+        .background { LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
     }
 }
 
@@ -345,7 +349,6 @@ extension Template {
 }
 
 private extension Template {
-    var fillsPage: Bool { [.birthday, .holiday, .product].contains(self) }
     var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
     /// The most pictures to offer. Big words can grow with its sentence.
     var most: Int { self == .bigWords ? 10 : room(lines.map(\.text)) }
@@ -403,6 +406,8 @@ private struct TemplatePage: View {
     @State private var loading: Task<Void, Never>?
     @State private var missing = 0
     @State private var sound = false
+    @State private var previewing = false
+    @State private var previousOrder: [UUID]?
     @State private var handedOver = false
     /// The photo being worked on, if any.
     @State private var fixing: UUID?
@@ -420,8 +425,18 @@ private struct TemplatePage: View {
     var body: some View {
         Form {
             Section {
-                if !items.isEmpty { strip }
-                PhotosPicker(selection: $picks, maxSelectionCount: template == .bigWords ? 10 : spots, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                if !items.isEmpty {
+                    strip
+                    if items.count > 1 {
+                        Button(previousOrder == nil ? "Pick for me" : "Restore order",
+                               systemImage: previousOrder == nil ? "wand.and.stars" : "arrow.uturn.backward") {
+                            arrange()
+                        }.disabled(loading != nil || fixing != nil)
+                    }
+                    Button("Preview with my media", systemImage: "play.rectangle") { previewing = true }
+                        .disabled(loading != nil || fixing != nil)
+                }
+                PhotosPicker(selection: $picks, maxSelectionCount: (template == .bigWords ? 10 : spots) + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
                         Label(items.isEmpty ? "Choose photos and videos" : "Choose again", systemImage: "photo.on.rectangle.angled")
                         if loading != nil { Spacer(); ProgressView() }
@@ -446,6 +461,9 @@ private struct TemplatePage: View {
         .scrollContentBackground(.hidden).background(Color.paper)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $previewing) {
+            TrendFramePreview(order: TemplateOrder(template: template, texts: texts, items: items, sound: sound))
+        }
         .safeAreaInset(edge: .bottom) {
             Button {
                 handedOver = true
@@ -463,11 +481,29 @@ private struct TemplatePage: View {
         }
     }
 
+    private func arrange() {
+        if let previousOrder {
+            let current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            items = previousOrder.compactMap { current[$0] }
+            self.previousOrder = nil
+            return
+        }
+        let candidates: [(duration: Double?, aspect: Double)] = items.map { item in
+            let size = item.picture.size
+            return (item.isPhoto ? nil : item.length, Double(size.width / max(1, size.height)))
+        }
+        previousOrder = items.map(\.id)
+        let order = template.arrangement(texts, candidates: candidates)
+        let original = items
+        items = order.map { original[$0] }
+    }
+
     private var count: String {
         var text = spots == 1 ? "Uses one." : "Uses up to \(spots)."
         if !items.isEmpty, items.count < spots { text = "\(items.count) of \(spots) chosen. They repeat to fill the rest." }
         if items.count > spots { text = spots == 1 ? "Only the first one is used." : "Only the first \(spots) fit." }
         if items.contains(where: \.isPhoto) { text += " Tap a photo to restore it, change its look or move it." } else if items.count > 1 { text += " Tap a video to move or remove it." }
+        if items.count > 1 { text += " Pick for me matches framing and clip length." }
         if missing > 0 { text += " \(missing) couldn't be opened." }
         return text
     }
@@ -540,7 +576,54 @@ private struct TemplatePage: View {
     }
 
     private func clear() {
+        previousOrder = nil
         for item in items { item.remove() }
         items = []
+    }
+}
+
+/// The same composition as Make video, without creating a library project.
+private struct TrendFramePreview: View {
+    let order: TemplateOrder
+    @Environment(\.dismiss) private var dismiss
+    @State private var player = AVPlayer()
+    @State private var folder: URL?
+    @State private var failure = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if failure {
+                    ContentUnavailableView("Couldn't preview", systemImage: "film",
+                        description: Text("Check your media and available space. Your choices are still here."))
+                } else if folder != nil {
+                    VideoPlayer(player: player)
+                } else { ProgressView("Preparing preview…") }
+            }
+            .navigationTitle(order.template.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task {
+            let home = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+                let project = try await Library.assemble(order, in: home, preview: true)
+                let movie = try await previewMovie(project, folder: home)
+                try Task.checkCancellation()
+                player.replaceCurrentItem(with: movie.item())
+                folder = home
+                player.play()
+            } catch {
+                try? FileManager.default.removeItem(at: home)
+                if !Task.isCancelled { failure = true }
+            }
+        }
+        .onDisappear {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            if let folder { try? FileManager.default.removeItem(at: folder) }
+            folder = nil
+        }
     }
 }
