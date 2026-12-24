@@ -119,7 +119,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $arranging) {
             ArrangeView(clips: $batch) { combine in
-                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual)
+                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual, plain: plain)
                 arranging = false
             }
         }
@@ -180,6 +180,9 @@ struct HomeView: View {
 
     private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }
 
+    /// Manual edit itself, not a tool like Captions that also keeps the whole video.
+    private var plain: Bool { intent == .manual && pending == nil }
+
     private func film(script: Bool = false) { (intent, pending, prompting) = (.auto, nil, script); filming = true }
 
     /// Starts a tool, on a project or on a new video.
@@ -221,7 +224,7 @@ struct HomeView: View {
     private func start(brief: String = "", joining: [Library.Load] = [], filmed: Recording? = nil, _ load: @escaping Library.Load) {
         importing = Task {
             do {
-                let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual)
+                let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual, plain: plain)
                 if let filmed, !library.unsaved.contains(project.id) { library.remove(filmed) }
                 importing = nil
                 opening = pending?.start ?? (intent == .describe ? .describe : nil)
