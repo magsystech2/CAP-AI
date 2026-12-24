@@ -16,12 +16,21 @@ struct EditorView: View {
     @State private var afterExport: ExportSheet.Next?
     @AppStorage("hint.words") private var knowsWords = false
 
-    private let describing: Bool
+    /// What the person came for. It counts until that screen closes.
+    @State private var start: EditorStart?
+    @State private var showsCover = false
     @State private var byHand: Bool
 
-    init(project: Project, library: Library, describing: Bool = false) {
-        self.describing = describing
-        _tool = State(initialValue: describing ? .studio : nil)
+    init(project: Project, library: Library, start: EditorStart? = nil) {
+        _start = State(initialValue: start)
+        switch start {
+        case .tool(let tool): _tool = State(initialValue: tool)
+        case .describe, .shorts: _tool = State(initialValue: .studio)
+        case .speed, .background: _tool = State(initialValue: .look)
+        case .cover: _showsCover = State(initialValue: true)
+        case .check: _reviewCut = State(initialValue: true)
+        case nil: break
+        }
         // With nothing cut and nothing to read, the timeline is the better place to start.
         _byHand = State(initialValue: project.removed.isEmpty)
         _model = State(initialValue: EditorModel(project: project, library: library))
@@ -51,17 +60,17 @@ struct EditorView: View {
         .onAppear { model.open() }
         .onDisappear { model.close(); rereading?.cancel() }
         .safeAreaInset(edge: .bottom, spacing: 0) { tools }
-        .sheet(item: $tool, onDismiss: { model.placing = nil }) { tool in
+        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil }) { tool in
             Group {
                 switch tool {
-                case .studio: StudioSheet(model: model, describing: describing)
+                case .studio: StudioSheet(model: model, focus: start)
                 case .scenes: SceneSheet(model: model)
                 case .brief: BriefSheet(model: model)
                 case .length: LengthSheet(model: model)
                 case .captions: CaptionSheet(model: model)
                 case .text: OverlaySheet(model: model)
                 case .sound: SoundSheet(model: model)
-                case .look: LookSheet(model: model)
+                case .look: LookSheet(model: model, focus: start)
                 }
             }
             .presentationDetents([.medium, .large])
@@ -69,6 +78,7 @@ struct EditorView: View {
             .presentationContentInteraction(.scrolls) // keeps the preview in sight; the grabber still makes it taller
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
+        .sheet(isPresented: $showsCover) { CoverSheet(model: model).interactiveDismissDisabled() }
         .sheet(isPresented: $advanced) { OutputView(model: model) }
         .sheet(isPresented: $reviewCut) {
             NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
@@ -119,6 +129,7 @@ struct EditorView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Button { model.pause(); showsCover = true } label: { ToolTile(title: "Cover", symbol: "photo.badge.plus") }.buttonStyle(.plain)
             }
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)

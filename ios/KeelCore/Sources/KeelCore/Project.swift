@@ -163,6 +163,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var hearsFillers: Bool
     /// When this version was last saved to Photos.
     public var exported: Date?
+    public var cover: Cover?
 
     public init(title: String, clip: Clip, take: Take, hasTranscript: Bool, hearsFillers: Bool) {
         self.title = title; clips = [clip]; self.take = take; self.hasTranscript = hasTranscript; self.hearsFillers = hearsFillers
@@ -191,6 +192,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)
+        cover = try box.decodeIfPresent(Cover.self, forKey: .cover)
     }
 
     public var plan: CutPlan { take.plan(edits, clips: clips, speed: finish.speed) }

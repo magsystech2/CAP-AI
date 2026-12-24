@@ -448,10 +448,14 @@ struct EffectList: View {
 
 struct LookSheet: View {
     let model: EditorModel
+    /// The part to show first.
+    var focus: EditorStart?
 
     var body: some View {
         let finish = model.project.finish
         ToolSheet(title: "Look") {
+            if focus == .speed { speed }
+            if focus == .background { background }
             Section {
                 Picker("Zoom", selection: bind(\.zoom)) {
                     Text("Off").tag(Finish.Zoom.off); Text("Punch").tag(Finish.Zoom.punch); Text("Smooth").tag(Finish.Zoom.smooth)
@@ -462,22 +466,32 @@ struct LookSheet: View {
                 if finish.shape != .original { Toggle("Show the whole picture, with bars", isOn: bind(\.whole)) }
                 Toggle("Mirror", isOn: bind(\.mirror))
             } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.") }
-            Section {
-                Picker("Background", selection: Binding(get: { finish.replaceBackground == true ? 2 : finish.portraitBlur == true ? 1 : 0 }, set: { kind in
-                    model.update { $0.finish.portraitBlur = kind == 1; $0.finish.replaceBackground = kind == 2 }
-                })) { Text("As filmed").tag(0); Text("Blurred").tag(1); Text("Black").tag(2) }
-            } footer: { Text("Blurred and Black need a person in the picture.") }
-            Section {
-                Dial(title: "Speed", value: finish.speed, range: 0.5...2, shown: String(format: "%.2f×", finish.speed)) { speed in
-                    model.update("speed") { $0.finish.speed = (speed * 20).rounded() / 20 }
-                }
-            }
+            if focus != .background { background }
+            if focus != .speed { speed }
             Section("Color") {
                 Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
                 Dial(title: "Color strength", value: finish.saturation, range: 0...2, shown: "\(Int(((finish.saturation - 1) * 100).rounded()))") { value in model.update("color") { $0.finish.saturation = value } }
                 Button("Reset color") { model.update { ($0.finish.brightness, $0.finish.contrast, $0.finish.saturation) = (0, 1, 1) } }
                     .disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
+            }
+        }
+    }
+
+    private var background: some View {
+        let finish = model.project.finish
+        return Section {
+            Picker("Background", selection: Binding(get: { finish.replaceBackground == true ? 2 : finish.portraitBlur == true ? 1 : 0 }, set: { kind in
+                model.update { $0.finish.portraitBlur = kind == 1; $0.finish.replaceBackground = kind == 2 }
+            })) { Text("As filmed").tag(0); Text("Blurred").tag(1); Text("Black").tag(2) }
+        } footer: { Text("Blurred and Black need a person in the picture.") }
+    }
+
+    private var speed: some View {
+        let finish = model.project.finish
+        return Section {
+            Dial(title: "Speed", value: finish.speed, range: 0.5...2, shown: String(format: "%.2f×", finish.speed)) { speed in
+                model.update("speed") { $0.finish.speed = (speed * 20).rounded() / 20 }
             }
         }
     }
@@ -490,8 +504,8 @@ struct LookSheet: View {
 
 struct StudioSheet: View {
     let model: EditorModel
-    /// Shows the assistant right away, for someone who came to describe an edit.
-    var describing = false
+    /// Shows this right away, for someone who came to describe an edit or make shorts.
+    var focus: EditorStart?
     @AppStorage("creatorStyle.v1") private var style = Data()
     @State private var prompt = ""
     @State private var durationGoal = 0
@@ -510,7 +524,8 @@ struct StudioSheet: View {
 
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
-            if describing { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
+            if focus == .shorts { selections }
+            if focus == .describe { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
             Section {
                 ForEach([(StudioAction.reel, "iphone"), (.tutorial, "rectangle"), (.review, "bag")], id: \.0.rawValue) { action, symbol in
                     Button { apply([action]) } label: { Label(action.rawValue, systemImage: symbol) }

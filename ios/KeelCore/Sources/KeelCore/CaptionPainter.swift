@@ -108,7 +108,7 @@ public final class CaptionPainter: @unchecked Sendable {
         return Self.move(image, motion: look.motion, start: caption.start, end: caption.end, at: time, size: size)
     }
 
-    private func image(_ overlay: Overlay, size: CGSize) -> CIImage? {
+    func image(_ overlay: Overlay, size: CGSize) -> CIImage? {
         cached("overlay \(overlay.id)") {
             let short = min(size.width, size.height)
             let middle = CGPoint(x: overlay.x * size.width, y: (1 - overlay.y) * size.height)

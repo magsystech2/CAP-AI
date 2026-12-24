@@ -240,6 +240,25 @@ final class EditorModel {
     func isCut(_ aside: Shortener.Aside) -> Bool { !aside.ids.contains(where: kept.contains) }
     func set(_ aside: Shortener.Aside, kept: Bool) { update { for id in aside.ids { $0.edits.keep[id] = kept } } }
 
+    struct CoverResult: Equatable { let url: URL, inPhotos: Bool }
+
+    /// The preview doesn't show the cover, so nothing has to be rebuilt.
+    func keep(_ cover: Cover) {
+        guard project.cover != cover else { return }
+        project.cover = cover
+        library.save(project)
+    }
+
+    /// Saves the picture to Photos and shows it in the project list.
+    func save(_ cover: Cover, picture: CGImage, small: CGImage) async -> CoverResult? {
+        guard let url = try? ProjectStore.exportURL("CapAI cover.jpg"), let data = UIImage(cgImage: picture).jpegData(compressionQuality: 0.95),
+              (try? data.write(to: url)) != nil else { return nil }
+        keep(cover)
+        try? UIImage(cgImage: small).jpegData(compressionQuality: 0.8)?.write(to: library.poster(project), options: .atomic)
+        return CoverResult(url: url, inPhotos: await library.addToPhotos(url, isPicture: true))
+    }
+
+    var folder: URL { library.folder(project) }
     func file(_ name: String) -> URL { library.folder(project).appending(path: name) }
 
     private func rebuild(from source: Double?, wait: Bool = false) {

@@ -66,6 +66,8 @@ enum Intent: String, Identifiable {
 /// Where the next video comes from.
 struct AddVideoSheet: View {
     let intent: Intent
+    /// The tool the video is for.
+    var tool: AppTool?
     let film: () -> Void
     let files: () -> Void
     let pick: ([PhotosPickerItem]) -> Void
@@ -77,13 +79,13 @@ struct AddVideoSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(intent.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(intent.detail).font(.subheadline).foregroundStyle(Color.muted)
+                    Text(tool?.title ?? intent.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(tool?.detail ?? intent.detail).font(.subheadline).foregroundStyle(Color.muted)
                 }
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     PhotosPicker(selection: $one, maxSelectionCount: 1, matching: .videos, preferredItemEncoding: .current) { tile("One video", "From Photos", "play.rectangle.fill") }
-                    if intent != .describe {
+                    if intent != .describe && tool == nil {
                         PhotosPicker(selection: $many, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
                             tile("Several videos", "Join up to 10, or keep apart", "square.stack.fill")
                         }

@@ -9,7 +9,14 @@ struct HomeView: View {
     @State private var adding: Intent?
     /// Runs once the Add video sheet has gone, because two sheets can't trade places at once.
     @State private var afterAdding: (() -> Void)?
-    @State private var describing = false
+    /// Where the editor opens.
+    @State private var opening: EditorStart?
+    /// The tool the next video is for.
+    @State private var pending: AppTool?
+    @State private var showsTools = false
+    @State private var choosing: AppTool?
+    @State private var afterTools: (() -> Void)?
+    @State private var prompting = false
     @State private var sizes: [UUID: Int64] = [:]
     @AppStorage("projects.sort") private var sort = "newest"
     @AppStorage("projects.filter") private var filter = "all"
@@ -82,11 +89,11 @@ struct HomeView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if selecting { manyButtons.padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom) }
-                else { WorkspaceBar(selection: $tab, busy: library.isWorking) { intent = .auto; filming = true } }
+                else { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
-            .navigationDestination(for: UUID.self) { id in
+            .navigationDestination(for: UUID.self) { [opening] id in
                 if let project = library.projects.first(where: { $0.id == id }) {
-                    EditorView(project: project, library: library, describing: describing).id(id)
+                    EditorView(project: project, library: library, start: opening).id(id)
                 }
             }
         }
@@ -98,7 +105,7 @@ struct HomeView: View {
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
         .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab != .projects { selecting = false } }
-        .onChange(of: path) { _, now in if now.isEmpty { describing = false } }
+        .onChange(of: path) { _, now in if now.isEmpty { opening = nil } }
         .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }
@@ -117,11 +124,17 @@ struct HomeView: View {
             Button("Move") { assign(project, to: folderName) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
-        .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { kind in
-            AddVideoSheet(intent: kind) { close(kind) { filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
+        .sheet(isPresented: $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
+            AllToolsSheet { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
         }
-        .fullScreenCover(isPresented: $filming, onDismiss: { afterFilming?(); afterFilming = nil }) {
-            CameraView { films, script in
+        .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
+            AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
+        }
+        .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
+            AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
+        }
+        .fullScreenCover(isPresented: $filming, onDismiss: { afterFilming?(); afterFilming = nil }) { [prompting] in // captured, or the cover opens with the old value
+            CameraView(prompting: prompting) { films, script in
                 afterFilming = { start(brief: script, joining: films.dropFirst().map { film in { film } }) { films[0] } }
             } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
         }
@@ -150,6 +163,24 @@ struct HomeView: View {
         } message: { _ in Text("CapAI's copy and your edits are removed. The original in Photos stays.") }
     }
 
+    private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }
+
+    private func film(script: Bool = false) { (intent, pending, prompting) = (.auto, nil, script); filming = true }
+
+    /// Starts a tool, on a project or on a new video.
+    private func use(_ tool: AppTool, on project: Project?) {
+        if let project { opening = tool.start; path = [project.id]; return }
+        switch tool {
+        case .teleprompter: film(script: true)
+        case .camera: film()
+        case .auto: add(.auto)
+        case .manual: add(.manual)
+        case .describe: add(.describe)
+        case .bulk: tab = .batch
+        default: add(tool.intent, for: tool)
+        }
+    }
+
     private func close(_ kind: Intent, then next: @escaping () -> Void) {
         intent = kind
         afterAdding = next
@@ -169,7 +200,8 @@ struct HomeView: View {
             do {
                 let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual)
                 importing = nil
-                describing = intent == .describe
+                opening = pending?.start ?? (intent == .describe ? .describe : nil)
+                pending = nil
                 path = [project.id]
             } catch {
                 guard !Task.isCancelled else { return }
@@ -189,6 +221,7 @@ struct HomeView: View {
                     layout { choice(.auto, "scissors", strong: true); choice(.manual, "hand.draw", strong: false) }
                         .fixedSize(horizontal: false, vertical: true)
                     describeCard
+                    shortcuts
                     jobs
                     if !library.projects.isEmpty { recent }
                     Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.top, 6)
@@ -229,7 +262,7 @@ struct HomeView: View {
     }
 
     private func choice(_ kind: Intent, _ symbol: String, strong: Bool) -> some View {
-        Button { adding = kind } label: {
+        Button { add(kind) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(strong ? Color.brass : Color.ink)
@@ -252,7 +285,7 @@ struct HomeView: View {
     }
 
     private var describeCard: some View {
-        Button { adding = .describe } label: {
+        Button { add(.describe) } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Intent.describe.title).font(.title3.bold())
@@ -265,6 +298,16 @@ struct HomeView: View {
         }
         .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine)
+    }
+
+    private var shortcuts: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
+            Button { film(script: true) } label: { AppToolTile(title: "Teleprompter", symbol: AppTool.teleprompter.symbol) }
+            Button { choosing = .captions } label: { AppToolTile(title: "Captions", symbol: AppTool.captions.symbol) }
+            Button { choosing = .cover } label: { AppToolTile(title: "Cover", symbol: AppTool.cover.symbol) }
+            Button { showsTools = true } label: { AppToolTile(title: "All tools", symbol: "square.grid.2x2.fill", strong: true) }
+        }
+        .buttonStyle(.plain).padding(.vertical, 4)
     }
 
     private var recent: some View {
@@ -284,7 +327,7 @@ struct HomeView: View {
     private var batchTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "square.stack.3d.down.right.fill") { adding = .auto }
+                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "square.stack.3d.down.right.fill") { add(.auto) }
                     .disabled(library.isWorking)
                 wide("Export several cuts", "Choose cuts to save or resize together.", "square.and.arrow.up.on.square.fill") { tab = .projects; selecting = true }
                     .disabled(library.projects.isEmpty)
