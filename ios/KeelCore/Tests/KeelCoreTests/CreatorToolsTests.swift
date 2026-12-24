@@ -106,3 +106,12 @@ import Testing
     }
     await #expect(throws: MediaError.self) { try await Media.verifyMovie(out, expected: 9) }
 }
+
+@Test func openingTitleLeavesRoomForTheHandle() throws {
+    var p = project("hello there")
+    BrandPreset(name: "Talk", project: p, handle: "@talk").apply(to: &p)
+    let handle = try #require(p.overlays.first)
+    let title = TitleCard.hook.make("Three quick tips", at: 0, face: .clean)
+    // Text boxes are about twice as tall as their letters, measured on the short side. Wide video is the tightest.
+    #expect(title.y - handle.y >= title.size + handle.size)
+}

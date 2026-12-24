@@ -200,7 +200,7 @@ final class Library {
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
         (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
-        next.cutaway = project.cutaway
+        (next.cutaway, next.videoLayers) = (project.cutaway, project.videoLayers)
         return next
     }
 

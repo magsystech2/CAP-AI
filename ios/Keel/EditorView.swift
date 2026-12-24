@@ -60,6 +60,7 @@ struct EditorView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            .presentationContentInteraction(.scrolls) // keeps the preview in sight; the grabber still makes it taller
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
         .sheet(isPresented: $advanced) { OutputView(model: model) }

@@ -89,7 +89,7 @@ public enum TitleCard: String, CaseIterable, Sendable {
     public func make(_ text: String, at source: Double, face: Face) -> Overlay {
         var title = Overlay(kind: .text, text: text, size: self == .number ? 0.16 : 0.075, start: source)
         title.face = face
-        title.y = self == .lower ? 0.70 : (self == .number ? 0.46 : 0.2)
+        title.y = self == .lower ? 0.70 : (self == .number ? 0.46 : 0.28) // clear of a brand handle at 0.14
         title.motion = self == .lower ? .rise : (self == .step ? .fade : .pop)
         title.color = self == .number || self == .step ? .yellow : .white
         title.back = .dark
