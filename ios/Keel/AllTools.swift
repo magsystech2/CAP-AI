@@ -18,7 +18,7 @@ enum AppTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .templates: "Templates"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
+        case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .templates: "TrendFrame"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
         case .bulk: "Bulk"; case .captions: "Captions"; case .titles: "Text"; case .cover: "Cover"; case .shorts: "Shorts"; case .length: "Fit length"
         case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .music: "Music"; case .voiceover: "Voiceover"; case .check: "Check"
         }
@@ -109,6 +109,7 @@ struct AllToolsSheet: View {
         return AppTool.allCases.filter { tool in
             query.isEmpty || tool.title.localizedCaseInsensitiveContains(query)
                 || tool.detail.localizedCaseInsensitiveContains(query)
+                || (tool == .templates && "templates".localizedCaseInsensitiveContains(query))
         }
     }
 
@@ -134,7 +135,7 @@ struct AllToolsSheet: View {
                 }
                 if let preview, !found.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        Text("Templates").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text("TrendFrame").font(.headline).accessibilityAddTraits(.isHeader)
                         ForEach(found, id: \.self) { template in
                             Button { preview(template) } label: {
                                 HStack {

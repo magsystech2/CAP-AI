@@ -336,9 +336,9 @@ struct HomeView: View {
         let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 104
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Templates").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all templates")
+                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
             }
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {

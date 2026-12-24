@@ -105,7 +105,7 @@ struct TemplatesSheet: View {
             }
             .background(Color.paper)
             .searchable(text: $search, prompt: "Birthday, recap, beat")
-            .navigationTitle("Templates")
+            .navigationTitle("TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
             .navigationDestination(for: Step.self) { step in
                 switch step {
