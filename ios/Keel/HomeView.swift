@@ -131,7 +131,7 @@ struct HomeView: View {
         .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
             AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
         }
-        .sheet(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
+        .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
             TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
         }
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in

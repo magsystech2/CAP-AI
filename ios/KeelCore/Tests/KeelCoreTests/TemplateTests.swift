@@ -51,6 +51,19 @@ private func photos(_ template: Template) -> [Int] {
     case .memory: [1]
     case .starfall: [0]
     case .spinDrop: [12]
+    case .spotlight: [9]
+    case .drift: [4]
+    case .slowBurn: [0]
+    case .goldenHour: [2]
+    case .moonrise: [3]
+    case .pulse: [7]
+    case .breathe: [6]
+    case .ripple: [4]
+    case .flashback: [1]
+    case .beatCut: [5]
+    case .handheld: [2]
+    case .dreamFloat: [6]
+    case .vertigo: [4]
     }
 }
 

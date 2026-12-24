@@ -23,6 +23,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     case photoWords, storyText, photoDump, filmCuts, recap, quote, bigWords, birthday, holiday, product
     /// One picture each, brought to life. From TrendFrame.
     case reveal, glowUp, heartbeat, orbit, beatDrop, memory, starfall, spinDrop
+    case spotlight, drift, slowBurn, goldenHour, moonrise, pulse, breathe, ripple, flashback, beatCut, handheld, dreamFloat, vertigo
     public var id: Self { self }
 
     public var move: PhotoMove? { PhotoMove(rawValue: rawValue) }
@@ -61,6 +62,9 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .photoWords: "Photo words"; case .storyText: "Story text"; case .quote: "Quote"; case .filmCuts: "Film cuts"
         case .reveal: "The reveal"; case .glowUp: "Glow up"; case .heartbeat: "Heartbeat"; case .orbit: "Orbit"
         case .beatDrop: "Beat drop"; case .memory: "Memory glow"; case .starfall: "Starfall"; case .spinDrop: "Spin drop"
+        case .spotlight: "Spotlight"; case .drift: "Drift"; case .slowBurn: "Slow burn"; case .goldenHour: "Golden hour"; case .moonrise: "Moonrise"
+        case .pulse: "Pulse"; case .breathe: "Breathe"; case .ripple: "Ripple"; case .flashback: "Flashback"; case .beatCut: "Beat cut"
+        case .handheld: "Handheld"; case .dreamFloat: "Dream float"; case .vertigo: "Vertigo"
         }
     }
     public var detail: String {
@@ -83,19 +87,33 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .memory: "Warm, faded film with a light leak."
         case .starfall: "Night colors and falling stars."
         case .spinDrop: "Spins in and lands on your photo."
+        case .spotlight: "Blurry, then light finds your subject."
+        case .drift: "A calm glide with floating light."
+        case .slowBurn: "Pulls you in under a warm flare."
+        case .goldenHour: "Warm, low sun."
+        case .moonrise: "Day turns to night and the moon comes up."
+        case .pulse: "Quick zooms on a steady beat."
+        case .breathe: "Slowly in, slowly out."
+        case .ripple: "Waves spread from the middle."
+        case .flashback: "Bright flashes of a memory."
+        case .beatCut: "Snaps closer on every beat."
+        case .handheld: "Shaky, grainy film camera."
+        case .dreamFloat: "Weightless, soft and slow."
+        case .vertigo: "Rushes in with a slight turn."
         }
     }
 
     var paper: Paper {
         switch self {
-        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop: .blur
+        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
+             .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo: .blur
         case .birthday: .colors((1, 0.62, 0.72), (0.99, 0.82, 0.55))
         case .holiday: .colors((0.05, 0.3, 0.22), (0.02, 0.13, 0.12))
         case .product: .colors((0.99, 0.95, 0.88), (0.95, 0.85, 0.74))
         }
     }
     var decor: Decor {
-        switch self { case .birthday: .confetti; case .holiday: .snow; case .recap, .orbit: .glow; case .starfall: .stars; default: .none }
+        switch self { case .birthday: .confetti; case .holiday: .snow; case .recap, .orbit, .drift, .moonrise, .dreamFloat: .glow; case .starfall: .stars; default: .none }
     }
 
     public var lines: [Line] {
@@ -123,7 +141,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .quote: [
             Line(prompt: "Quote", text: "Go slowly, look around, and take the long way home.", from: 0, places: 1, y: 0.45, size: 0.115, face: .serif, color: .white, back: .shadow, motion: .words, tall: 0.45),
             Line(prompt: "Name, if you want one", text: "", from: 0, places: 1, y: 0.76, size: 0.055, face: .clean, color: .white, back: .shadow, motion: .fade, tall: 0.08, delay: 3)]
-        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop:
+        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
+             .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo:
             [Line(prompt: "Words, if you want them", text: "", from: 0, places: 1, y: 0.76, size: 0.13, face: self == .memory ? .script : .serif, color: .white, back: .shadow, motion: .rise, delay: 0.6)]
         case .filmCuts: [Line(prompt: "Title", text: "One good day", from: 0, places: 1, y: 0.5, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade)]
         case .product: [
@@ -146,7 +165,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             return [one]
         }
         switch self {
-        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop: return []
+        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
+             .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo: return []
         case .photoDump: return [slot(1.6, .stack, .cut, -3), slot(0.5, .full, .flash), slot(0.5, .full, .cut), slot(0.5, .full, .cut), slot(0.9, .card, .spin, 5), slot(0.5, .full, .flash),
                                  slot(0.5, .full, .cut), slot(0.9, .card, .slide, -4), slot(0.5, .full, .flash), slot(1.6, .stack, .zoom, 3)]
         case .recap: return [slot(2.2, .full, .cut, dim: 0.35), slot(1.6, .full, .fade), slot(1.6, .full, .slide), slot(1.6, .full, .zoom), slot(1.6, .full, .rise), slot(1.6, .full, .fade), slot(2.4, .full, .fade, dim: 0.4)]

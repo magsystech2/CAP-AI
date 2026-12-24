@@ -191,7 +191,7 @@ final class Library {
     /// Fills a template with photos and videos. The result is a project like any other.
     func make(_ order: TemplateOrder) async throws -> Project {
         stage = .copying
-        defer { stage = nil; for item in order.items { try? FileManager.default.removeItem(at: item.url) } }
+        defer { stage = nil; for item in order.items { item.remove() } }
         let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots)), id = UUID()
         guard !items.isEmpty else { throw MediaError.unreadable }
         let home = root.appending(path: id.uuidString)
