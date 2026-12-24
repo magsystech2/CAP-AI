@@ -103,6 +103,50 @@ struct SceneSheet: View {
     }
 }
 
+// MARK: Brief
+
+struct BriefSheet: View {
+    let model: EditorModel
+    @State private var draft: String
+    @State private var unsaid: Set<String> = []
+
+    init(model: EditorModel) { self.model = model; _draft = State(initialValue: model.project.brief) }
+
+    var body: some View {
+        let lines = model.project.briefLines
+        ToolSheet(title: "Brief") {
+            if !lines.isEmpty {
+                Section("\(lines.filter(\.isKept).count) of \(lines.count) kept") {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
+                }
+            }
+            Section {
+                TextField("Lines this video has to say", text: $draft, axis: .vertical).lineLimit(3...10)
+                Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
+            } footer: { Text("One line per point, up to 12. A line counts as kept when two of its main words play in order in one sentence.") }
+        }
+    }
+
+    private func row(_ line: BriefLine) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(line.text).foregroundStyle(Color.ink)
+            } icon: {
+                Image(systemName: line.isKept ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(line.isKept ? Color.accentColor : Color.muted)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line.isKept ? "Kept" : "Missing")
+            .accessibilityValue(line.text)
+            if !line.isKept {
+                if unsaid.contains(line.text) { Text("That line is not in this take.").font(.footnote).foregroundStyle(Color.muted) }
+                Button("Put it back") { if model.putBack(line.text) { unsaid.remove(line.text) } else { unsaid.insert(line.text) } }
+                    .buttonStyle(.borderless).frame(minHeight: 44)
+            }
+        }
+    }
+}
+
 // MARK: Length
 
 struct LengthSheet: View {
@@ -119,7 +163,7 @@ struct LengthSheet: View {
                         working = true
                         Task {
                             let smart = await model.shorten(to: target)
-                            result = model.cutLength > target + 0.05 ? "This is as short as it goes without cutting your last line or anything locked."
+                            result = model.cutLength > target + 0.05 ? "This is as short as it goes without cutting your last line, your brief or anything locked."
                                 : smart ? "Apple's on-device model chose the lines to keep." : "Kept the opening, the ending and the lines that say the most. This iPhone's AI model isn't available."
                             working = false
                         }

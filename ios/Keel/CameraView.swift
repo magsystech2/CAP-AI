@@ -72,7 +72,8 @@ final class Camera: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked S
 }
 
 struct CameraView: View {
-    let done: (URL) -> Void
+    /// The film, and the script it was read from.
+    let done: (URL, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @AppStorage("script") private var script = ""
     @AppStorage("scriptSpeed") private var speed = 40.0
@@ -196,7 +197,7 @@ struct CameraView: View {
             camera.record { url in
                 Task { @MainActor in
                     guard keeps else { if let url { try? FileManager.default.removeItem(at: url) }; return }
-                    if let url { done(url); dismiss() } else { state = .problem("That take didn't save. Check that your iPhone has free space, then try again.", settings: false) }
+                    if let url { done(url, script.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() } else { state = .problem("That take didn't save. Check that your iPhone has free space, then try again.", settings: false) }
                 }
             }
         }

@@ -145,6 +145,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var overlays: [Overlay] = []
     public var sounds: [Sound] = []
     public var finish = Finish()
+    /// What the take has to say, one line per point.
+    public var brief = ""
     /// False when speech could not be read, so only pauses are marked.
     public var hasTranscript: Bool
     /// False on phones whose speech model leaves out "um" and "uh".
@@ -173,6 +175,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         overlays = try box.decodeIfPresent([Overlay].self, forKey: .overlays) ?? []
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
+        brief = try box.decodeIfPresent(String.self, forKey: .brief) ?? ""
         hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)

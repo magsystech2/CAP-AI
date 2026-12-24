@@ -40,6 +40,7 @@ struct EditorView: View {
             Group {
                 switch tool {
                 case .scenes: SceneSheet(model: model)
+                case .brief: BriefSheet(model: model)
                 case .length: LengthSheet(model: model)
                 case .captions: CaptionSheet(model: model)
                 case .text: OverlaySheet(model: model)
@@ -64,11 +65,11 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
-        case scenes, length, captions, text, sound, look
+        case scenes, brief, length, captions, text, sound, look
         var id: Self { self }
         var icon: String {
             switch self {
-            case .scenes: "rectangle.stack"; case .length: "timer"; case .captions: "captions.bubble"
+            case .scenes: "rectangle.stack"; case .brief: "checklist"; case .length: "timer"; case .captions: "captions.bubble"
             case .text: "textformat"; case .sound: "music.note"; case .look: "slider.horizontal.3"
             }
         }

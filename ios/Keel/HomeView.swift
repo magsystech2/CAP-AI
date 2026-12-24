@@ -11,7 +11,7 @@ struct HomeView: View {
     @State private var importing: Task<Void, Never>?
     @State private var problem: String?
     @State private var deleting: Project?
-    @State private var filmed: URL?
+    @State private var filmed: (url: URL, script: String)?
     @State private var search = ""
     @State private var chosen: Set<UUID> = []
     @State private var editing = EditMode.inactive
@@ -53,8 +53,8 @@ struct HomeView: View {
             let loads = items.map(PickedVideo.load)
             if loads.count == 1 { start(loads[0]) } else { library.enqueue(loads) }
         }
-        .fullScreenCover(isPresented: $filming, onDismiss: { if let filmed { self.filmed = nil; start { filmed } } }) {
-            CameraView { filmed = $0 }
+        .fullScreenCover(isPresented: $filming, onDismiss: { if let filmed { self.filmed = nil; start(brief: filmed.script) { filmed.url } } }) {
+            CameraView { filmed = ($0, $1) }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.movie]) { result in
             guard case .success(let url) = result else { return }
@@ -81,10 +81,10 @@ struct HomeView: View {
         } message: { _ in Text("CapAI's copy and your edits are removed. The original in Photos stays.") }
     }
 
-    private func start(_ load: @escaping Library.Load) {
+    private func start(brief: String = "", _ load: @escaping Library.Load) {
         importing = Task {
             do {
-                let project = try await library.add(load)
+                let project = try await library.add(load, brief: brief)
                 importing = nil
                 path = [project.id]
             } catch {

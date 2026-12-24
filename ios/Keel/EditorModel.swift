@@ -165,6 +165,13 @@ final class EditorModel {
         change { edits in for id in back { edits.keep[id] = true } }
     }
 
+    /// Brings back the cut sentence that says a brief line. False when the take never says it.
+    func putBack(_ line: String) -> Bool {
+        guard let next = project.restoring(line) else { return false }
+        update { $0.edits = next }
+        return true
+    }
+
     private func loadThumbs() {
         let clips = Array(project.clips.enumerated().dropFirst(thumbed))
         guard !clips.isEmpty else { return }

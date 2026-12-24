@@ -234,3 +234,59 @@ func tones(noise: Float) -> [Float] {
         #expect(abs(sound.last!) < 0.02)
     }
 }
+
+// MARK: Brief
+
+func briefed(_ line: String, _ brief: String) -> Project { var it = project(line); it.brief = brief; return it }
+
+@Test func aBriefSplitsIntoLines() {
+    #expect(BriefLine.split("Dark circles by noon. Is it heavy? No! \n\n It is.\nLasts 1.5 days") == ["Dark circles by noon.", "Is it heavy?", "Lasts 1.5 days"]) // "No!" and "It is." have nothing to look for
+    #expect(BriefLine.split((1...20).map { "point number \($0)" }.joined(separator: "\n")).count == 12)
+}
+
+@Test(arguments: [
+    ("dark circles by noon", "I always had dark circles showing again by noon every day", true),
+    ("dark circles by noon", "every concealer I owned creased by noon", false), // only "noon" is shared
+    ("dark circles by noon", "by noon my circles went dark", false), // the order matters
+    ("dark circles by noon", "it was dark. my circles are gone", false), // one word from each of two sentences
+    ("Waterproof!", "and it is waterproof too", true),
+]) func aBriefLineIsKept(line: String, said: String, kept: Bool) {
+    #expect(briefed(said, line).briefLines == [BriefLine(text: line, isKept: kept)])
+}
+
+@Test func aMissingBriefLineComesBack() {
+    var it = briefed("the um cap does not leak at all. | the cap does not leak | um so it stays dry", "leak at all")
+    let retake = it.take.words.filter { $0.auto == .retake }.map(\.id)
+    let last = it.take.words.last!.id
+    it.edits.keep[last] = false
+    #expect(!retake.isEmpty && it.briefLines.map(\.isKept) == [false])
+    let back = it.restoring("leak at all")
+    #expect(back?.keep == Dictionary(uniqueKeysWithValues: retake.map { ($0, true) }).merging([last: false]) { $1 })
+    it.edits = back ?? it.edits
+    #expect(it.briefLines.map(\.isKept) == [true])
+    #expect(captionWords(it).filter { $0 == "um" }.isEmpty)
+}
+
+@Test func aLineNeverSaidIsNotInvented() {
+    let it = briefed("the lid seals tight. | the lid seals tight today", "free shipping worldwide")
+    #expect(it.restoring("free shipping worldwide") == nil)
+}
+
+@Test func shorteningKeepsTheBrief() {
+    let said = "Stop scrolling now. | this lid is very nice. | my bag stays nice again. | the link is below."
+    func shortened(_ brief: String) -> Project {
+        var it = briefed(said, brief)
+        // The lid line is ranked last, so it goes first.
+        it.edits = Shortener.choose(it, lines: it.take.sentences(it.edits, clips: it.clips), order: [0, 3, 2, 1], target: it.plan.length - 0.5)
+        return it
+    }
+    #expect(!captionWords(shortened("")).contains("lid"))
+    let it = shortened("a very nice lid.\nlid very nice")
+    #expect(captionWords(it).contains("lid") && !captionWords(it).contains("bag"))
+}
+
+@Test func projectsWithoutABriefStillOpen() throws {
+    var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(briefed("hi there", "say hi"))) as? [String: Any])
+    #expect(fields.removeValue(forKey: "brief") as? String == "say hi")
+    #expect(try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: fields)).brief == "")
+}

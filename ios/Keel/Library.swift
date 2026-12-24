@@ -89,7 +89,7 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
-    func add(_ load: @escaping Load) async throws -> Project {
+    func add(_ load: @escaping Load, brief: String = "") async throws -> Project {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -100,6 +100,7 @@ final class Library {
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard?.hearsFillers ?? false)
+        project.brief = brief
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
         let generator = AVAssetImageGenerator(asset: Self.asset(url))
@@ -139,7 +140,7 @@ final class Library {
             } else { next.add(fresh, read.take) }
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
-        (next.overlays, next.sounds, next.edits.tightness) = (project.overlays, project.sounds, project.edits.tightness)
+        (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
         return next
     }
 

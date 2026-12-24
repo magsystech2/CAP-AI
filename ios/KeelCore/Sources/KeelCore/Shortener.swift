@@ -17,13 +17,16 @@ public enum Shortener {
         return (choose(project, lines: lines, order: ranked ?? guess(texts), target: target), ranked != nil)
     }
 
-    /// Drops the least important sentences until the cut fits, but never a locked word or the last sentence left.
+    /// Drops the least important sentences until the cut fits, but never a locked word, the only sentence that says a brief line, or the last sentence left.
     static func choose(_ project: Project, lines: [[Word]], order: [Int], target: Double) -> Edits {
         var next = project
         var left = lines.count
         for index in order.reversed() where next.plan.length > target && left > 1 {
             guard lines.indices.contains(index), !lines[index].contains(where: { next.edits.locked.contains($0.id) || $0.auto == .shot }) else { continue }
-            for word in lines[index] { next.edits.keep[word.id] = false }
+            var shorter = next
+            for word in lines[index] { shorter.edits.keep[word.id] = false }
+            guard !zip(next.briefLines, shorter.briefLines).contains(where: { $0.isKept && !$1.isKept }) else { continue }
+            next = shorter
             left -= 1
         }
         return next.edits
