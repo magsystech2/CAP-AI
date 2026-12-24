@@ -67,9 +67,10 @@ struct AppToolTile: View {
     let symbol: String
     var strong = false
     var body: some View {
-        VStack(spacing: 6) {
+        // The raised edge takes 4 of these.
+        VStack(spacing: 10) {
             Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(strong ? Color.brass : Color.ink)
-                .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 64).gloss(false, in: .rect(cornerRadius: 22))
+                .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56).gloss(false, in: .rect(cornerRadius: 16))
             Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.6)
         }
         .frame(maxHeight: .infinity, alignment: .top).contentShape(.rect).accessibilityElement(children: .combine)
@@ -97,7 +98,7 @@ struct AllToolsSheet: View {
         NavigationStack(path: $path) {
             Group { if let only { videos(for: only) } else { grid } }
                 .navigationDestination(for: AppTool.self) { videos(for: $0) }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+                .toolbar { if only != nil { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } } }
         }
         .presentationDragIndicator(.visible)
     }
@@ -115,7 +116,7 @@ struct AllToolsSheet: View {
 
     private var grid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 40) {
                 let results = matches
                 let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
                 let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
@@ -123,9 +124,9 @@ struct AllToolsSheet: View {
                 ForEach(AppTool.groups, id: \.name) { group in
                     let items = group.tools.filter { results.contains($0) }
                     if !items.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 15) {
                             Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 16) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 20) {
                                 ForEach(items) { tool in
                                     Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
                                 }
@@ -150,10 +151,16 @@ struct AllToolsSheet: View {
                 }
                 Label("Free, and everything runs on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
             }
-            .buttonStyle(.plain).padding(20)
+            .buttonStyle(SinkButton()).padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24)
         }
         .backdrop()
-        .navigationTitle("All tools")
+        .navigationTitle("All tools").toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            // Search sits beside Close, so it never covers a tool.
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() } }
+        }
         .searchable(text: $search, prompt: "Find a tool or template").searchToolbarBehavior(.minimize)
     }
 
