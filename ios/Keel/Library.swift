@@ -70,6 +70,7 @@ final class Library {
     init() {
         // A single export stays available for ShareLink until the next export or launch.
         ProjectStore.removeAllExports()
+        findRecordings()
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
@@ -90,6 +91,22 @@ final class Library {
             if unavailable > 0 { notices.append("Couldn't open \(unavailable) \(unavailable == 1 ? "cut" : "cuts"). The files were left in place.") }
             if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
         } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen CapAI." }
+    }
+
+    // MARK: Filmed takes
+
+    let shelf = RecordingShelf(root: .applicationSupportDirectory.appending(path: "Recordings"))
+    /// Takes that were filmed but aren't in a project yet.
+    private(set) var recordings: [Recording] = []
+    func findRecordings() { recordings = shelf.waiting() }
+    func remove(_ recording: Recording) { shelf.remove(recording); findRecordings() }
+
+    /// Moves a waiting take to Photos. It only leaves CapAI once Photos has all of it.
+    func saveToPhotos(_ recording: Recording) async {
+        for film in recording.urls {
+            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in CapAI. Check Photos access in Settings."; return }
+        }
+        remove(recording)
     }
 
     /// How much room each project takes, media and all.
@@ -174,7 +191,6 @@ final class Library {
             try Task.checkCancellation()
             joiningIndex = index + 2
             let item = try await self.read(next, for: project)
-            guard (project.clips.last?.end ?? 0) + item.clip.info.duration <= Media.limit else { throw MediaError.tooLong }
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
@@ -241,29 +257,27 @@ final class Library {
         defer { stage = nil }
         let url = try await load()
         defer { try? FileManager.default.removeItem(at: url) }
-        let read = try await analyze(url, info: try await Media.info(Self.asset(url)))
+        let info = try await Media.info(Self.asset(url))
+        guard project.hasRoom(for: info) else { throw MediaError.tooLongTogether }
+        let read = try await analyze(url, info: info)
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         try FileManager.default.moveItem(at: url, to: folder(project).appending(path: clip.file))
         return (clip, read.take, read.heard)
     }
 
-    /// Reads the words again after a failed first try. Edits belong to the old words, so they start over.
-    func readAgain(_ project: Project) async throws -> Project {
+    typealias Read = (clip: Clip, take: Take, heard: Bool?)
+
+    /// Reads the words of every clip again after a failed first try. The project is left alone.
+    func readAgain(_ project: Project) async throws -> [Read] {
         defer { stage = nil }
-        var next = project
-        for (index, clip) in project.clips.enumerated() {
-            let read = try await analyze(folder(project).appending(path: clip.file), info: clip.info)
-            var fresh = read.clip
-            fresh.file = clip.file
-            if index == 0 {
-                next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
-            } else { next.add(fresh, read.take, heard: read.heard) }
+        var reads: [Read] = []
+        for clip in project.clips {
+            var read = try await analyze(folder(project).appending(path: clip.file), info: clip.info)
+            read.clip.file = clip.file
+            reads.append(read)
         }
-        (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
-        (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
-        (next.cutaway, next.videoLayers) = (project.cutaway, project.videoLayers)
-        return next
+        return reads
     }
 
     func rename(_ project: Project, _ title: String) {
@@ -285,7 +299,9 @@ final class Library {
             for file in files where !ProjectStore.manifests.contains(file.lastPathComponent) {
                 try FileManager.default.copyItem(at: file, to: destination.appending(path: file.lastPathComponent))
             }
-            save(copy)
+            // Only a copy that is really on disk counts as made.
+            try ProjectStore(folder: destination).save(copy)
+            projects.insert(copy, at: 0)
             return true
         } catch {
             try? FileManager.default.removeItem(at: destination)

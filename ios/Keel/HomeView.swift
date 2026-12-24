@@ -25,6 +25,8 @@ struct HomeView: View {
     @State private var filming = false
     @State private var choosingFile = false
     @State private var importing: Task<Void, Never>?
+    /// A filmed take left over from a stopped or failed import.
+    @State private var waiting: Recording?
     @State private var problem: String?
     @State private var deleting: Project?
     @State private var afterFilming: (() -> Void)?
@@ -51,6 +53,7 @@ struct HomeView: View {
         VStack(spacing: 0) {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
+            else if path.isEmpty, let take = library.recordings.first { notice("A take you filmed isn't in a project yet. It's safe on this iPhone.", "Choose") { waiting = take } }
             screen
         }
         .background(Color.paper)
@@ -137,9 +140,9 @@ struct HomeView: View {
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
             AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
         }
-        .fullScreenCover(isPresented: $filming, onDismiss: { afterFilming?(); afterFilming = nil }) { [prompting] in // captured, or the cover opens with the old value
-            CameraView(prompting: prompting) { films, script in
-                afterFilming = { start(brief: script, joining: films.dropFirst().map { film in { film } }) { films[0] } }
+        .fullScreenCover(isPresented: $filming, onDismiss: { library.findRecordings(); afterFilming?(); afterFilming = nil }) { [prompting] in // captured, or the cover opens with the old value
+            CameraView(prompting: prompting, recording: library.shelf.start()) { take in
+                afterFilming = { finish(take) }
             } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.movie]) { result in
@@ -150,6 +153,11 @@ struct HomeView: View {
             WorkingView(stage: library.stage ?? .copying, problem: problem) { importing?.cancel(); importing = nil; problem = nil }
         }
         .fullScreenCover(isPresented: .constant(library.saving != nil)) { SavingView() }
+        .confirmationDialog("The take you filmed", isPresented: Binding(get: { waiting != nil }, set: { if !$0 { waiting = nil } }), titleVisibility: .visible, presenting: waiting) { take in
+            Button("Make a project") { (intent, pending) = (.auto, nil); finish(take) }
+            Button("Save to Photos") { Task { await library.saveToPhotos(take) } }
+            Button("Delete the take", role: .destructive) { library.remove(take) }
+        } message: { take in Text("Filmed \(take.created.formatted(date: .abbreviated, time: .shortened)). Deleting it can't be undone.") }
         .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { project in
             TextField("Name", text: $newName)
             Button("Save") { library.rename(project, newName) }
@@ -200,17 +208,26 @@ struct HomeView: View {
         }
     }
 
-    private func start(brief: String = "", joining: [Library.Load] = [], _ load: @escaping Library.Load) {
+    /// Imports copies. The take itself stays until a saved project has it.
+    private func finish(_ take: Recording) {
+        let films = take.urls
+        guard let first = films.first else { return }
+        start(brief: take.brief, joining: films.dropFirst().map { film in { try Recording.copy(film) } }, filmed: take) { try Recording.copy(first) }
+    }
+
+    private func start(brief: String = "", joining: [Library.Load] = [], filmed: Recording? = nil, _ load: @escaping Library.Load) {
         importing = Task {
             do {
                 let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual)
+                if let filmed, !library.unsaved.contains(project.id) { library.remove(filmed) }
                 importing = nil
                 opening = pending?.start ?? (intent == .describe ? .describe : nil)
                 pending = nil
                 path = [project.id]
             } catch {
                 guard !Task.isCancelled else { return }
-                problem = Library.explain(error)
+                let why = filmed != nil && !(error is MediaError) ? "CapAI couldn't make a project from this take." : Library.explain(error)
+                problem = why + (filmed == nil ? "" : " What you filmed is still here. You'll find it on Home.")
             }
         }
     }

@@ -3,8 +3,8 @@
 extension Media {
     /// Turns parts filmed one after another into one film, without encoding them again. A take in one piece lets CapAI
     /// notice a line repeated in a later part. Parts filmed at another size, turn or frame rate stay a film of their own.
-    /// On success the parts it joined are removed.
-    public static func join(_ parts: [URL], in folder: URL) async throws -> [URL] {
+    /// On success the parts it joined are removed, unless they are still needed.
+    public static func join(_ parts: [URL], in folder: URL, removing: Bool = true) async throws -> [URL] {
         var groups: [[(url: URL, info: SourceInfo, turn: CGAffineTransform)]] = []
         for url in parts {
             let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -39,7 +39,7 @@ extension Media {
                 }
                 if sound.segments.isEmpty { whole.removeTrack(sound) }
                 guard let export = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) else { throw MediaError.unreadable }
-                let film = folder.appending(path: "\(UUID().uuidString).mov")
+                let film = folder.appending(path: "film-\(UUID().uuidString).mov")
                 made.append(film)
                 try await export.export(to: film, as: .mov)
                 films.append(film)
@@ -48,7 +48,7 @@ extension Media {
             for url in made { try? FileManager.default.removeItem(at: url) }
             throw error
         }
-        for group in groups where group.count > 1 { for part in group { try? FileManager.default.removeItem(at: part.url) } }
+        for group in groups where removing && group.count > 1 { for part in group { try? FileManager.default.removeItem(at: part.url) } }
         return films
     }
 }

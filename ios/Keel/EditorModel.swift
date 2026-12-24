@@ -31,6 +31,7 @@ final class EditorModel {
     private(set) var playing = CutPlan(pieces: [])
     private(set) var thumbs: [(time: Double, image: Image)] = []
     private var thumbed = 0
+    private var thumbing: Task<Void, Never>?
     private var history: [Project] = []
     private var undone: [Project] = []
     private var lastChange: (key: String, at: Date)?
@@ -88,6 +89,8 @@ final class EditorModel {
         if observers.count > 1 { NotificationCenter.default.removeObserver(observers[1]) }
         observers = []
         building?.cancel()
+        thumbing?.cancel()
+        thumbing = nil
         cancelExport()
     }
 
@@ -184,11 +187,12 @@ final class EditorModel {
     }
 
     private func loadThumbs() {
-        let clips = Array(project.clips.enumerated().dropFirst(thumbed))
-        guard !clips.isEmpty else { return }
-        thumbed = project.clips.count
-        Task {
-            for (_, clip) in clips {
+        guard thumbing == nil, thumbed < project.clips.count else { return }
+        thumbing = Task {
+            // A clip added meanwhile is picked up here too.
+            while !Task.isCancelled, thumbed < project.clips.count {
+                let clip = project.clips[thumbed]
+                thumbs.removeAll { $0.time >= clip.start }
                 let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file(clip.file)))
                 maker.appliesPreferredTrackTransform = true
                 maker.maximumSize = CGSize(width: 160, height: 160)
@@ -196,9 +200,13 @@ final class EditorModel {
                 let step = max(0.75, clip.info.duration / 100)
                 let times = stride(from: step / 2, to: clip.info.duration, by: step).map { CMTime(seconds: $0, preferredTimescale: 600) }
                 for await result in maker.images(for: times) {
+                    if Task.isCancelled { maker.cancelAllCGImageGeneration(); return }
                     if case .success(let asked, let image, _) = result { thumbs.append((clip.start + asked.seconds, Image(decorative: image, scale: 1))) }
                 }
+                if Task.isCancelled { return }
+                thumbed += 1
             }
+            thumbing = nil
         }
     }
 
@@ -214,12 +222,38 @@ final class EditorModel {
 
     func append(_ load: @escaping Library.Load) async throws {
         let read = try await library.read(load, for: project)
-        guard isOpen else { return }
+        // Nothing will ever point to this copy, so it doesn't stay behind.
+        guard isOpen, !Task.isCancelled, project.hasRoom(for: read.clip.info) else {
+            try? FileManager.default.removeItem(at: file(read.clip.file))
+            if isOpen, !Task.isCancelled { throw MediaError.tooLongTogether }
+            return
+        }
         update { $0.add(read.clip, read.take, heard: read.heard) }
     }
 
+    /// Newly read words that wait for an answer, because using them starts the person's own cuts over.
+    private(set) var newWords: [Library.Read]?
+    var readingNote: String?
+
     func readAgain() async {
-        guard let next = try? await library.readAgain(project), isOpen else { return }
+        readingNote = nil
+        do {
+            let reads = try await library.readAgain(project)
+            guard isOpen else { return }
+            guard reads.contains(where: { $0.heard != nil }) else { readingNote = "CapAI still couldn't read the words. Nothing was changed."; return }
+            if project.hasOwnCuts { newWords = reads } else { use(reads) }
+        } catch { if isOpen, !Task.isCancelled { readingNote = "CapAI still couldn't read the words. Nothing was changed." } }
+    }
+
+    func answer(useNewWords: Bool) {
+        if useNewWords, let newWords { use(newWords) }
+        newWords = nil
+    }
+
+    /// Goes into the project as it is now, with everything added while the words were being read.
+    private func use(_ reads: [Library.Read]) {
+        var next = project
+        guard next.use(reads) else { readingNote = "The clips changed while CapAI was reading. Try again."; return }
         update { $0 = next }
     }
 
@@ -277,7 +311,7 @@ final class EditorModel {
                 let folder = library.folder(project)
                 let video = try await CutVideo.build(project, plan: next, folder: folder,
                                                      painter: showsCut ? CaptionPainter(project, plan: next, folder: folder) : CaptionPainter(),
-                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720, includeCutaway: showsCut, styled: showsCut)
+                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720, includeCutaway: showsCut, styled: showsCut, strict: false)
                 guard !Task.isCancelled else { return }
                 playing = next
                 frame = video.size
