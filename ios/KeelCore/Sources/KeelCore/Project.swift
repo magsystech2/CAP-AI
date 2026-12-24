@@ -229,6 +229,14 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Adds a clip with what was heard in it. Nil means its words couldn't be read, or it has no sound.
+    public mutating func add(_ clip: Clip, _ other: Take, heard: Bool?) {
+        add(clip, other)
+        guard let heard else { return }
+        hearsFillers = heard && (hearsFillers || !hasTranscript)
+        hasTranscript = true
+    }
+
     // MARK: Scenes
 
     public mutating func moveScenes(_ from: IndexSet, to: Int) {

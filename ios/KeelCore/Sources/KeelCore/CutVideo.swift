@@ -49,7 +49,7 @@ public struct CutVideo: @unchecked Sendable {
         var overlayPlacement: Placing?
         var overlayRange = CMTimeRange.zero
         if includeCutaway, let layer = project.cutaway, layer.start < plan.length {
-            let asset = AVURLAsset(url: folder.appending(path: layer.file))
+            let asset = AVURLAsset(url: folder.appending(path: layer.file), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let track = try await asset.loadTracks(withMediaType: .video).first,
                   let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.noVideo }
             let range = try await shown(track)
@@ -63,6 +63,7 @@ public struct CutVideo: @unchecked Sendable {
             }
             withExtendedLifetime(asset) {}
         }
+        let layered = overlayRange
         let windows = finish.duckMusic == true || finish.quietPauses == true ? project.speechWindows(plan, voices: spoken) : []
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
@@ -133,7 +134,8 @@ public struct CutVideo: @unchecked Sendable {
                 placed.zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
                 let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
                 let image: CIImage
-                if let extra, let placement { image = placement.place(extra) }
+                // The compositor keeps handing over the layer's last frame after it ends, so the clock decides.
+                if let extra, let placement, now >= layered.start.seconds - 0.001, now < layered.end.seconds - 0.001 { image = placement.place(extra) }
                 else if finish.portraitBlur == true || finish.replaceBackground == true {
                     image = portraitBackground(base, replace: finish.replaceBackground == true)
                 } else { image = base }
@@ -144,7 +146,12 @@ public struct CutVideo: @unchecked Sendable {
         withExtendedLifetime(sources) {}
         guard cursor > .zero else { throw MediaError.exportFailed("Everything is cut. Bring back a word first.") }
 
-        var volumes = sources.values.filter { $0.sound != nil }.map(\.volume)
+        // A track with nothing on it, as silent clips leave, stops the whole export.
+        var volumes: [AVMutableAudioMixInputParameters] = []
+        for source in sources.values {
+            if source.audioOut.segments.allSatisfy(\.isEmpty) { composition.removeTrack(source.audioOut) }
+            else { volumes.append(source.volume) }
+        }
         for sound in sounds {
             let asset = AVURLAsset(url: folder.appending(path: sound.file))
             guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let range = try? await track.load(.timeRange), range.duration > .zero,
@@ -161,13 +168,21 @@ public struct CutVideo: @unchecked Sendable {
             withExtendedLifetime(asset) {}
             if sound.kind == .music, finish.duckMusic == true {
                 let fadeStart = cursor.seconds > 2 ? cursor.seconds - 1 : cursor.seconds
-                let low = Float(sound.volume * 0.25)
+                let full = Float(sound.volume), low = Float(sound.volume * 0.25), down = 0.15, up = 0.3
+                // Short gaps stay low, and every change is a slope, so the music never pumps or clicks.
+                var talking: [Span] = []
                 for span in windows where span.start < fadeStart {
-                    volume.setVolume(low, at: time(span.start))
-                    if span.end < fadeStart { volume.setVolume(Float(sound.volume), at: time(span.end)) }
+                    if let last = talking.last, span.start - last.end < down + up + 0.2 { talking[talking.count - 1].end = max(last.end, span.end) }
+                    else { talking.append(span) }
+                }
+                for span in talking {
+                    let from = max(0, span.start - down)
+                    if span.start - from > 0.01 { volume.setVolumeRamp(fromStartVolume: full, toEndVolume: low, timeRange: CMTimeRange(start: time(from), end: time(span.start))) }
+                    else { volume.setVolume(low, at: time(span.start)) }
+                    if span.end + up < fadeStart { volume.setVolumeRamp(fromStartVolume: low, toEndVolume: full, timeRange: CMTimeRange(start: time(span.end), duration: time(up))) }
                 }
                 if cursor.seconds > 2 {
-                    let reduced = windows.contains { $0.start < fadeStart && $0.end >= fadeStart }
+                    let reduced = talking.last.map { $0.end + up >= fadeStart } ?? false
                     volume.setVolumeRamp(fromStartVolume: reduced ? low : Float(sound.volume), toEndVolume: 0,
                                          timeRange: CMTimeRange(start: cursor - time(1), duration: time(1)))
                 }
@@ -215,6 +230,13 @@ public struct CutVideo: @unchecked Sendable {
         session.videoComposition = video
         session.audioTimePitchAlgorithm = .spectral
         session.shouldOptimizeForNetworkUse = true
+        session.outputFileType = .mp4
+        if let need = try? await session.estimatedOutputFileLengthInBytes, need > 0,
+           let free = try? FileManager.default.attributesOfFileSystem(forPath: url.deletingLastPathComponent().path)[.systemFreeSize] as? NSNumber,
+           free.int64Value < need + 32 * 1024 * 1024 {
+            throw MediaError.exportFailed("It needs about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file)) free. Make some room and try again.")
+        }
+        try Task.checkCancellation()
         try? FileManager.default.removeItem(at: url)
         let watch = Task {
             for await state in session.states(updateInterval: 0.2) {
@@ -298,7 +320,7 @@ final class FrameCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if let frame = request.sourceFrame(byTrackID: instruction.track) { last = (instruction.track, frame) }
                 let size = request.renderContext.size
                 let source = last?.track == instruction.track ? last.map { CIImage(cvPixelBuffer: $0.frame, options: [.colorSpace: color]) } : nil
-                let extra = instruction.second.flatMap { request.sourceFrame(byTrackID: $0) }.map { CIImage(cvPixelBuffer: $0) }
+                let extra = instruction.second.flatMap { request.sourceFrame(byTrackID: $0) }.map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: color]) }
                 let image = instruction.render(source ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)), extra, request.compositionTime.seconds)
                 context.render(image, to: out, bounds: CGRect(origin: .zero, size: request.renderContext.size), colorSpace: color)
                 request.finish(withComposedVideoFrame: out)
@@ -312,10 +334,28 @@ private func portraitBackground(_ frame: CIImage, replace: Bool) -> CIImage {
     request.qualityLevel = .fast
     request.outputPixelFormat = kCVPixelFormatType_OneComponent8
     guard (try? VNImageRequestHandler(ciImage: frame, options: [:]).perform([request])) != nil,
-          let buffer = request.results?.first?.pixelBuffer else { return frame }
-    let mask = CIImage(cvPixelBuffer: buffer)
+          let buffer = request.results?.first?.pixelBuffer, showsSomeone(buffer) else { return frame }
+    return keep(CIImage(cvPixelBuffer: buffer), of: frame, replace: replace)
+}
+
+/// Keeps the picture where the mask is white. Behind it goes black or a blur.
+func keep(_ mask: CIImage, of frame: CIImage, replace: Bool) -> CIImage {
     let scaled = mask.transformed(by: CGAffineTransform(scaleX: frame.extent.width / mask.extent.width,
                                                        y: frame.extent.height / mask.extent.height))
     let blurred = replace ? CIImage(color: .black).cropped(to: frame.extent) : frame.clampedToExtent().applyingGaussianBlur(sigma: frame.extent.width * 0.015).cropped(to: frame.extent)
     return frame.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: blurred, kCIInputMaskImageKey: scaled])
+}
+
+/// False on a shot without a person, like a product close-up, which would otherwise turn all black or all blurred.
+func showsSomeone(_ mask: CVPixelBuffer) -> Bool {
+    CVPixelBufferLockBaseAddress(mask, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(mask) else { return false }
+    let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask), row = CVPixelBufferGetBytesPerRow(mask)
+    let bytes = base.assumingMemoryBound(to: UInt8.self)
+    var sure = 0, seen = 0
+    for y in stride(from: 0, to: height, by: 4) {
+        for x in stride(from: 0, to: width, by: 4) { seen += 1; if bytes[y * row + x] > 127 { sure += 1 } }
+    }
+    return sure * 100 >= seen
 }

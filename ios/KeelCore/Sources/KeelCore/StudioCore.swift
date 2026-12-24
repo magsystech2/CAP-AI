@@ -43,6 +43,30 @@ public enum StudioAction: String, CaseIterable, Sendable {
     case captions = "Highlight spoken words"
     case square = "Square crop"
     case loose = "Keep longer pauses"
+    case tight = "Shorten pauses more"
+    case tall = "Vertical crop"
+    case black = "Replace background with black"
+    case quiet = "Reduce room tone in speech gaps"
+    case noCaptions = "Turn captions off"
+
+    /// The menu line the on-device model reads.
+    private var meaning: String {
+        switch self {
+        case .reel: "Vertical reel style for Reels, Shorts, TikTok"
+        case .tutorial: "Wide tutorial style"
+        case .review: "Product review style"
+        case .blur: "Blur the background behind me"
+        case .duck: "Lower the music during speech"
+        case .captions: "Highlight spoken words with captions"
+        case .square: "Square crop"
+        case .loose: "Keep longer pauses, slower pace"
+        case .tight: "Shorten pauses, faster pace"
+        case .tall: "Vertical crop only"
+        case .black: "Remove the background, make it black"
+        case .quiet: "Reduce noise, hiss and room tone between sentences"
+        case .noCaptions: "Turn captions off"
+        }
+    }
 
     public func apply(to p: inout Project) {
         switch self {
@@ -71,31 +95,82 @@ public enum StudioAction: String, CaseIterable, Sendable {
         case .captions: p.look.style = .pop
         case .square: p.finish.shape = .square
         case .loose: p.edits.tightness = .loose
+        case .tight: p.edits.tightness = .tight
+        case .tall: p.finish.shape = .tall
+        case .black: p.finish.replaceBackground = true; p.finish.portraitBlur = false
+        case .quiet: p.finish.quietPauses = true
+        case .noCaptions: p.look.style = .off
         }
     }
 
-    @Generable struct Proposal { var indices: [Int] }
+    /// Edits in one group replace each other, so only the first of each is offered.
+    private var group: Int {
+        switch self {
+        case .reel, .tutorial, .review: 0
+        case .square, .tall: 1
+        case .blur, .black: 2
+        case .loose, .tight: 3
+        case .captions, .noCaptions: 4
+        case .duck: 5
+        case .quiet: 6
+        }
+    }
+
+    /// Word openings that show a request is about this edit. The model sometimes offers the whole menu for something it can't do.
+    private var cues: [String] {
+        switch self {
+        case .reel: ["reel", "vertical", "short", "tiktok", "story", "stories"]
+        case .tutorial: ["tutorial", "wide", "landscape", "lesson", "youtube", "how"]
+        case .review: ["review", "product"]
+        case .blur: ["blur", "bokeh", "soft", "focus"]
+        case .black: ["black", "remov", "replac", "hid", "dark", "delet", "rid"]
+        case .duck: ["music", "song", "duck"]
+        case .quiet: ["nois", "hiss", "hum", "room", "quiet", "tone"]
+        case .captions: ["caption", "subtitle", "highlight", "word", "text"]
+        case .noCaptions: ["caption", "subtitle"]
+        case .square: ["square", "1:1"]
+        case .tall: ["vertical", "tall", "9:16", "portrait"]
+        case .loose: ["pause", "loose", "slow", "breath", "air", "silence", "relax"]
+        case .tight: ["pause", "tight", "fast", "snap", "silence", "quick", "punch"]
+        }
+    }
+
+    /// Keeps what the request really mentions, one edit per group, presets first so the finer edits land on top.
+    static func settle(_ picked: [StudioAction], for prompt: String) -> [StudioAction] {
+        let said = prompt.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != ":" }
+        var groups = Set<Int>()
+        let fit = picked.filter { action in
+            guard action.cues.contains(where: { cue in said.contains { $0.hasPrefix(cue) } }) else { return false }
+            if action == .black, !said.contains(where: { $0.hasPrefix("background") || $0.hasPrefix("behind") || $0.hasPrefix("room") }) { return false }
+            return groups.insert(action.group).inserted
+        }
+        return fit.filter { $0.group == 0 } + fit.filter { $0.group != 0 }
+    }
+
+    /// Naming the wishes before choosing numbers makes the small model far more accurate.
+    @Generable struct Proposal {
+        @Guide(description: "What the request asks for, in a few words each") var wishes: [String]
+        @Guide(description: "Menu numbers that do those things") var indices: [Int]
+    }
 
     public static func suggest(_ prompt: String) async throws -> [StudioAction] {
-        let menu = allCases.enumerated().map { "\($0.offset) \($0.element.rawValue)" }.joined(separator: "\n")
+        let menu = allCases.enumerated().map { "\($0.offset) \($0.element.meaning)" }.joined(separator: "\n")
         let session = LanguageModelSession(instructions: """
-        Select only actions explicitly requested, using zero-based indices from this menu.
-        If unsupported return no indices. Never invent actions.
+        Match a request about a video to edits in this menu. The request may ask for one or more. Skip wishes the menu can't do.
         \(menu)
         """)
-        let response = try await session.respond(to: String(prompt.prefix(500)), generating: Proposal.self)
-        var seen = Set<Int>()
-        return response.content.indices.compactMap { i in
-            guard allCases.indices.contains(i), seen.insert(i).inserted else { return nil }
-            return allCases[i]
-        }
+        let prompt = String(prompt.prefix(500))
+        let response = try await session.respond(to: prompt, generating: Proposal.self, options: GenerationOptions(samplingMode: .greedy))
+        return settle(response.content.indices.compactMap { allCases.indices.contains($0) ? allCases[$0] : nil }, for: prompt)
     }
 }
 
 extension Project {
     func speechWindows(_ cut: CutPlan, voices: [Span]) -> [Span] {
         var ranges = voices
-        for word in take.words where word.kind == .word {
+        // Without a transcript, the sounds that aren't pauses are the best guess at speech.
+        let kind = take.hasWords ? Kind.word : .sound
+        for word in take.words where word.kind == kind {
             if let segment = cut.shown(word) { ranges.append(Span(max(0, segment.start - 0.12), segment.end + 0.25)) }
         }
         var result: [Span] = []
@@ -157,8 +232,7 @@ extension Project {
             return String(format: "%02d:%02d:%02d,%03d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
         }
         return captions(plan).enumerated().map { index, line in
-            let words = line.parts.map(\.text).joined(separator: " ")
-            return "\(index + 1)\n\(stamp(line.start)) --> \(stamp(line.end))\n\(words)\n"
+            "\(index + 1)\n\(stamp(line.start)) --> \(stamp(line.end))\n\(line.text)\n"
         }.joined(separator: "\n")
     }
 }

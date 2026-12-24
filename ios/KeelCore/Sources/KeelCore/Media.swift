@@ -165,21 +165,60 @@ public enum Transcriber {
     }
 }
 
+/// What was heard in a video of any length.
+public struct Reading: Sendable {
+    public var take: Take
+    /// False when no part of it could be read as words.
+    public var recognized: Bool
+    public var hearsFillers: Bool
+}
+
 extension Media {
-    public static func section(_ asset: AVURLAsset, offset: Double, duration: Double, language: String,
-                               progress: @Sendable @escaping (Double) -> Void) async throws -> (take: Take, recognized: Bool, fillers: Bool) {
-        let samples = try await pcm(asset, duration: duration, offset: offset)
-        try Task.checkCancellation()
-        let heard = try? await Transcriber.words(samples, language: language, onDownload: progress)
-        try Task.checkCancellation()
-        var take = WordTimes.take(raw: heard?.words ?? [], pcm: samples, rate: rate)
-        take.duration = duration
-        if take.words.isEmpty || take.words.allSatisfy({ $0.kind == .pause }) { take = .silent(duration) }
-        if !language.hasPrefix("en") {
-            for i in take.words.indices where take.words[i].auto == .filler || take.words[i].auto == .retake {
-                take.words[i].auto = nil
-            }
+    /// Long takes are read in parts of about five minutes, so an hour never sits in memory.
+    static let part = 300.0
+
+    public static func read(_ asset: AVURLAsset, duration: Double, language: String = "en-US",
+                            onPart: @Sendable (Int, Int) async -> Void = { _, _ in },
+                            onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Reading {
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
+            return Reading(take: .silent(duration), recognized: false, hearsFillers: false)
         }
-        return (take, heard != nil, heard?.hearsFillers == true && language.hasPrefix("en"))
+        let english = language.hasPrefix("en")
+        var take = Take(words: [], duration: 0), recognized = false, fillers = true
+        var at = 0.0, number = 0
+        while duration - at > 0.001 {
+            let left = duration - at, last = left <= part * 1.1
+            number += 1
+            await onPart(number, last ? number : number - 1 + Int((left / (part * 0.95)).rounded(.up)))
+            var samples = try await pcm(asset, duration: last ? left : part, offset: at)
+            if !last { samples.removeLast(samples.count - quietest(samples)) }
+            let heard = try? await Transcriber.words(samples, language: language, onDownload: onDownload)
+            try Task.checkCancellation()
+            var next = WordTimes.take(raw: heard?.words ?? [], pcm: samples, rate: rate)
+            if last { next.duration = left }
+            take.join(next)
+            if let heard { recognized = true; fillers = fillers && heard.hearsFillers }
+            at += next.duration
+        }
+        take.duration = duration
+        if take.words.allSatisfy({ $0.kind == .pause }) { take = .silent(duration) }
+        // The filler list and the retake rules are English. "Er" is a real word in German.
+        if english { take.words = WordTimes.markRetakes(take.words) }
+        else { for index in take.words.indices where take.words[index].auto == .filler || take.words[index].auto == .retake { take.words[index].auto = nil } }
+        return Reading(take: take, recognized: recognized, hearsFillers: recognized && fillers && english)
+    }
+
+    /// The middle of the quietest 0.3 seconds near the end, where a long take can be parted without splitting a word.
+    static func quietest(_ samples: [Float]) -> Int {
+        let step = Int(rate * 0.05), wide = 6
+        let from = max(0, samples.count - Int(rate * 30))
+        let levels = stride(from: from, to: samples.count - step, by: step).map { start in samples[start..<start + step].reduce(Float(0)) { $0 + $1 * $1 } }
+        guard levels.count > wide else { return samples.count }
+        var best = 0, least = Float.infinity
+        for index in 0...(levels.count - wide) {
+            let sum = levels[index..<index + wide].reduce(0, +)
+            if sum <= least { least = sum; best = index }
+        }
+        return from + (best + wide / 2) * step
     }
 }

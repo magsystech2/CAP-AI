@@ -4,24 +4,25 @@ Combined first pass for roadmap items 2–12. No production purchases or cloud s
 
 | Area | In this branch | Remaining work |
 | --- | --- | --- |
-| 2 Media | Silent sources, 60-minute import ceiling, camera cap 59:55, five-minute PCM/recognition sections, low-space check before export | Benchmark on hardware. Fixed boundaries may split phrases. The 32 MB check does not predict final size. |
-| 3 Language | Home globe sets requested locale for future analysis. Unsupported models fall back to pauses. SRT sharing | Verify device support. Translation, code switching and language-specific filler dictionaries remain open. |
-| 4 Sound | Optional music ducking and lower room tone between speech windows within one piece | No neural denoising, echo suppression or mastering. |
+| 2 Media | Silent sources import and export, 60-minute import ceiling, camera cap 59:55. Long takes are read in sections that end at a quiet moment, and retakes are found across them. Export checks its estimated size against free space. | Benchmark on hardware. |
+| 3 Language | Home globe sets requested locale for future analysis. Unsupported models fall back to pauses. SRT sharing, without spaces between Chinese or Japanese words | Only English was tested. Translation, code switching and language-specific filler and retake rules remain open. |
+| 4 Sound | Optional music ducking with short fades, and lower room tone between speech | No neural denoising, echo suppression or mastering. |
 | 5–6 Presets | Three undoable presets and one reusable style on this device | Multiple brand kits and portable logos. |
 | 7 Takes | Ranks complete clips by brief keywords and disfluencies. User chooses a clip | No semantic guarantees or sentence stitching. Review price, negation and meaning. |
-| 8 Shorts | Select one approximate duration group at a time from the existing cut. Duplicate first. Locks outside a selection block it. | Semantic highlights, automatic variants and batch rendering. |
-| 9 B-roll | One hand-picked full-frame layer at an output time. Primary audio continues. | Automatic matching, multiple layers, asset garbage collection. Replaced assets remain for undo. |
-| 10 Assistant | Apple Foundation Models suggests commands from an allowlist. User confirms. | More commands and conflict resolution. |
-| 11 Background | Vision person mask with blur or black replacement. Fallback is original frame on request failure. | Object tracking and inpainting. This is a visual effect, never rely on it for privacy. |
+| 8 Shorts | Saves an approximate duration group as a new cut, or uses it in place. Locks outside a selection block it. | Semantic highlights, automatic variants and batch rendering. |
+| 9 B-roll | One hand-picked full-frame layer at an output time, with editable length and position. Primary audio continues. Unused files are removed at launch. | Automatic matching, multiple layers. The layer keeps its time when the cut before it changes. |
+| 10 Assistant | Apple Foundation Models picks from 13 edits. Requests outside them get no suggestion. User confirms. | English only. It can miss one part of a longer request, so the list is shown first. |
+| 11 Background | Vision person mask with blur or black replacement. Shots without a person are left alone. | Not yet seen on a real person. Object tracking and inpainting. This is a visual effect, never rely on it for privacy. |
 | 12 Store | Debug-only SubscriptionStoreView gated by optional CapAISandboxGroup Info.plist value | Use a local StoreKit configuration with matching group. No shipping paywall, entitlement logic or product setup. |
+
+## Checked
+
+- KeelCore tests on a Mac and in the iOS simulator, Debug and Release builds, and a strict concurrency build.
+- 59:59 and 60:02 imports, a 30-minute export, silent video, B-roll edges and color, 4K export, saved style, shorts, SRT, the assistant, and stopping single and batch exports, in the simulator or on a Mac.
 
 ## Before merge
 
-- Run `cd ios/KeelCore && swift test` on a compatible Mac. Build Debug and Release with Xcode 26. Check strict concurrency.
-- Open an old project. Edit, undo, relaunch and verify recovery and duplication. Use disposable copies for compatibility checks.
-- Test silent video alone, with music, before and after speech, and with a delayed or short audio track. Compare Photos and shared MP4 with preview.
-- Import 4:59, 5:01, 10:01, 59:59 and 60:01. Check section seams, transcript accuracy, memory, responsiveness and cancellation. Test a language with and without installed models.
-- Exercise all presets, a saved style, SRT timings after reorder and speed changes, a locked selection, comparing alternate takes, unsupported prompts and devices without Apple Intelligence.
-- Check portrait and landscape B-roll across cuts and on a trimmed final frame. Compare Cut and Original. Check music levels, speech gaps, mask quality and 4K thermal behavior.
-- Deny Photos access, share, cancel then restart single and batch exports. Test low storage and a real iPhone.
-- Verify the subscription preview is absent without configuration and in Release. Do not enable real billing.
+- Try it on a real iPhone: filming, speech recognition, memory, heat, 4K, and the background effect on a real person.
+- Test a language other than English, with and without its model installed.
+- Deny Photos access and share instead. Test a phone that is almost full.
+- Do not enable real billing. The subscription preview stays out of Release builds.

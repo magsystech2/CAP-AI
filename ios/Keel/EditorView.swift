@@ -241,7 +241,7 @@ struct EditorView: View {
     private func notice(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.bubble").font(.subheadline)
-            if !model.project.hasTranscript {
+            if !model.project.hasTranscript, !model.project.take.isQuiet {
                 Button(rereading == nil ? "Try reading again" : "Reading…") {
                     rereading = Task { await model.readAgain(); rereading = nil }
                 }

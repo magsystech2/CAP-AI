@@ -78,6 +78,7 @@ final class Library {
                 do {
                     let result = try store.load()
                     projects.append(result.project)
+                    if !result.recovered { store.removeUnusedLayers() }
                     if result.recovered { recovered += 1; try? store.repair(with: result.project) }
                 } catch { if !store.isEmpty { unavailable += 1 } }
             }
@@ -154,7 +155,7 @@ final class Library {
     }
 
     /// Reads another video and hands it back, ready to join the end of a project.
-    func read(_ load: @escaping Load, for project: Project) async throws -> (clip: Clip, take: Take, heard: Bool) {
+    func read(_ load: @escaping Load, for project: Project) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -163,7 +164,7 @@ final class Library {
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         try FileManager.default.moveItem(at: url, to: folder(project).appending(path: clip.file))
-        return (clip, read.take, read.heard != nil)
+        return (clip, read.take, read.heard)
     }
 
     /// Reads the words again after a failed first try. Edits belong to the old words, so they start over.
@@ -176,7 +177,7 @@ final class Library {
             fresh.file = clip.file
             if index == 0 {
                 next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
-            } else { next.add(fresh, read.take) }
+            } else { next.add(fresh, read.take, heard: read.heard) }
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
         (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
@@ -192,9 +193,10 @@ final class Library {
         save(next)
     }
 
-    func duplicate(_ project: Project) {
+    @discardableResult
+    func duplicate(_ project: Project, title: String? = nil) -> Bool {
         var copy = project
-        (copy.id, copy.created, copy.exported, copy.title) = (UUID(), .now, nil, project.title + " copy")
+        (copy.id, copy.created, copy.exported, copy.title) = (UUID(), .now, nil, title ?? project.title + " copy")
         let destination = folder(copy)
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder(project), includingPropertiesForKeys: nil)
@@ -203,9 +205,11 @@ final class Library {
                 try FileManager.default.copyItem(at: file, to: destination.appending(path: file.lastPathComponent))
             }
             save(copy)
+            return true
         } catch {
             try? FileManager.default.removeItem(at: destination)
             storageNotice = "Couldn't duplicate \(project.title). Check your storage."
+            return false
         }
     }
 
@@ -216,11 +220,6 @@ final class Library {
 
     func export(_ project: Project, shortSide: Double, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
         let folder = folder(project), plan = project.plan
-        // Only a lower bound. Final size depends on the encoder and the footage.
-        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: folder.path)
-        if let free = attrs?[.systemFreeSize] as? NSNumber, free.int64Value < 32 * 1024 * 1024 {
-            throw MediaError.exportFailed("Less than 32 MB free. Free up storage and try again.")
-        }
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
         try Task.checkCancellation()
@@ -331,31 +330,20 @@ final class Library {
     private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         let asset = Self.asset(url)
         stage = .listening
-        var clip = Clip(file: "", info: info)
-        let audio = try await asset.loadTracks(withMediaType: .audio)
-        if audio.isEmpty { return (clip, Take.silent(info.duration), nil) }
         let language = UserDefaults.standard.string(forKey: "speechLanguage") ?? "en-US"
-        let count = Int(ceil(info.duration / 300))
-        var take = Take(words: [], duration: 0)
-        var available = true, fillers = true
-        for index in 0..<count {
-            try Task.checkCancellation()
-            let offset = Double(index) * 300
-            let duration = min(300, info.duration - offset)
-            stage = count > 1 ? .part(index + 1, count) : .reading
-            let section = try await Media.section(asset, offset: offset, duration: duration, language: language) { done in
-                Task { @MainActor in
-                    guard self.stage != nil else { return }
-                    self.stage = done < 1 ? .downloading(done) : .part(index + 1, count)
-                }
+        let reading = try await Media.read(asset, duration: info.duration, language: language) { number, total in
+            await MainActor.run { self.stage = total > 1 ? .part(number, total) : .reading }
+        } onDownload: { done in
+            Task { @MainActor in
+                // The last report can arrive after the reading has moved on.
+                guard self.stage != nil, self.stage != .looking else { return }
+                if done < 1 { self.stage = .downloading(done) } else if case .downloading = self.stage { self.stage = .reading }
             }
-            take.append(section.take)
-            available = available && section.recognized
-            fillers = fillers && section.fillers
         }
+        var clip = Clip(file: "", info: info), take = reading.take
         stage = .looking
         await Sight.look(asset, clip: &clip, take: &take)
         try Task.checkCancellation()
-        return (clip, take, available ? fillers : nil)
+        return (clip, take, reading.recognized ? reading.hearsFillers : nil)
     }
 }

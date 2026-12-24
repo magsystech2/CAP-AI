@@ -141,7 +141,7 @@ public final class CaptionPainter: @unchecked Sendable {
         let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), gold = CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
         let text = NSMutableAttributedString()
         for (index, part) in caption.parts.enumerated() {
-            text.append(NSAttributedString(string: (index > 0 ? " " : "") + part.text, attributes: [
+            text.append(NSAttributedString(string: caption.gap(index) + part.text, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): base,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): look.style == .pop && index == word ? gold : white,
             ]))

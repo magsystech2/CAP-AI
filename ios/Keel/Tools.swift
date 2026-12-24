@@ -7,11 +7,19 @@ import SwiftUI
 /// The frame every tool sheet shares.
 struct ToolSheet<Content: View>: View {
     let title: String
+    /// What just happened, in sight whichever section the tap was in.
+    var message = ""
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form { content }
+                .safeAreaInset(edge: .bottom) {
+                    if !message.isEmpty {
+                        Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14).background(Color.brassSoft, in: .rect(cornerRadius: 14)).padding(.horizontal, 16).padding(.bottom, 8)
+                    }
+                }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -478,10 +486,10 @@ struct StudioSheet: View {
     @State private var snapshot: Project?
     @State private var subtitleURL: URL?
     @State private var layerLength = 5.0
+    @State private var asCopy = true
 
     var body: some View {
-        ToolSheet(title: "Studio") {
-            if !message.isEmpty { Text(message) }
+        ToolSheet(title: "Studio", message: message) {
             if model.canUndo { Button("Undo last edit") { model.undo() } }
             Section("Magic Edit") {
                 ForEach([StudioAction.reel, .tutorial, .review], id: \.rawValue) { action in
@@ -501,7 +509,8 @@ struct StudioSheet: View {
                 Section("Subtitles") {
                     Button("Prepare SRT from this cut") {
                         do {
-                            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).srt")
+                            if let subtitleURL { ProjectStore.removeExport(subtitleURL) }
+                            let url = try ProjectStore.exportURL("CapAI cut.srt")
                             try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
                             subtitleURL = url
                         } catch { message = "Couldn’t save subtitles." }
@@ -527,6 +536,12 @@ struct StudioSheet: View {
                 }
             }
             #endif
+        }
+        .task(id: message) {
+            guard !message.isEmpty else { return }
+            AccessibilityNotification.Announcement(message).post()
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { message = "" }
         }
         .onAppear { model.pause(); model.showsCut = true }
         .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil; subtitleURL = nil }
@@ -568,18 +583,20 @@ struct StudioSheet: View {
             Picker("Target seconds", selection: $seconds) {
                 ForEach([15, 30, 60], id: \.self) { Text("\($0)").tag(Double($0)) }
             }.onChange(of: seconds) { _, _ in groups = [] }
+            Toggle("Save as a new cut", isOn: $asCopy)
             Button("Find short sections") {
                 snapshot = model.project
                 groups = model.project.shortGroups(seconds: seconds)
                 message = groups.isEmpty ? "No spoken sections found." : ""
             }
             ForEach(groups.indices, id: \.self) { i in
-                Button("Use \(i + 1) · " + groups[i].prefix(8).map(\.text).joined(separator: " ")) {
-                    select(groups[i], vertical: true)
+                Button("\(asCopy ? "Save" : "Use") \(i + 1) · " + groups[i].prefix(8).map(\.text).joined(separator: " ")) {
+                    if asCopy { saveShort(i) } else { select(groups[i], vertical: true) }
                 }
             }
         } header: { Text("Shorts") } footer: {
-            Text("Choose one section to replace the current cut. Lengths are approximate. Duplicate first to keep multiple versions. Review your brief after selection.")
+            Text(asCopy ? "Each section you choose is saved on the home screen as its own vertical cut. Lengths are approximate."
+                        : "The section you choose replaces this cut. Lengths are approximate. Check your brief afterwards.")
         }
         if model.project.clips.count > 1 {
             Section("Compare takes by brief matches, then fewer fillers and restarts") {
@@ -595,11 +612,25 @@ struct StudioSheet: View {
         }
     }
 
-    private func select(_ words: [Word], vertical: Bool) {
-        guard snapshot == model.project, let edits = model.project.isolate(Set(words.map(\.id))) else {
-            message = "No playable selection, a locked word is outside it, or the cut changed."
-            return
+    private func isolated(_ words: [Word]) -> Edits? {
+        guard snapshot == model.project else { message = "The cut changed. Look for sections again."; return nil }
+        let ids = Set(words.map(\.id))
+        guard let edits = model.project.isolate(ids) else {
+            message = model.project.edits.locked.isSubset(of: ids) ? "There is nothing to play in that part." : "A locked word is outside that part. Unlock it first."
+            return nil
         }
+        return edits
+    }
+
+    private func saveShort(_ index: Int) {
+        guard let edits = isolated(groups[index]) else { return }
+        let title = "\(model.project.title), short \(index + 1)"
+        let saved = model.saveCopy(title: title) { $0.edits = edits; $0.finish.shape = .tall; $0.cutaway = nil }
+        message = saved ? "Saved as “\(title)” on the home screen." : "Couldn’t save it. Check your storage."
+    }
+
+    private func select(_ words: [Word], vertical: Bool) {
+        guard let edits = isolated(words) else { return }
         model.update {
             $0.edits = edits
             if vertical { $0.finish.shape = .tall }
@@ -607,15 +638,29 @@ struct StudioSheet: View {
         message = "Selection applied. Check overlays, sound and required lines."
     }
 
+    /// Moves or resizes the B-roll, never past the end of the cut.
+    private func place(_ layer: Cutaway, start: Double? = nil, length: Double? = nil) {
+        model.update("b-roll") { $0.cutaway = Cutaway(file: layer.file, start: start ?? layer.start, length: length ?? layer.length) }
+    }
+
+    /// The playhead, or a little before the end when the cut has just finished playing. The player can rest a frame
+    /// after the start, which would flash one frame of the main picture first.
+    private var playhead: Double { model.time < 0.1 ? 0 : min(model.time, max(0, model.cutLength - 1)) }
+
     private var layer: some View {
-        Section("B-roll over original audio") {
-            Stepper("Duration \(Int(layerLength)) seconds", value: $layerLength, in: 1...60)
+        let layer = model.project.cutaway
+        return Section {
+            Stepper("Duration \(Int(layer?.length ?? layerLength)) seconds", value: Binding(get: { layer?.length ?? layerLength }, set: { length in
+                layerLength = length
+                if let layer { place(layer, length: length) }
+            }), in: 1...60)
             PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
-                Text(model.project.cutaway == nil ? "Add video at playhead" : "Replace video at playhead")
+                Text(layer == nil ? "Add video at playhead" : "Replace video at playhead")
             }
             .task(id: picked) {
                 guard let item = picked else { return }
-                let start = model.time, length = layerLength
+                let start = playhead, length = layerLength
+                message = "Adding B-roll…"
                 do {
                     let url = try await PickedVideo.load(item)()
                     defer { try? FileManager.default.removeItem(at: url) }
@@ -626,10 +671,17 @@ struct StudioSheet: View {
                     model.update { $0.cutaway = Cutaway(file: name, start: start, length: length) }
                     message = "B-roll added at \(clock(start))."
                 } catch { if !Task.isCancelled { message = Library.explain(error) } }
+                // Lets the same video be picked again.
+                if !Task.isCancelled { picked = nil }
             }
-            if let layer = model.project.cutaway {
-                Text("Starts at \(clock(layer.start)) on the edited timeline.")
-                Button("Remove B-roll") { model.update { $0.cutaway = nil } }
+            if let layer {
+                Button("Move to playhead, \(clock(playhead))") { place(layer, start: playhead) }
+                Button("Remove B-roll", role: .destructive) { model.update { $0.cutaway = nil } }
+            }
+        } header: { Text("B-roll over original audio") } footer: {
+            if let layer {
+                Text(layer.start < model.cutLength ? "Starts at \(clock(layer.start)) of the cut. It keeps that time when you edit, so check it afterwards."
+                     : "The cut is now shorter than \(clock(layer.start)), so the B-roll doesn’t show. Move it to the playhead.")
             }
         }
     }
