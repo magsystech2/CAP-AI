@@ -90,7 +90,7 @@ struct CoverSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             TextField("Title", text: $cover.title.text, prompt: Text("Add a title").foregroundStyle(Color.muted))
                 .font(.title3.weight(.semibold)).foregroundStyle(Color.ink).focused($typing).submitLabel(.done)
-                .padding(14).background(Color.paper, in: .rect(cornerRadius: 12))
+                .padding(14).background(.white.opacity(0.08), in: .rect(cornerRadius: 12))
             if !cover.title.text.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
@@ -121,9 +121,9 @@ struct CoverSheet: View {
             HStack(spacing: 12) {
                 Button { save() } label: {
                     Label(result?.inPhotos == true ? "Saved to Photos" : saving ? "Saving…" : "Save cover", systemImage: result?.inPhotos == true ? "checkmark" : "square.and.arrow.down")
-                        .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34)
+                        .foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34)
                 }
-                .buttonStyle(.glassProminent).disabled(shown == nil || saving)
+                .mainButton().disabled(shown == nil || saving)
                 if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.buttonStyle(.glass) }
             }
             .controlSize(.large)

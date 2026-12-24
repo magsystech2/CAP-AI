@@ -21,7 +21,7 @@ struct HomeView: View {
     @State private var sizes: [UUID: Int64] = [:]
     @AppStorage("projects.sort") private var sort = "newest"
     @AppStorage("projects.filter") private var filter = "all"
-    @AppStorage("projects.grid") private var asGrid = false
+    @AppStorage("projects.grid") private var asGrid = true
     @State private var filming = false
     @State private var choosingFile = false
     @State private var importing: Task<Void, Never>?
@@ -83,6 +83,7 @@ struct HomeView: View {
             .backdrop()
             .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbarVisibility(tab == .home ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 if tab == .projects && !library.projects.isEmpty {
                     if !selecting { ToolbarItem(placement: .primaryAction) { arrangeMenu } }
@@ -255,64 +256,61 @@ struct HomeView: View {
 
     private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(savedTime >= 1 ? "\(clock(savedTime)) cut out of your videos so far" : "Film it messy. CapAI cuts the rest.")
-                    .font(.headline).foregroundStyle(Color.muted)
-                GlassEffectContainer(spacing: 8) {
-                    VStack(spacing: 14) {
-                        autoCard
-                        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-                        layout { choice(.manual, "hand.draw", "Cut it yourself"); choice(.describe, "sparkles", "Say what you want") }
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                shortcuts
+            VStack(alignment: .leading, spacing: 34) {
+                hero
+                shortcuts.padding(.horizontal, 20)
                 templateRow
-                jobs
+                if !library.queue.isEmpty { jobs.padding(.horizontal, 20) }
                 if !library.projects.isEmpty { recent }
-                Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.top, 6)
+                Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.horizontal, 20)
             }
-            .padding(.horizontal, 20).padding(.bottom, 20)
+            .padding(.bottom, 24)
         }
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(edges: .top)
+        // Keeps the clock and battery readable once the page scrolls under them.
+        .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 90).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
     }
 
-    /// The one to press when in doubt, so it is the only tinted glass on the page.
-    private var autoCard: some View {
-        Button { add(.auto) } label: {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Intent.auto.title).font(.system(.title, design: .rounded, weight: .bold))
-                        Text(Intent.auto.detail).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+    /// A picture as large as the promise, with the ways to start at its foot.
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 10) {
+                WaveMark(bar: .white, dot: Color.brass, height: 24).fixedSize()
+                Text("CapAI").font(.display(.headline)).accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: textSize.isAccessibilitySize ? 120 : 210)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Film it messy.\nKeep the good part.").font(.display(.title)).dynamicTypeSize(...DynamicTypeSize.accessibility2).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(savedTime >= 1 ? "\(clock(savedTime)) of pauses and retakes cut so far." : "Pauses, ums and retakes, gone in one tap.")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            }
+            GlassEffectContainer(spacing: 6) {
+                VStack(spacing: 12) {
+                    Button { add(.auto) } label: {
+                        Label("Auto cut a video", systemImage: "scissors").font(.headline).foregroundStyle(Color.onIvory)
+                            .frame(maxWidth: .infinity, minHeight: 56).padding(.horizontal, 12)
+                            .glassEffect(.regular.tint(.ivory).interactive(), in: .capsule).contentShape(.capsule)
                     }
-                    Spacer(minLength: 0)
-                    if !textSize.isAccessibilitySize { WaveMark(bar: .white, dot: .white, height: 58).fixedSize() }
+                    .accessibilityHint(Intent.auto.detail)
+                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout { choice(.manual, "hand.draw", "Manual edit"); choice(.describe, "sparkles", "Describe it") }
                 }
-                Label("Choose a video", systemImage: "plus").font(.headline).foregroundStyle(Color.brass)
-                    .padding(.horizontal, 20).padding(.vertical, 13).background(.white, in: .capsule)
             }
-            .foregroundStyle(.white).padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .glassTile(30, tint: .brass).contentShape(.rect)
+            .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         }
-        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.top, 70)
+        .background { HeroPicture(dim: textSize.isAccessibilitySize) }
     }
 
-    private func choice(_ kind: Intent, _ symbol: String, _ detail: String) -> some View {
+    private func choice(_ kind: Intent, _ symbol: String, _ title: String) -> some View {
         Button { add(kind) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(Color.brass).frame(height: 30)
-                    .accessibilityHidden(true).padding(.bottom, 8)
-                Text(kind.title).font(.headline).multilineTextAlignment(.leading)
-                Text(detail).font(.subheadline).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Color.ink).padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .glassTile().contentShape(.rect)
+            Label(title, systemImage: symbol).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 50).padding(.horizontal, 10)
+                .glassEffect(.regular.tint(.black.opacity(0.3)).interactive(), in: .capsule).contentShape(.capsule)
         }
-        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
+        .accessibilityHint(kind.detail)
     }
 
     private var shortcuts: some View {
@@ -326,43 +324,62 @@ struct HomeView: View {
     }
 
     private var templateRow: some View {
-        let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 104
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
-            }
+        let wide: CGFloat = textSize.isAccessibilitySize ? 210 : 148
+        return VStack(alignment: .leading, spacing: 12) {
+            heading("TrendFrame", "See all TrendFrame templates") { templates = TemplateChoice() }
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(spacing: 12) {
                     ForEach(Template.allCases) { template in
                         Button { templates = TemplateChoice(template: template) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Color.ink.frame(width: wide, height: wide * 16 / 9)
-                                    .overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
-                                    .clipShape(.rect(cornerRadius: 18)).accessibilityHidden(true)
-                                Text(template.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6).frame(width: wide, alignment: .leading)
-                            }
-                            .contentShape(.rect)
+                            Color.surface.frame(width: wide, height: wide * 1.6)
+                                .overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+                                .overlay(alignment: .bottomLeading) { shade(template.title) }
+                                .framed()
                         }
+                        .accessibilityLabel(template.title)
                     }
                 }
+                .scrollTargetLayout()
             }
-            .buttonStyle(.plain).scrollIndicators(.hidden).scrollClipDisabled()
+            .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
+            .buttonStyle(.plain).scrollIndicators(.hidden)
             .disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         }
     }
 
     private var recent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Recent").font(.title3.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("See all") { tab = .projects }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+        let wide: CGFloat = textSize.isAccessibilitySize ? 210 : 148
+        return VStack(alignment: .leading, spacing: 12) {
+            heading("Your cuts", "See all projects") { tab = .projects }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(library.projects.prefix(8)) { project in
+                        NavigationLink(value: project.id) { card(project, picked: nil).frame(width: wide) }.contextMenu { actions(project) }
+                    }
+                }
+                .scrollTargetLayout()
             }
-            ForEach(library.projects.prefix(3)) { project in entry(project) }
+            .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
+            .buttonStyle(.plain).scrollIndicators(.hidden)
         }
-        .padding(.top, 8)
+    }
+
+    private func heading(_ title: String, _ label: String, _ all: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title).font(.display(.title3)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(action: all) { Image(systemName: "arrow.right").font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(.plain).accessibilityLabel(label)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .padding(.leading, 20).padding(.trailing, 10)
+    }
+
+    /// A name on the foot of a picture.
+    private func shade(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
+            .padding(12).padding(.top, 40).frame(maxWidth: .infinity, alignment: .leading)
+            .background { LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom) }
     }
 
     // MARK: Batch
@@ -370,9 +387,9 @@ struct HomeView: View {
     private var batchTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "square.stack.3d.down.right.fill") { add(.auto) }
+                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "bulk-cut.jpg") { add(.auto) }
                     .disabled(library.isWorking)
-                wide("Export several cuts", "Choose cuts to save or resize together.", "square.and.arrow.up.on.square.fill") { tab = .projects; selecting = true }
+                wide("Export several cuts", "Choose cuts to save or resize together.", "bulk-export.jpg") { tab = .projects; selecting = true }
                     .disabled(library.projects.isEmpty)
                 jobs
             }
@@ -380,17 +397,26 @@ struct HomeView: View {
         }
     }
 
-    private func wide(_ title: String, _ detail: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+    private func wide(_ title: String, _ detail: String, _ picture: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            HStack(spacing: 16) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(Color.brass).frame(width: 56, height: 56).background(Color.brassSoft, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline).foregroundStyle(Color.ink)
-                    Text(detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.display(.title3)).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                 }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Image(systemName: "arrow.right").font(.body.weight(.bold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory)
+                    .frame(width: 44, height: 44).background(Color.ivory, in: .circle).accessibilityHidden(true)
             }
-            .padding(16).card().contentShape(.rect)
+            .foregroundStyle(.white).padding(18).frame(maxWidth: .infinity, minHeight: 216, alignment: .bottomLeading)
+            .background {
+                Color.surface.overlay { if let image = UIImage(named: picture) { Image(uiImage: image).resizable().scaledToFill() } }
+                    .overlay { LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .init(x: 0.5, y: 0.15), endPoint: .bottom) }
+                    .overlay { Color.black.opacity(textSize.isAccessibilitySize ? 0.55 : 0) }
+                    .accessibilityHidden(true)
+            }
+            .framed(24)
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
@@ -434,7 +460,7 @@ struct HomeView: View {
             }
         }
         .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)
-        .background(Color.frost, in: .capsule).overlay { Capsule().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
+        .background(Color.frost, in: .capsule).overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 0.75) }
     }
 
     private var arrangeMenu: some View {
@@ -500,8 +526,8 @@ struct HomeView: View {
                 ForEach([""] + folders, id: \.self) { name in
                     Button { folder = name } label: {
                         Text(name.isEmpty ? "All" : name).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .foregroundStyle(folder == name ? Color.white : Color.ink)
-                            .background(folder == name ? Color.brass : Color.frost, in: .capsule)
+                            .foregroundStyle(folder == name ? Color.onIvory : Color.ink)
+                            .background(folder == name ? Color.ivory : Color.frost, in: .capsule)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(folder == name ? .isSelected : [])
@@ -565,8 +591,8 @@ struct HomeView: View {
                             .background(.black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
                     }
                 }
-                .clipShape(.rect(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(picked == true ? Color.brass : Color.hairline, lineWidth: picked == true ? 3 : 1) }
+                .framed()
+                .overlay { if picked == true { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.brass, lineWidth: 3) } }
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
                 Text(cutLine(project)).font(.footnote).foregroundStyle(Color.muted)
@@ -635,9 +661,9 @@ struct HomeView: View {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.white)
+                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onIvory)
             }
-            .buttonStyle(.glassProminent)
+            .mainButton()
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
                 .labelStyle(.iconOnly).buttonStyle(.glass)
         }
@@ -672,6 +698,42 @@ func cutLine(_ project: Project) -> String {
     project.template == nil ? cutLine(project.original.length, project.plan.length) : "\(clock(project.plan.length)), template"
 }
 
+/// The picture behind the start of Home. It drifts closer, slowly enough to feel like film.
+private struct HeroPicture: View {
+    /// Large words reach up into the bright sky, so the picture steps back for them.
+    let dim: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var near = false
+    var body: some View {
+        GeometryReader { box in
+            let pulled = max(0, box.frame(in: .scrollView).minY)
+            Color.black
+                .overlay(alignment: .top) {
+                    if let image = UIImage(named: "home-hero.jpg") {
+                        Image(uiImage: image).resizable().scaledToFill()
+                            .frame(width: box.size.width, height: box.size.height + pulled).scaleEffect(near ? 1.09 : 1, anchor: .init(x: 0.55, y: 0.5))
+                    }
+                }
+                .overlay {
+                    LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0), .init(color: .clear, location: 0.22), .init(color: .clear, location: 0.36), .init(color: Color.paper.opacity(0.82), location: 0.68), .init(color: Color.paper, location: 0.97)], startPoint: .top, endPoint: .bottom)
+                }
+                .overlay { Color.black.opacity(dim ? 0.5 : 0) }
+                .frame(height: box.size.height + pulled).clipped().offset(y: -pulled)
+        }
+        .accessibilityHidden(true)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 14).repeatForever(autoreverses: true)) { near = true } } }
+    }
+}
+
+extension View {
+    /// A picture with the soft corners and thin lit edge all of them share.
+    func framed(_ radius: Double = 20) -> some View {
+        clipShape(.rect(cornerRadius: radius))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.12), lineWidth: 0.75) }
+            .contentShape(.rect(cornerRadius: radius))
+    }
+}
+
 struct WorkingView: View {
     let stage: Library.Stage
     let problem: String?
@@ -681,7 +743,7 @@ struct WorkingView: View {
         VStack(spacing: 16) {
             Spacer()
             if problem == nil { WaveMark(height: 90, loops: true).padding(.bottom, 12) }
-            Text(problem == nil ? stage.title : "That didn't open").font(.title2.weight(.semibold)) .fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(problem == nil ? stage.title : "That didn't open").font(.display(.title2)).foregroundStyle(Color.ink)
             Text(problem ?? stage.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Spacer()
             Button(problem == nil ? "Cancel" : "Go back", action: cancel).buttonStyle(.glass).controlSize(.large)

@@ -47,7 +47,7 @@ extension View {
     }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
-        scrollContentBackground(.hidden).background { Backdrop().opacity(0.4) }
+        scrollContentBackground(.hidden).dimSheet()
     }
     /// The soft colors behind every screen. Glass needs something to bend.
     func backdrop() -> some View { background { Backdrop() } }
@@ -58,21 +58,24 @@ private struct Card: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
     func body(content: Content) -> some View {
         content.background(solid ? Color.surface : Color.frost, in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.9), lineWidth: 1) }
-            .shadow(color: Color(red: 0.35, green: 0.2, blue: 0.3).opacity(0.08), radius: 12, y: 5)
+            // Light from above catches the upper edge.
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
     }
 }
 
-/// Peach at the top, where the eye starts, cooling to a pale blue. Pale enough for dark text anywhere.
+/// A dark room with a little warm light from above.
 struct Backdrop: View {
     var body: some View {
-        MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.55, 0.45], [1, 0.5], [0, 1], [0.5, 1], [1, 1]], colors: [
-            Color(red: 1, green: 0.80, blue: 0.67), Color(red: 1, green: 0.89, blue: 0.80), Color(red: 1, green: 0.82, blue: 0.86),
-            Color(red: 1, green: 0.94, blue: 0.90), Color(red: 0.98, green: 0.95, blue: 0.97), Color(red: 0.91, green: 0.89, blue: 1),
-            Color(red: 0.85, green: 0.91, blue: 1), Color(red: 0.93, green: 0.94, blue: 1), Color(red: 1, green: 0.90, blue: 0.86),
-        ])
-        .ignoresSafeArea().accessibilityHidden(true)
+        Color.paper
+            .overlay { RadialGradient(colors: [Color(red: 0.95, green: 0.42, blue: 0.25).opacity(0.20), .clear], center: .init(x: 0.12, y: -0.05), startRadius: 0, endRadius: 420) }
+            .overlay { RadialGradient(colors: [Color(red: 0.45, green: 0.36, blue: 0.85).opacity(0.15), .clear], center: .init(x: 1.05, y: 0.1), startRadius: 0, endRadius: 460) }
+            .ignoresSafeArea().accessibilityHidden(true)
     }
+}
+
+extension View {
+    /// Quiets what shows through a glass sheet, so its words stay easy to read.
+    func dimSheet() -> some View { background { Color.paper.opacity(0.62).ignoresSafeArea() } }
 }
 
 /// What the person came to do with the next video.
@@ -107,7 +110,7 @@ struct AddVideoSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tool?.title ?? intent.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(tool?.title ?? intent.title).font(.display(.title2)).accessibilityAddTraits(.isHeader)
                     Text(tool?.detail ?? intent.detail).font(.subheadline).foregroundStyle(Color.muted)
                 }
                 let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
@@ -130,6 +133,7 @@ struct AddVideoSheet: View {
             .padding(20).padding(.top, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .dimSheet()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onChange(of: one) { _, items in if !items.isEmpty { pick(items) } }
@@ -138,8 +142,8 @@ struct AddVideoSheet: View {
 
     private func tile(_ title: String, _ detail: String, _ symbol: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(.largeTitle)).foregroundStyle(Color.brass)
-                .frame(maxWidth: .infinity, minHeight: 84).background(Color.brassSoft, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(.largeTitle)).foregroundStyle(Color.ink)
+                .frame(maxWidth: .infinity, minHeight: 84).background(.white.opacity(0.07), in: .rect(cornerRadius: 16)).accessibilityHidden(true)
             VStack(spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)

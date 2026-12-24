@@ -44,7 +44,7 @@ struct Timeline: View {
                     }
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
-                Capsule().fill(Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(.white, lineWidth: 1) }
+                Capsule().fill(Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
                     .position(x: box.size.width / 2, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
@@ -117,9 +117,9 @@ struct Timeline: View {
 
     private func cut(_ gap: Span) -> some View {
         Button { model.restore(gap) } label: {
-            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
-                .padding(.horizontal, 5).padding(.vertical, 3).background(Color.brass, in: .capsule)
-                .overlay { Capsule().stroke(.white, lineWidth: 1) }
+            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.onIvory)
+                .padding(.horizontal, 6).padding(.vertical, 3).background(Color.brass, in: .capsule)
+                .overlay { Capsule().stroke(Color.paper, lineWidth: 1.5) }
                 .frame(minWidth: 36, minHeight: film).contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -149,7 +149,7 @@ struct Timeline: View {
         Button(action: act) {
             Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).padding(.horizontal, 14)
                 .frame(height: 36).background(Color.frost, in: .capsule)
-                .overlay { Capsule().strokeBorder(.white) }
+                .overlay { Capsule().strokeBorder(Color.hairline) }
                 .fixedSize().contentShape(.rect)
         }
         .buttonStyle(.plain)

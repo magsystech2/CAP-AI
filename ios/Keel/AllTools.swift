@@ -154,7 +154,7 @@ struct AllToolsSheet: View {
         }
         .backdrop()
         .navigationTitle("All tools")
-        .searchable(text: $search, prompt: "Find a tool or template")
+        .searchable(text: $search, prompt: "Find a tool or template").searchToolbarBehavior(.minimize)
     }
 
     private func videos(for tool: AppTool) -> some View {

@@ -53,8 +53,8 @@ struct EditorView: View {
                 .pickerStyle(.segmented).frame(width: 190)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(.white) }
-                    .buttonStyle(.glassProminent)
+                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(Color.onIvory) }
+                    .mainButton()
             }
         }
         .onAppear {
@@ -151,7 +151,7 @@ struct EditorView: View {
         .foregroundStyle(Color.ink)
         .padding(.vertical, 5)
         .clipShape(.rect(cornerRadius: 30))
-        .glassEffect(.regular.tint(.white.opacity(0.5)), in: .rect(cornerRadius: 30))
+        .glassEffect(.regular.tint(.black.opacity(0.35)), in: .rect(cornerRadius: 30))
         .padding(.horizontal, 12).padding(.top, 6)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -172,8 +172,7 @@ struct EditorView: View {
         }
         .overlay { placer }
         .aspectRatio(model.frame.width / model.frame.height, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 26))
-        .shadow(color: .black.opacity(0.16), radius: 16, y: 7)
+        .framed(14)
         .contentShape(.rect)
         .onTapGesture { model.toggle() }
         .accessibilityElement()
@@ -300,7 +299,7 @@ struct EditorView: View {
         let removed = model.project.removed
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(cutLine(model.project)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
+                Text(cutLine(model.project)).font(.display(.headline)).foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
                 if !removed.isEmpty {
                     Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
@@ -418,7 +417,7 @@ struct WordChip: View {
             .foregroundStyle(playing ? Color.surface : kept ? Color.ink : Color.muted)
             .padding(.horizontal, word.kind == .word ? 4 : 8)
             .padding(.vertical, 4)
-            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.paper, in: .rect(cornerRadius: 7))
+            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.white.opacity(0.08), in: .rect(cornerRadius: 7))
             .frame(minWidth: 30, minHeight: 44)
             .contentShape(.rect)
         }
@@ -512,7 +511,7 @@ private struct CutComparison: View {
                     model.update { $0 = version.make(from: $0) }
                     model.showsCut = true
                     dismiss()
-                }.buttonStyle(.glassProminent).disabled(!ready)
+                }.mainButton().disabled(!ready)
             }
             .padding()
             .navigationTitle("Compare cuts").navigationBarTitleDisplayMode(.inline)

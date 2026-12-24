@@ -29,8 +29,9 @@ struct WorkspaceBar: View {
                     if item == .camera { record() } else { withAnimation(.snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
-                        Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
-                            .frame(width: 58, height: 58).background(Color.brass, in: .circle)
+                        // A shutter, because that is what it opens.
+                        Circle().fill(Color.brass).frame(width: 40, height: 40)
+                            .padding(5).overlay { Circle().strokeBorder(Color.ivory, lineWidth: 2.5) }
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
@@ -38,20 +39,20 @@ struct WorkspaceBar: View {
                             Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background { if selection == item { Capsule().fill(Color.brass.opacity(0.13)).matchedGeometryEffect(id: "tab", in: marks) } }
+                        .background { if selection == item { Capsule().fill(.white.opacity(0.13)).matchedGeometryEffect(id: "tab", in: marks) } }
                         .contentShape(.rect)
                     }
                 }
                 .disabled(busy && item == .camera)
-                .foregroundStyle(selection == item ? Color.brass : Color.ink)
+                .foregroundStyle(selection == item ? Color.ivory : Color.white.opacity(0.72))
                 .buttonStyle(.plain)
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
         }.padding(5)
-            // Milky enough that the names read over dark pictures.
-            .glassEffect(.regular.tint(.white.opacity(0.5)), in: .capsule)
+            // Dark enough that the names read over bright pictures.
+            .glassEffect(.regular.tint(.black.opacity(0.45)), in: .capsule)
             .padding(.horizontal, 20).padding(.bottom, 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -138,8 +139,8 @@ struct IntroView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Label("CapAI", systemImage: "sparkles").foregroundStyle(Color.brass).font(.headline)
-                    Text("Keep the story.\nChoose the cuts.").font(.largeTitle.bold())
+                    WaveMark(height: 54).fixedSize()
+                    Text("Keep the story.\nChoose the cuts.").font(.display(.title))
                     Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("Sample", selection: $edited) {
@@ -154,7 +155,7 @@ struct IntroView: View {
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").foregroundStyle(.white) }.buttonStyle(.glassProminent).controlSize(.large)
+                    Button(action: finish) { Text("Start editing").font(.headline).foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 }.padding(24)
             }.backdrop()
             .toolbar { Button("Skip", action: finish) }

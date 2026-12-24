@@ -106,6 +106,8 @@ struct TemplatesSheet: View {
             }
             .backdrop()
             .searchable(text: $search, prompt: "Birthday, recap, beat")
+            // A button until it is wanted, so the pictures stay clear.
+            .searchToolbarBehavior(.minimize)
             .navigationTitle("TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
             .navigationDestination(for: Step.self) { step in
@@ -124,10 +126,10 @@ struct TemplatesSheet: View {
     private func hero(_ template: Template) -> some View {
         NavigationLink(value: Step.look(template, Template.allCases)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(template.title).font(.largeTitle.bold())
+                Text(template.title).font(.display(.largeTitle))
                 Text(template.detail).font(.subheadline).opacity(0.9).multilineTextAlignment(.leading)
                 Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(Color.accentColor, in: .capsule).padding(.top, 10)
+                    .foregroundStyle(Color.onIvory).background(Color.ivory, in: .capsule).padding(.top, 10)
             }
             .foregroundStyle(.white).padding(20)
             .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
@@ -153,8 +155,8 @@ struct TemplatesSheet: View {
                 ForEach(Group.allCases, id: \.self) { item in
                     Button { withAnimation(.snappy) { group = item } } label: {
                         Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .foregroundStyle(group == item ? .white : Color.ink)
-                            .glassEffect(.regular.tint(group == item ? .brass : nil).interactive(), in: .capsule).contentShape(.capsule)
+                            .foregroundStyle(group == item ? Color.onIvory : Color.ink)
+                            .glassEffect(.regular.tint(group == item ? .ivory : nil).interactive(), in: .capsule).contentShape(.capsule)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
                 }
@@ -179,7 +181,7 @@ struct TemplatesSheet: View {
                                 .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).padding(12).padding(.top, 34)
                                 .background { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom) }
                             }
-                            .clipShape(.rect(cornerRadius: 24)).shadow(color: .black.opacity(0.16), radius: 12, y: 6)
+                            .framed(22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(template.title).font(.headline).foregroundStyle(Color.ink)
                             Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
@@ -292,7 +294,7 @@ private struct TemplateViewer: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(now.title).font(.title3.bold())
+                Text(now.title).font(.display(.title3))
                 Text(now.detail).font(.subheadline)
                 HStack(spacing: 14) {
                     Label("\(now.seconds) sec", systemImage: "clock")
@@ -309,8 +311,8 @@ private struct TemplateViewer: View {
             }
             HStack(spacing: 12) {
                 PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
-                    Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54).glassEffect(.regular.tint(.brass).interactive(), in: .capsule)
+                    Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(Color.onIvory)
+                        .frame(maxWidth: .infinity, minHeight: 54).glassEffect(.regular.tint(.ivory).interactive(), in: .capsule)
                 }
                 Button { saved.toggle(now) } label: {
                     Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).foregroundStyle(.white)
@@ -362,7 +364,7 @@ struct TemplatePreview: View {
     var corner: CGFloat = 18
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        Color.ink.aspectRatio(9 / 16, contentMode: .fit)
+        Color.black.aspectRatio(9 / 16, contentMode: .fit)
             .overlay { if let image = Self.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
             .overlay { if !still, let url = Bundle.main.url(forResource: "template-\(template.rawValue)", withExtension: "mp4") { Loop(url: url, plays: plays) } }
             .clipShape(.rect(cornerRadius: corner)).accessibilityHidden(true)
@@ -468,8 +470,8 @@ private struct TemplatePage: View {
             Button {
                 handedOver = true
                 make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
-            } label: { Text("Make video").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
-                .buttonStyle(.glassProminent).disabled(items.isEmpty || loading != nil || fixing != nil)
+            } label: { Text("Make video").font(.headline).foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }
+                .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
                 .padding(.horizontal, 20).padding(.vertical, 10)
         }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
