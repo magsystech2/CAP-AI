@@ -32,11 +32,28 @@ public struct Inset: Codable, Equatable, Sendable {
     }
 }
 
+/// How close the small picture comes to a face.
+public enum Framing: String, CaseIterable, Sendable {
+    case wide, medium, close
+    public var next: Framing { self == .wide ? .medium : self == .medium ? .close : .wide }
+
+    /// The part of the picture's width to show for a face of this height. Wide never zooms in.
+    func zoom(face: Double) -> Double {
+        switch self {
+        case .wide: 1
+        case .medium: min(1, max(0.7, face * 3.2))
+        case .close: min(1, max(0.5, face * 2.4))
+        }
+    }
+}
+
 /// Keeps a face in the middle of the small picture, without jumping.
 public struct FaceFollower: Sendable {
     private var middle = CGPoint(x: 0.5, y: 0.5)
     private var zoom = 1.0
     private var target: (middle: CGPoint, zoom: Double) = (CGPoint(x: 0.5, y: 0.5), 1)
+    private var face = 0.0
+    public var framing = Framing.wide { didSet { if face > 0 { target.zoom = framing.zoom(face: face) } } }
     private var missed = 0
     public init() {}
 
@@ -45,11 +62,12 @@ public struct FaceFollower: Sendable {
         guard let face, face.height > 0 else {
             missed += 1
             // Looking away for a moment is not leaving.
-            if missed > 8 { target = (CGPoint(x: 0.5, y: 0.5), 1) }
+            if missed > 8 { target = (CGPoint(x: 0.5, y: 0.5), 1); self.face = 0 }
             return
         }
         missed = 0
-        target = (CGPoint(x: face.midX, y: face.midY), min(1, max(0.5, face.height * 2.4)))
+        self.face = face.height
+        target = (CGPoint(x: face.midX, y: face.midY), framing.zoom(face: face.height))
     }
 
     /// The part of a picture to show next, in its own pixels.

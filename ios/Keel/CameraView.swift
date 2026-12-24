@@ -21,8 +21,10 @@ struct CameraView: View {
     @AppStorage("cameraFPS") private var fps = 30
     @AppStorage("cameraSteady") private var steady = true
     @AppStorage("cameraMic") private var mic = ""
-    @AppStorage("cameraDuo") private var wantsDuo = true
-    @AppStorage("cameraDuoFront") private var duoFront = false
+    /// The camera always opens with the face in the small picture. Turning it off or swapping counts for one visit.
+    @State private var wantsDuo = true
+    @State private var duoFront = false
+    @State private var framing = Framing.medium
     @AppStorage("cameraFollow") private var follows = true
     @AppStorage("cameraSmallX") private var smallX = Inset.usual.x
     @AppStorage("cameraSmallY") private var smallY = Inset.usual.y
@@ -90,13 +92,14 @@ struct CameraView: View {
         .onChange(of: quality) { _, _ in apply() }
         .onChange(of: wantsDuo) { _, _ in changeCameras() }
         .onChange(of: follows) { _, now in duo?.follow(now) }
+        .onChange(of: framing) { _, now in duo?.frame(now) }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification)) { _ in if duo != nil, state == .recording { stop() } }
         .onChange(of: mic) { _, now in camera.choose(mic: now) }
         .onChange(of: picked) { _, items in if !items.isEmpty { closed = true; photos(items); dismiss() } }
         .sheet(item: $sheet) { kind in
             switch kind {
             case .script: ScriptSheet(script: $script, speed: $speed, size: $scriptSize)
-            case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
+            case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, framing: $framing, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
             }
         }
         .confirmationDialog("Throw away this take?", isPresented: $leaving, titleVisibility: .visible) {
@@ -161,6 +164,16 @@ struct CameraView: View {
                             inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
                         }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
                         .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if follows && (isReady || state == .recording) {
+                    Button { framing = framing.next } label: {
+                        Text(framing == .wide ? "Wide" : framing == .medium ? "Medium" : "Close").font(.caption.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).padding(.trailing, 4).offset(y: 14)
+                    .accessibilityLabel("Face zoom, \(framing.rawValue)")
                 }
             }
             .overlay { if still { RoundedRectangle(cornerRadius: place.width * 0.12).strokeBorder(.white.opacity(0.5), lineWidth: 1) } }
@@ -430,6 +443,7 @@ struct CameraView: View {
             let both = DuoCamera()
             both.place(inset)
             both.follow(follows)
+            both.frame(framing)
             do {
                 lens = try await both.start(front: duoFront, quality: quality, mic: mic)
                 camera = both
@@ -450,6 +464,10 @@ struct CameraView: View {
         guard isReady else { return }
         setLight(false)
         state = .starting
+        if !wantsDuo, let duo {
+            duo.hideSmall()
+            front = duoFront // the picture that fills the screen stays
+        }
         let old = camera
         Task {
             var used: Bool
@@ -588,6 +606,7 @@ struct CameraSettings: View {
     let lens: Lens
     @Binding var duo: Bool
     @Binding var follows: Bool
+    @Binding var framing: Framing
     @Binding var inset: Inset
     @Binding var uhd: Bool
     @Binding var fps: Int
@@ -605,6 +624,9 @@ struct CameraSettings: View {
                         Toggle(isOn: $duo) { Label("Two cameras", systemImage: "pip") }
                         if duo {
                             Toggle(isOn: $follows) { Label("Keep my face centered", systemImage: "face.dashed") }
+                            if follows {
+                                Picker("Face zoom", selection: $framing) { Text("Wide").tag(Framing.wide); Text("Medium").tag(Framing.medium); Text("Close").tag(Framing.close) }.pickerStyle(.segmented)
+                            }
                             Dial(title: "Small picture", value: inset.width, range: Inset.widths, shown: inset.width.formatted(.percent.precision(.fractionLength(0)))) { inset = Inset(x: inset.x, y: inset.y, width: $0) }
                             Menu {
                                 Button("Upper left") { corner(0.19, 0.2) }

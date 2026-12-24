@@ -28,6 +28,9 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var inset = Inset.usual
     private var follows = true
     private var follower = FaceFollower()
+    private var framing = Framing.wide
+    private var hidden = false
+    private var latest: (picture: CVPixelBuffer, time: CMTime)?
     private var recent: [(picture: CVPixelBuffer, time: CMTime)] = []
     private var heard: [CMSampleBuffer] = []
     private var film: FilmWriter?
@@ -37,7 +40,18 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var looking = false
 
     func place(_ inset: Inset) { flow.async { [self] in self.inset = inset } }
-    func follow(_ on: Bool) { flow.async { [self] in follows = on; if !on { follower = FaceFollower() } } }
+    func follow(_ on: Bool) { flow.async { [self] in follows = on; if !on { fresh() } } }
+    func frame(_ framing: Framing) { flow.async { [self] in self.framing = framing; follower.framing = framing } }
+    private func fresh() { follower = FaceFollower(); follower.framing = framing }
+
+    /// Takes the small picture away at once. Letting go of a camera takes the iPhone about a second, and nobody should watch that.
+    func hideSmall() {
+        flow.async { [self] in
+            (hidden, recent) = (true, [])
+            if let latest, let whole = drawn(latest.picture, nil) { display(whole, at: latest.time) }
+            latest = nil
+        }
+    }
 
     // MARK: Setting up
 
@@ -133,7 +147,7 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
         flow.async { [self] in
             largeIsFront = front
             recent = []
-            follower = FaceFollower()
+            fresh()
         }
         #if DEBUG
         if Self.demo != nil { return demoLens(front) }
@@ -149,6 +163,7 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
             queue.async { [self] in
                 #if DEBUG
                 feed?.cancel()
+                if Self.demo != nil, !leaving { Thread.sleep(forTimeInterval: 1) } // as long as real cameras take
                 #endif
                 session.stopRunning()
                 flow.sync { finishFilm() }
@@ -218,18 +233,24 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
             if follows, !looking, frames % 5 == 0 { look(at: picture) }
             return
         }
+        latest = (picture, time)
         // The small picture taken closest to this moment keeps lips and voice together.
-        let small = recent.min { abs(($0.time - time).seconds) < abs(($1.time - time).seconds) }?.picture
-        let over = small.map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: NSNull()]) }
-        let crop = over.map { follower.crop($0.extent.size) } ?? .zero
-        let whole = Duo.compose(CIImage(cvPixelBuffer: picture, options: [.colorSpace: NSNull()]), over, crop: crop, at: inset, size: Self.size)
-        guard let made = canvas() else { return }
-        context.render(whole, to: made, bounds: whole.extent, colorSpace: nil)
+        let small = hidden ? nil : recent.min { abs(($0.time - time).seconds) < abs(($1.time - time).seconds) }?.picture
+        guard let made = drawn(picture, small) else { return }
         if let film {
             film.add(made, at: time)
             if film.length >= limit { finishFilm() }
         }
         display(made, at: time)
+    }
+
+    private func drawn(_ large: CVPixelBuffer, _ small: CVPixelBuffer?) -> CVPixelBuffer? {
+        let over = small.map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: NSNull()]) }
+        let crop = over.map { follower.crop($0.extent.size) } ?? .zero
+        let whole = Duo.compose(CIImage(cvPixelBuffer: large, options: [.colorSpace: NSNull()]), over, crop: crop, at: inset, size: Self.size)
+        guard let made = canvas() else { return nil }
+        context.render(whole, to: made, bounds: whole.extent, colorSpace: nil)
+        return made
     }
 
     private func canvas() -> CVPixelBuffer? {

@@ -18,6 +18,7 @@ import Testing
 @Test func smallPictureFollowsAFace() {
     let size = CGSize(width: 1080, height: 1920)
     var follower = FaceFollower()
+    follower.framing = .close
     let start = follower.crop(size)
     #expect(abs(start.midX - 540) < 1)
     follower.saw(CGRect(x: 0.6, y: 0.6, width: 0.2, height: 0.12))
@@ -33,6 +34,20 @@ import Testing
     for _ in 0..<10 { follower.saw(nil) }
     for _ in 0..<150 { _ = follower.crop(size) }
     #expect(abs(follower.crop(size).midX - 540) < 25)
+}
+
+@Test func framingDecidesHowCloseTheFaceIs() {
+    let size = CGSize(width: 1080, height: 1920)
+    var follower = FaceFollower(), widths: [Double] = []
+    follower.saw(CGRect(x: 0.35, y: 0.5, width: 0.3, height: 0.25)) // a face at arm's length
+    for framing in Framing.allCases {
+        follower.framing = framing // takes effect without a new face
+        for _ in 0..<150 { _ = follower.crop(size) }
+        widths.append(follower.crop(size).width)
+    }
+    #expect(widths[0] == 1080) // wide shows everything the camera sees across
+    #expect(widths[0] > widths[1] + 50 && widths[1] > widths[2] + 50)
+    #expect(Framing.close.next == .wide)
 }
 
 @Test func picturesAreLaidOverEachOther() throws {
