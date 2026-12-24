@@ -95,6 +95,8 @@ struct OutputView: View {
                     Button("Remove " + clock(time), role: .destructive) { markers.removeAll { $0 == time } }
                 }
             }
+        }
+        Section {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")
             } else {

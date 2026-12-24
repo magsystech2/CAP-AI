@@ -269,6 +269,8 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .ignoresSafeArea(edges: .top)
+        // The picture fades into exactly this color, so its foot never shows.
+        .background(Color.paper, ignoresSafeAreaEdges: .all)
         // Keeps the clock and battery readable once the page scrolls under them.
         .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 90).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
     }
