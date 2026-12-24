@@ -30,6 +30,7 @@ final class EditorModel {
     /// What the preview holds now: the cut, or the original.
     private(set) var playing = CutPlan(pieces: [])
     private(set) var thumbs: [(time: Double, image: Image)] = []
+    private var thumbnailSources: [String] = []
     private var thumbed = 0
     private var thumbing: Task<Void, Never>?
     private var history: [Project] = []
@@ -79,6 +80,7 @@ final class EditorModel {
             }
         })
         rebuild(from: nil)
+        thumbnailSources = project.clips.map(\.file)
         loadThumbs()
     }
 
@@ -211,6 +213,20 @@ final class EditorModel {
     }
 
     private func changed() {
+        // Undoing an append can replace a clip at the same index. Invalidate
+        // only the changed tail, including any generator still working on it.
+        let sources = project.clips.map(\.file)
+        if sources != thumbnailSources {
+            let shared = zip(thumbnailSources, sources).prefix { $0.0 == $0.1 }.count
+            if shared < thumbnailSources.count {
+                thumbing?.cancel()
+                thumbing = nil
+                thumbed = min(thumbed, shared)
+                let boundary = shared == 0 ? 0 : project.clips[shared - 1].end
+                thumbs.removeAll { $0.time >= boundary }
+            }
+            thumbnailSources = sources
+        }
         if case .working = export {} else { export = .idle }
         project.exported = nil
         loadThumbs()
@@ -228,7 +244,10 @@ final class EditorModel {
             if isOpen, !Task.isCancelled { throw MediaError.tooLongTogether }
             return
         }
-        update { $0.add(read.clip, read.take, heard: read.heard) }
+        update {
+            $0.add(read.clip, read.take, heard: read.heard)
+            if $0.deferredSpeech == true, let last = $0.take.words.last { $0.edits.keep[last.id] = true }
+        }
     }
 
     /// Newly read words that wait for an answer, because using them starts the person's own cuts over.
@@ -239,8 +258,8 @@ final class EditorModel {
         readingNote = nil
         do {
             let reads = try await library.readAgain(project)
-            guard isOpen else { return }
-            guard reads.contains(where: { $0.heard != nil }) else { readingNote = "CapAI still couldn't read the words. Nothing was changed."; return }
+            guard isOpen, !Task.isCancelled else { return }
+            guard reads.contains(where: { $0.heard != nil && $0.take.hasWords }) else { readingNote = "CapAI still couldn't read the words. Nothing was changed."; return }
             if project.hasOwnCuts { newWords = reads } else { use(reads) }
         } catch { if isOpen, !Task.isCancelled { readingNote = "CapAI still couldn't read the words. Nothing was changed." } }
     }
@@ -258,9 +277,11 @@ final class EditorModel {
     }
 
     /// Returns whether Apple's model picked the lines.
-    func shorten(to seconds: Double) async -> Bool {
-        let result = await Shortener.fit(project, to: seconds)
-        if isOpen { change { $0 = result.edits } }
+    func shorten(to seconds: Double) async -> Bool? {
+        let before = project
+        let result = await Shortener.fit(before, to: seconds)
+        guard isOpen, !Task.isCancelled, project == before else { return nil }
+        change { $0 = result.edits }
         return result.smart
     }
 

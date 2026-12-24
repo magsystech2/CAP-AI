@@ -170,6 +170,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var brief = ""
     /// False when speech could not be read, so only pauses are marked.
     public var hasTranscript: Bool
+    /// Plain imports use one editable shot per clip until speech is requested.
+    public var deferredSpeech: Bool?
     /// False on phones whose speech model leaves out "um" and "uh".
     public var hearsFillers: Bool
     /// When this version was last saved to Photos.
@@ -204,6 +206,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
         brief = try box.decodeIfPresent(String.self, forKey: .brief) ?? ""
+        deferredSpeech = try box.decodeIfPresent(Bool.self, forKey: .deferredSpeech)
         hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)
@@ -257,6 +260,9 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var hasOwnCuts: Bool {
         var untouched = Edits()
         untouched.tightness = edits.tightness
+        if deferredSpeech == true {
+            for word in take.words { untouched.keep[word.id] = true }
+        }
         return edits != untouched
     }
 
@@ -269,6 +275,10 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         (clips, take, hasTranscript, hearsFillers) = (fresh.clips, fresh.take, fresh.hasTranscript, fresh.hearsFillers)
         fresh.edits.tightness = edits.tightness
         edits = fresh.edits
+        if deferredSpeech == true {
+            deferredSpeech = nil
+            keepEverything()
+        }
         return true
     }
 
