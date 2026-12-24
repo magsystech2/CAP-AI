@@ -65,15 +65,24 @@ public final class ProjectStore {
         catch CocoaError.fileNoSuchFile {}
     }
 
+    /// Replaced B-roll stays while an edit can be undone. Once the app reopens, only files a saved revision names are needed.
+    public func removeUnusedLayers() {
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("broll-") }
+        guard !files.isEmpty else { return }
+        let saved = Self.manifests.compactMap { try? Data(contentsOf: folder.appending(path: $0)) }.map { String(decoding: $0, as: UTF8.self) }
+        guard !saved.isEmpty else { return }
+        for file in files where !saved.contains(where: { $0.contains(file) }) { try? FileManager.default.removeItem(at: folder.appending(path: file)) }
+    }
+
     // MARK: Exports
 
     private static var exports: URL { FileManager.default.temporaryDirectory.appending(path: "Exports") }
 
     /// A path of its own for each export, under the name people see when they share it.
-    public static func exportURL() throws -> URL {
+    public static func exportURL(_ name: String = "CapAI cut.mp4") throws -> URL {
         let folder = exports.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appending(path: "CapAI cut.mp4")
+        return folder.appending(path: name)
     }
 
     public static func removeExport(_ url: URL) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

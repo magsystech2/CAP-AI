@@ -4,6 +4,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(Library.self) private var library
+    @AppStorage("speechLanguage") private var language = "en-US"
     @State private var path: [UUID] = []
     @State private var picked: [PhotosPickerItem] = []
     @State private var filming = false
@@ -53,7 +54,15 @@ struct HomeView: View {
                         Button(editing.isEditing ? "Done" : "Select") { withAnimation { editing = editing.isEditing ? .inactive : .active }; chosen = [] }
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Menu {
+                        Picker("Speech for new imports", selection: $language) {
+                            ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
+                                Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
+                            }
+                        }
+                        Text("Unavailable on-device languages fall back to pause editing.")
+                    } label: { Label("Speech language", systemImage: "globe") }
                     Button("Choose from Files", systemImage: "folder") { choosingFile = true }.disabled(library.isWorking)
                 }
             }

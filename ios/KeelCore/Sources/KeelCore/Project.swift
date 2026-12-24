@@ -91,6 +91,10 @@ public struct Finish: Codable, Equatable, Sendable {
         public var id: Self { self }
         var ratio: Double? { switch self { case .original: nil; case .tall: 9 / 16; case .portrait: 4 / 5; case .square: 1; case .wide: 16 / 9 } }
     }
+    public var replaceBackground: Bool? = nil
+    public var quietPauses: Bool? = nil
+    public var portraitBlur: Bool? = nil
+    public var duckMusic: Bool? = nil
     public var zoom = Zoom.off
     public var strongZoom = false
     public var shape = Shape.original
@@ -106,6 +110,10 @@ public struct Finish: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         // Version 0.2 had one zoom, named by its strength.
+        replaceBackground = try box.decodeIfPresent(Bool.self, forKey: .replaceBackground)
+        quietPauses = try box.decodeIfPresent(Bool.self, forKey: .quietPauses)
+        portraitBlur = try box.decodeIfPresent(Bool.self, forKey: .portraitBlur)
+        duckMusic = try box.decodeIfPresent(Bool.self, forKey: .duckMusic)
         let zoom = try box.decodeIfPresent(String.self, forKey: .zoom) ?? "off"
         self.zoom = Zoom(rawValue: zoom) ?? (zoom == "gentle" || zoom == "strong" ? .punch : .off)
         strongZoom = try box.decodeIfPresent(Bool.self, forKey: .strongZoom) ?? (zoom == "strong")
@@ -142,6 +150,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var take: Take
     public var edits = Edits()
     public var look = CaptionLook()
+    public var cutaway: Cutaway? = nil
     public var overlays: [Overlay] = []
     public var sounds: [Sound] = []
     public var finish = Finish()
@@ -172,6 +181,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
         edits = try box.decodeIfPresent(Edits.self, forKey: .edits) ?? Edits()
         look = try box.decodeIfPresent(CaptionLook.self, forKey: .look) ?? CaptionLook()
+        cutaway = try box.decodeIfPresent(Cutaway.self, forKey: .cutaway)
         overlays = try box.decodeIfPresent([Overlay].self, forKey: .overlays) ?? []
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
@@ -217,6 +227,14 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
             let added = Set(take.words[count...].map(\.id))
             edits.scenes! += take.filmedScenes(clips: clips).filter { added.contains($0.first) }
         }
+    }
+
+    /// Adds a clip with what was heard in it. Nil means its words couldn't be read, or it has no sound.
+    public mutating func add(_ clip: Clip, _ other: Take, heard: Bool?) {
+        add(clip, other)
+        guard let heard else { return }
+        hearsFillers = heard && (hearsFillers || !hasTranscript)
+        hasTranscript = true
     }
 
     // MARK: Scenes

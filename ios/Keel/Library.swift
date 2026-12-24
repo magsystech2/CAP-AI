@@ -39,20 +39,21 @@ func copyIn(_ url: URL, to folder: URL) throws -> URL {
 @MainActor @Observable
 final class Library {
     enum Stage: Equatable {
-        case copying, listening, downloading(Double), reading, looking
+        case copying, listening, downloading(Double), reading, looking, part(Int, Int)
         var title: String {
             switch self {
             case .copying: "Copying your video"
             case .listening: "Finding the pauses"
             case .downloading: "Getting Apple's speech model"
             case .reading: "Reading the words"
+            case .part(let i, let n): "Reading section \(i) of \(n)"
             case .looking: "Looking for product shots"
             }
         }
         var detail: String {
             switch self {
             case .copying: "The original in Photos stays as it is."
-            case .listening, .reading, .looking: "This happens on your iPhone. Nothing is uploaded."
+            case .listening, .reading, .looking, .part: "This happens on your iPhone. Nothing is uploaded."
             case .downloading(let done): "\(Int(done * 100))%. This is only needed once."
             }
         }
@@ -77,6 +78,7 @@ final class Library {
                 do {
                     let result = try store.load()
                     projects.append(result.project)
+                    if !result.recovered { store.removeUnusedLayers() }
                     if result.recovered { recovered += 1; try? store.repair(with: result.project) }
                 } catch { if !store.isEmpty { unavailable += 1 } }
             }
@@ -136,7 +138,7 @@ final class Library {
         let title = "Take, " + Date.now.formatted(.dateTime.month().day().hour().minute())
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
-        var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard?.hearsFillers ?? false)
+        var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
         project.brief = brief
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
@@ -153,7 +155,7 @@ final class Library {
     }
 
     /// Reads another video and hands it back, ready to join the end of a project.
-    func read(_ load: @escaping Load, for project: Project) async throws -> (clip: Clip, take: Take, heard: Bool) {
+    func read(_ load: @escaping Load, for project: Project) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -162,7 +164,7 @@ final class Library {
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         try FileManager.default.moveItem(at: url, to: folder(project).appending(path: clip.file))
-        return (clip, read.take, read.heard != nil)
+        return (clip, read.take, read.heard)
     }
 
     /// Reads the words again after a failed first try. Edits belong to the old words, so they start over.
@@ -174,11 +176,12 @@ final class Library {
             var fresh = read.clip
             fresh.file = clip.file
             if index == 0 {
-                next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard?.hearsFillers ?? false)
-            } else { next.add(fresh, read.take) }
+                next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
+            } else { next.add(fresh, read.take, heard: read.heard) }
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
         (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
+        next.cutaway = project.cutaway
         return next
     }
 
@@ -190,9 +193,10 @@ final class Library {
         save(next)
     }
 
-    func duplicate(_ project: Project) {
+    @discardableResult
+    func duplicate(_ project: Project, title: String? = nil) -> Bool {
         var copy = project
-        (copy.id, copy.created, copy.exported, copy.title) = (UUID(), .now, nil, project.title + " copy")
+        (copy.id, copy.created, copy.exported, copy.title) = (UUID(), .now, nil, title ?? project.title + " copy")
         let destination = folder(copy)
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder(project), includingPropertiesForKeys: nil)
@@ -201,9 +205,11 @@ final class Library {
                 try FileManager.default.copyItem(at: file, to: destination.appending(path: file.lastPathComponent))
             }
             save(copy)
+            return true
         } catch {
             try? FileManager.default.removeItem(at: destination)
             storageNotice = "Couldn't duplicate \(project.title). Check your storage."
+            return false
         }
     }
 
@@ -321,32 +327,23 @@ final class Library {
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
 
-    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Heard?) {
+    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         let asset = Self.asset(url)
         stage = .listening
-        let pcm = try await Media.pcm(asset, duration: info.duration)
-        stage = .reading
-        var heard: Heard?
-        do {
-            heard = try await Transcriber.words(pcm) { done in
-                Task { @MainActor in
-                    guard self.stage != nil else { return }
-                    self.stage = done < 1 ? .downloading(done) : .reading
-                }
+        let language = UserDefaults.standard.string(forKey: "speechLanguage") ?? "en-US"
+        let reading = try await Media.read(asset, duration: info.duration, language: language) { number, total in
+            await MainActor.run { self.stage = total > 1 ? .part(number, total) : .reading }
+        } onDownload: { done in
+            Task { @MainActor in
+                // The last report can arrive after the reading has moved on.
+                guard self.stage != nil, self.stage != .looking else { return }
+                if done < 1 { self.stage = .downloading(done) } else if case .downloading = self.stage { self.stage = .reading }
             }
-        } catch is CancellationError { throw CancellationError() } catch {
-            print("Transcription failed, keeping pauses only: \(error)")
         }
-        try Task.checkCancellation()
-        let words = heard?.words ?? []
+        var clip = Clip(file: "", info: info), take = reading.take
         stage = .looking
-        let (clip, take) = await Task.detached {
-            var clip = Clip(file: "", info: info)
-            var take = WordTimes.take(raw: words, pcm: pcm, rate: Media.rate)
-            await Sight.look(asset, clip: &clip, take: &take)
-            return (clip, take)
-        }.value
+        await Sight.look(asset, clip: &clip, take: &take)
         try Task.checkCancellation()
-        return (clip, take, heard)
+        return (clip, take, reading.recognized ? reading.hearsFillers : nil)
     }
 }

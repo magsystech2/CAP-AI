@@ -5,6 +5,13 @@ public struct Caption: Equatable, Sendable {
     public var parts: [Part]
     public var start: Double { parts[0].start }
     public var end: Double
+    public var text: String { parts.indices.map { gap($0) + parts[$0].text }.joined() }
+    /// Chinese and Japanese write words without spaces between them.
+    func gap(_ index: Int) -> String {
+        guard index > 0, let left = parts[index - 1].text.unicodeScalars.last, let right = parts[index].text.unicodeScalars.first else { return "" }
+        func close(_ mark: Unicode.Scalar) -> Bool { (0x3000...0x30FF).contains(mark.value) || (0x3400...0x9FFF).contains(mark.value) || (0xFF00...0xFFEF).contains(mark.value) }
+        return close(left) && close(right) ? "" : " "
+    }
 }
 
 extension Project {

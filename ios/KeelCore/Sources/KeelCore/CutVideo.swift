@@ -1,5 +1,6 @@
 @preconcurrency import AVFoundation
 import CoreImage
+import Vision
 
 /// The cut as something that plays or exports. Built from one plan on the untouched originals.
 public struct CutVideo: @unchecked Sendable {
@@ -9,23 +10,23 @@ public struct CutVideo: @unchecked Sendable {
     public let duration: Double
     public let size: CGSize
 
-    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double) async throws -> CutVideo {
+    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double, includeCutaway: Bool = true) async throws -> CutVideo {
         guard let main = project.clips.first else { throw MediaError.unreadable }
         let composition = AVMutableComposition()
         let clock: CMTimeScale = 48000
         func time(_ seconds: Double) -> CMTime { CMTime(value: CMTimeValue((seconds * Double(clock)).rounded()), timescale: clock) }
 
         // A track does not keep its asset alive, and inserting from a lost asset fails.
-        struct Source { var asset: AVURLAsset; var picture: AVAssetTrack; var sound: AVAssetTrack; var heard: CMTimeRange; var seen: CMTimeRange; var turn: CGAffineTransform
+        struct Source { var asset: AVURLAsset; var picture: AVAssetTrack; var sound: AVAssetTrack?; var heard: CMTimeRange; var seen: CMTimeRange; var turn: CGAffineTransform
                         var videoOut: AVMutableCompositionTrack; var audioOut: AVMutableCompositionTrack; var volume: AVMutableAudioMixInputParameters }
         var sources: [Int: Source] = [:]
         for index in Set(plan.pieces.map(\.clip)) {
             let asset = AVURLAsset(url: folder.appending(path: project.clips[index].file), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             guard let picture = try await asset.loadTracks(withMediaType: .video).first else { throw MediaError.noVideo }
-            guard let sound = try await asset.loadTracks(withMediaType: .audio).first else { throw MediaError.noSound }
+            let sound = try await asset.loadTracks(withMediaType: .audio).first
             guard let videoOut = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
                   let audioOut = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.unreadable }
-            sources[index] = Source(asset: asset, picture: picture, sound: sound, heard: try await sound.load(.timeRange), seen: try await shown(picture), turn: try await picture.load(.preferredTransform),
+            sources[index] = Source(asset: asset, picture: picture, sound: sound, heard: try await sound?.load(.timeRange) ?? .zero, seen: try await shown(picture), turn: try await picture.load(.preferredTransform),
                                     videoOut: videoOut, audioOut: audioOut, volume: AVMutableAudioMixInputParameters(track: audioOut))
         }
 
@@ -44,6 +45,26 @@ public struct CutVideo: @unchecked Sendable {
             spoken.append(Span(start, start + length))
         }
 
+        var overlayID: CMPersistentTrackID?
+        var overlayPlacement: Placing?
+        var overlayRange = CMTimeRange.zero
+        if includeCutaway, let layer = project.cutaway, layer.start < plan.length {
+            let asset = AVURLAsset(url: folder.appending(path: layer.file), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            guard let track = try await asset.loadTracks(withMediaType: .video).first,
+                  let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.noVideo }
+            let range = try await shown(track)
+            let duration = min(range.duration, time(min(layer.length, plan.length - layer.start)))
+            if duration > .zero {
+                overlayRange = CMTimeRange(start: time(layer.start), duration: duration)
+                try output.insertTimeRange(CMTimeRange(start: range.start, duration: duration), of: track, at: overlayRange.start)
+                overlayID = output.trackID
+                overlayPlacement = Placing(turn: try await track.load(.preferredTransform), size: size, zoom: 1,
+                                           focus: CGPoint(x: 0.5, y: 0.5), finish: Finish())
+            }
+            withExtendedLifetime(asset) {}
+        }
+        let layered = overlayRange
+        let windows = finish.duckMusic == true || finish.quietPauses == true ? project.speechWindows(plan, voices: spoken) : []
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
         var zoomed = false, lastLength = 0.0
@@ -70,10 +91,10 @@ public struct CutVideo: @unchecked Sendable {
             }
             let audible = range.intersection(source.heard)
             let target = end - cursor
-            if !audible.isEmpty {
+            if let original = source.sound, !audible.isEmpty {
                 // Sound that starts late keeps its place, so a speed change moves it exactly as far as the picture.
                 let at = cursor + time((audible.start - range.start).seconds / plan.speed)
-                try source.audioOut.insertTimeRange(audible, of: source.sound, at: at)
+                try source.audioOut.insertTimeRange(audible, of: original, at: at)
                 if target != range.duration {
                     source.audioOut.scaleTimeRange(CMTimeRange(start: at, duration: audible.duration), toDuration: time(audible.duration.seconds / plan.speed))
                 }
@@ -88,23 +109,49 @@ public struct CutVideo: @unchecked Sendable {
             else { source.volume.setVolume(level, at: .zero) }
             if index + 1 < plan.pieces.count { source.volume.setVolumeRamp(fromStartVolume: level, toEndVolume: 0, timeRange: CMTimeRange(start: end - fade, duration: fade)) }
 
+            // Attenuate room tone only inside clearly identified gaps, leaving join fades alone.
+            if finish.quietPauses == true, project.hasTranscript, source.sound != nil {
+                for (a, b) in zip(windows, windows.dropFirst()) where a.end >= cursor.seconds + 0.02 && b.start <= end.seconds - 0.02 && b.start - a.end > 0.12 {
+                    let ramp = time(0.04)
+                    source.volume.setVolumeRamp(fromStartVolume: level, toEndVolume: level * 0.2,
+                                                timeRange: CMTimeRange(start: time(a.end), duration: ramp))
+                    source.volume.setVolumeRamp(fromStartVolume: level * 0.2, toEndVolume: level,
+                                                timeRange: CMTimeRange(start: time(b.start) - ramp, duration: ramp))
+                }
+            }
+
             // The picture steps in and out at cuts, but never on a flash of a shot.
             let wasNear = zoomed
             if index > 0, lastLength >= 1 { zoomed.toggle() }
             lastLength = piece.span.length
             let near = zoomed, began = cursor.seconds, shot = end.seconds - cursor.seconds
             let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
-            instructions.append(FrameInstruction(track: source.videoOut.trackID, range: CMTimeRange(start: cursor, end: end)) { frame, now in
+            let interval = CMTimeRange(start: cursor, end: end)
+            let second = interval.intersection(overlayRange).isEmpty ? nil : overlayID
+            let placement = overlayPlacement
+            instructions.append(FrameInstruction(track: source.videoOut.trackID, second: second, range: interval) { frame, extra, now in
                 var placed = placed
                 placed.zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
-                return painter.paint(placed.place(frame), at: now, size: size).cropped(to: CGRect(origin: .zero, size: size))
+                let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
+                let image: CIImage
+                // The compositor keeps handing over the layer's last frame after it ends, so the clock decides.
+                if let extra, let placement, now >= layered.start.seconds - 0.001, now < layered.end.seconds - 0.001 { image = placement.place(extra) }
+                else if finish.portraitBlur == true || finish.replaceBackground == true {
+                    image = portraitBackground(base, replace: finish.replaceBackground == true)
+                } else { image = base }
+                return painter.paint(image, at: now, size: size).cropped(to: CGRect(origin: .zero, size: size))
             })
             cursor = end
         }
         withExtendedLifetime(sources) {}
         guard cursor > .zero else { throw MediaError.exportFailed("Everything is cut. Bring back a word first.") }
 
-        var volumes = sources.values.map(\.volume)
+        // A track with nothing on it, as silent clips leave, stops the whole export.
+        var volumes: [AVMutableAudioMixInputParameters] = []
+        for source in sources.values {
+            if source.audioOut.segments.allSatisfy(\.isEmpty) { composition.removeTrack(source.audioOut) }
+            else { volumes.append(source.volume) }
+        }
         for sound in sounds {
             let asset = AVURLAsset(url: folder.appending(path: sound.file))
             guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let range = try? await track.load(.timeRange), range.duration > .zero,
@@ -119,7 +166,27 @@ public struct CutVideo: @unchecked Sendable {
                 at = at + length
             } while sound.kind == .music && at < cursor
             withExtendedLifetime(asset) {}
-            if sound.kind == .music, cursor.seconds > 2 {
+            if sound.kind == .music, finish.duckMusic == true {
+                let fadeStart = cursor.seconds > 2 ? cursor.seconds - 1 : cursor.seconds
+                let full = Float(sound.volume), low = Float(sound.volume * 0.25), down = 0.15, up = 0.3
+                // Short gaps stay low, and every change is a slope, so the music never pumps or clicks.
+                var talking: [Span] = []
+                for span in windows where span.start < fadeStart {
+                    if let last = talking.last, span.start - last.end < down + up + 0.2 { talking[talking.count - 1].end = max(last.end, span.end) }
+                    else { talking.append(span) }
+                }
+                for span in talking {
+                    let from = max(0, span.start - down)
+                    if span.start - from > 0.01 { volume.setVolumeRamp(fromStartVolume: full, toEndVolume: low, timeRange: CMTimeRange(start: time(from), end: time(span.start))) }
+                    else { volume.setVolume(low, at: time(span.start)) }
+                    if span.end + up < fadeStart { volume.setVolumeRamp(fromStartVolume: low, toEndVolume: full, timeRange: CMTimeRange(start: time(span.end), duration: time(up))) }
+                }
+                if cursor.seconds > 2 {
+                    let reduced = talking.last.map { $0.end + up >= fadeStart } ?? false
+                    volume.setVolumeRamp(fromStartVolume: reduced ? low : Float(sound.volume), toEndVolume: 0,
+                                         timeRange: CMTimeRange(start: cursor - time(1), duration: time(1)))
+                }
+            } else if sound.kind == .music, cursor.seconds > 2 {
                 volume.setVolumeRamp(fromStartVolume: Float(sound.volume), toEndVolume: 0, timeRange: CMTimeRange(start: cursor - time(1), duration: time(1)))
             }
             volumes.append(volume)
@@ -163,6 +230,13 @@ public struct CutVideo: @unchecked Sendable {
         session.videoComposition = video
         session.audioTimePitchAlgorithm = .spectral
         session.shouldOptimizeForNetworkUse = true
+        session.outputFileType = .mp4
+        if let need = try? await session.estimatedOutputFileLengthInBytes, need > 0,
+           let free = try? FileManager.default.attributesOfFileSystem(forPath: url.deletingLastPathComponent().path)[.systemFreeSize] as? NSNumber,
+           free.int64Value < need + 32 * 1024 * 1024 {
+            throw MediaError.exportFailed("It needs about \(ByteCountFormatter.string(fromByteCount: need, countStyle: .file)) free. Make some room and try again.")
+        }
+        try Task.checkCancellation()
         try? FileManager.default.removeItem(at: url)
         let watch = Task {
             for await state in session.states(updateInterval: 0.2) {
@@ -216,11 +290,13 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol, @
     let requiredSourceTrackIDs: [NSValue]?
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let track: CMPersistentTrackID
-    let render: @Sendable (CIImage, Double) -> CIImage
+    let second: CMPersistentTrackID?
+    let render: @Sendable (CIImage, CIImage?, Double) -> CIImage
 
-    init(track: CMPersistentTrackID, range: CMTimeRange, render: @escaping @Sendable (CIImage, Double) -> CIImage) {
+    init(track: CMPersistentTrackID, second: CMPersistentTrackID?, range: CMTimeRange, render: @escaping @Sendable (CIImage, CIImage?, Double) -> CIImage) {
         self.track = track; timeRange = range; self.render = render
-        requiredSourceTrackIDs = [NSNumber(value: track)]
+        self.second = second
+        requiredSourceTrackIDs = [track, second].compactMap { $0 }.map { NSNumber(value: $0) }
     }
 }
 
@@ -244,10 +320,42 @@ final class FrameCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if let frame = request.sourceFrame(byTrackID: instruction.track) { last = (instruction.track, frame) }
                 let size = request.renderContext.size
                 let source = last?.track == instruction.track ? last.map { CIImage(cvPixelBuffer: $0.frame, options: [.colorSpace: color]) } : nil
-                let image = instruction.render(source ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)), request.compositionTime.seconds)
+                let extra = instruction.second.flatMap { request.sourceFrame(byTrackID: $0) }.map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: color]) }
+                let image = instruction.render(source ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)), extra, request.compositionTime.seconds)
                 context.render(image, to: out, bounds: CGRect(origin: .zero, size: request.renderContext.size), colorSpace: color)
                 request.finish(withComposedVideoFrame: out)
             }
         }
     }
+}
+
+private func portraitBackground(_ frame: CIImage, replace: Bool) -> CIImage {
+    let request = VNGeneratePersonSegmentationRequest()
+    request.qualityLevel = .fast
+    request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    guard (try? VNImageRequestHandler(ciImage: frame, options: [:]).perform([request])) != nil,
+          let buffer = request.results?.first?.pixelBuffer, showsSomeone(buffer) else { return frame }
+    return keep(CIImage(cvPixelBuffer: buffer), of: frame, replace: replace)
+}
+
+/// Keeps the picture where the mask is white. Behind it goes black or a blur.
+func keep(_ mask: CIImage, of frame: CIImage, replace: Bool) -> CIImage {
+    let scaled = mask.transformed(by: CGAffineTransform(scaleX: frame.extent.width / mask.extent.width,
+                                                       y: frame.extent.height / mask.extent.height))
+    let blurred = replace ? CIImage(color: .black).cropped(to: frame.extent) : frame.clampedToExtent().applyingGaussianBlur(sigma: frame.extent.width * 0.015).cropped(to: frame.extent)
+    return frame.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: blurred, kCIInputMaskImageKey: scaled])
+}
+
+/// False on a shot without a person, like a product close-up, which would otherwise turn all black or all blurred.
+func showsSomeone(_ mask: CVPixelBuffer) -> Bool {
+    CVPixelBufferLockBaseAddress(mask, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(mask) else { return false }
+    let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask), row = CVPixelBufferGetBytesPerRow(mask)
+    let bytes = base.assumingMemoryBound(to: UInt8.self)
+    var sure = 0, seen = 0
+    for y in stride(from: 0, to: height, by: 4) {
+        for x in stride(from: 0, to: width, by: 4) { seen += 1; if bytes[y * row + x] > 127 { sure += 1 } }
+    }
+    return sure * 100 >= seen
 }

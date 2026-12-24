@@ -201,7 +201,7 @@ final class EditorModel {
     func append(_ load: @escaping Library.Load) async throws {
         let read = try await library.read(load, for: project)
         guard isOpen else { return }
-        update { $0.add(read.clip, read.take); $0.hasTranscript = $0.hasTranscript || read.heard }
+        update { $0.add(read.clip, read.take, heard: read.heard) }
     }
 
     func readAgain() async {
@@ -214,6 +214,13 @@ final class EditorModel {
         let result = await Shortener.fit(project, to: seconds)
         if isOpen { change { $0 = result.edits } }
         return result.smart
+    }
+
+    /// Saves a short as a cut of its own and leaves this one alone.
+    func saveCopy(title: String, _ edit: (inout Project) -> Void) -> Bool {
+        var next = project
+        edit(&next)
+        return library.duplicate(next, title: title)
     }
 
     func isCut(_ aside: Shortener.Aside) -> Bool { !aside.ids.contains(where: kept.contains) }
@@ -237,7 +244,7 @@ final class EditorModel {
                 let folder = library.folder(project)
                 let video = try await CutVideo.build(project, plan: next, folder: folder,
                                                      painter: showsCut ? CaptionPainter(project, plan: next, folder: folder) : CaptionPainter(),
-                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720)
+                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720, includeCutaway: showsCut)
                 guard !Task.isCancelled else { return }
                 playing = next
                 frame = video.size

@@ -85,6 +85,22 @@ extension Take {
         duration += other.duration
     }
 
+    /// Adds the next part of the same recording. Nothing is lost at the seam, and a pause across it stays one pause.
+    mutating func join(_ next: Take) {
+        let seam = duration, before = words.count
+        append(next)
+        guard before > 0, words.count > before else { return }
+        let gap = words[before].start - words[before - 1].end
+        if words[before - 1].kind == .pause, words[before].kind == .pause {
+            words[before - 1].end = words[before].end
+            words.remove(at: before)
+        } else if words[before - 1].kind == .pause { words[before - 1].end = words[before].start }
+        else if words[before].kind == .pause { words[before].start = words[before - 1].end }
+        else if gap >= WordTimes.pause { words.insert(Word(id: 0, text: "", start: words[before - 1].end, end: words[before].start, auto: .pause, kind: .pause), at: before) }
+        else { words[before - 1].end = seam; words[before].start = seam }
+        for index in words.indices { words[index].id = index }
+    }
+
     /// Scenes as filmed: a new one after each pause worth seeing, at each clip, or when one gets long.
     public func filmedScenes(clips: [Clip]) -> [Scene] {
         var out: [Scene] = [], count = 0
@@ -101,7 +117,13 @@ extension Take {
     }
 
     public func scenes(_ edits: Edits, clips: [Clip]) -> [Scene] { edits.scenes ?? filmedScenes(clips: clips) }
-    public func words(in scene: Scene) -> [Word] { words.filter { $0.id >= scene.first && $0.id <= scene.last } }
+    public func words(in scene: Scene) -> [Word] {
+        if scene.first >= 0, scene.first <= scene.last, scene.last < words.count,
+           words[scene.first].id == scene.first, words[scene.last].id == scene.last {
+            return Array(words[scene.first...scene.last])
+        }
+        return words.filter { $0.id >= scene.first && $0.id <= scene.last }
+    }
 
     public func plan(_ edits: Edits, clips: [Clip], speed: Double = 1) -> CutPlan {
         let kept = kept(edits), scenes = scenes(edits, clips: clips)
