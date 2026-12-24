@@ -120,7 +120,7 @@ struct CameraView: View {
                 .padding(.horizontal, 20)
             }
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
         .task { await start() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {

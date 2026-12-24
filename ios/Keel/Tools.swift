@@ -490,6 +490,8 @@ struct LookSheet: View {
 
 struct StudioSheet: View {
     let model: EditorModel
+    /// Shows the assistant right away, for someone who came to describe an edit.
+    var describing = false
     @AppStorage("creatorStyle.v1") private var style = Data()
     @State private var prompt = ""
     @State private var durationGoal = 0
@@ -508,11 +510,11 @@ struct StudioSheet: View {
 
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
+            if describing { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
             Section {
                 ForEach([(StudioAction.reel, "iphone"), (.tutorial, "rectangle"), (.review, "bag")], id: \.0.rawValue) { action, symbol in
                     Button { apply([action]) } label: { Label(action.rawValue, systemImage: symbol) }
                 }
-                page("Describe an edit", "text.bubble") { assistant }
             } header: { Text("Quick edits") } footer: { Text("Each one changes this cut. You can undo it.") }
             if model.canUndo { Button("Undo last edit", systemImage: "arrow.uturn.backward") { model.undo() } }
             Section("Add to the picture") {
@@ -569,7 +571,7 @@ struct StudioSheet: View {
     }
 
     private var assistant: some View {
-        Section("On-device assistant") {
+        Section("Describe an edit") {
             TextField("Try “Make a vertical reel with captions”", text: $prompt, axis: .vertical)
                 .onChange(of: prompt) { _, _ in proposal = [] }
                 .disabled(busy)

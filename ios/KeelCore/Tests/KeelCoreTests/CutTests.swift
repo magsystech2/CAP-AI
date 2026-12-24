@@ -359,3 +359,47 @@ func asides(_ it: Project) -> [Shortener.Aside] {
     let kept = it.take.kept(it.edits)
     #expect(shots.allSatisfy { kept[$0] })
 }
+
+@Test func editingByHandStartsWithNothingCut() {
+    var project = project(Take(words: [
+        Word(id: 0, text: "um", start: 0, end: 0.4, auto: .filler), Word(id: 1, text: "", start: 0.4, end: 2.4, auto: .pause, kind: .pause),
+        Word(id: 2, text: "hello", start: 2.4, end: 4)], duration: 4))
+    #expect(!project.removed.isEmpty)
+    project.keepEverything()
+    #expect(project.removed.isEmpty)
+    #expect(abs(project.plan.length - project.original.length) < 0.05)
+    project.edits.toggle(project.take.words[0], kept: true)
+    #expect(project.removed.map { $0.reason } == [Reason.filler])
+}
+
+@Test func aVideoWithoutTalkingCanBeCutByHand() {
+    var it = project(Take(words: [Word(id: 0, text: "", start: 0, end: 12, auto: .pause, kind: .pause)], duration: 12))
+    it.keepEverything()
+    it.divide(at: 4)
+    it.divide(at: 9)
+    #expect(it.scenes.map(\.first) == [0, 1, 2])
+    #expect(abs(it.plan.length - 12) < 0.05)
+    it.keep(it.scenes[1], false)
+    #expect(it.plan.pieces.count == 2)
+    #expect(abs(it.plan.length - 7) < 0.05) // exactly 4 to 9 is gone
+    it.keep(it.scenes[1], true)
+    #expect(abs(it.plan.length - 12) < 0.05)
+    it.divide(at: 4.05)
+    #expect(it.scenes.count == 3) // too close to an edge
+}
+
+@Test func dividingKeepsEveryEditOnItsOwnWord() {
+    var it = project(Take(words: [
+        Word(id: 0, text: "one", start: 0, end: 1), Word(id: 1, text: "", start: 1, end: 5, auto: .pause, kind: .pause),
+        Word(id: 2, text: "two", start: 5, end: 6), Word(id: 3, text: "three", start: 6, end: 7), Word(id: 4, text: "four", start: 7, end: 8)], duration: 8))
+    it.edits.fixed[2] = "TWO"; it.edits.locked = [3]; it.edits.keep[4] = false
+    let before = it.plan.length
+    it.divide(at: 3)
+    #expect(it.take.words.map(\.id) == Array(0...5))
+    #expect(it.edits.text(it.take.words[3]) == "TWO")
+    #expect(it.edits.locked == [4])
+    #expect(it.edits.keep[5] == false)
+    #expect(it.take.line(it.edits) == "one TWO three")
+    #expect(abs(it.plan.length - before) < 0.05)
+    #expect(!it.canDivide(at: 5.5)) // never inside a word
+}

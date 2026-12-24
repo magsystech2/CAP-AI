@@ -262,6 +262,39 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         edits.scenes = list
     }
 
+    /// The silent or wordless piece at this moment, when there is room to divide it there. Words are never divided.
+    func divisible(at time: Double) -> Int? {
+        take.words.firstIndex { $0.kind != .word && time - $0.start >= 0.1 && $0.end - time >= 0.1 }
+    }
+    public func canDivide(at time: Double) -> Bool { divisible(at: time) != nil }
+
+    /// Starts a new scene at any moment of a part without words, so a video with no talking can be cut by hand too.
+    public mutating func divide(at time: Double) {
+        guard let index = divisible(at: time) else { return }
+        let id = take.words[index].id, stays = take.kept(edits)[index]
+        var list = scenes
+        // Scenes are ranges of ids, so the ids after this one move up to keep the order.
+        func moved(_ old: Int) -> Int { old > id ? old + 1 : old }
+        for i in list.indices {
+            list[i].last = list[i].last >= id ? list[i].last + 1 : list[i].last
+            list[i].first = moved(list[i].first)
+        }
+        edits.keep = Dictionary(uniqueKeysWithValues: edits.keep.map { (moved($0.key), $0.value) })
+        edits.fixed = Dictionary(uniqueKeysWithValues: edits.fixed.map { (moved($0.key), $0.value) })
+        let locked = edits.locked.contains(id)
+        edits.locked = Set(edits.locked.map(moved))
+        for i in take.words.indices { take.words[i].id = moved(take.words[i].id) }
+        var tail = take.words[index]
+        (tail.id, tail.start) = (id + 1, time)
+        take.words[index].end = time
+        take.words.insert(tail, at: index + 1)
+        // Each half now stands on its own, whatever happens to the one beside it.
+        (edits.keep[id], edits.keep[id + 1]) = (stays, stays)
+        if locked { edits.locked.insert(id + 1) }
+        edits.scenes = list
+        split(at: id + 1)
+    }
+
     public mutating func trim(_ scene: Int, start: Double = 0, end: Double = 0) {
         var list = scenes
         guard let index = list.firstIndex(where: { $0.id == scene }) else { return }
@@ -270,8 +303,15 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         edits.scenes = list
     }
 
+    /// Starts an edit by hand: nothing is cut, and each pause, filler and retake can still be cut with a tap.
+    public mutating func keepEverything() {
+        for word in take.words where word.kind == .pause || word.auto != nil { edits.keep[word.id] = true }
+    }
+
     public mutating func keep(_ scene: Scene, _ kept: Bool) {
         for word in take.words(in: scene) where !edits.locked.contains(word.id) { edits.keep[word.id] = kept ? nil : false }
+        // A silent scene would be dropped again as a pause.
+        if kept, take.words(in: scene).allSatisfy({ $0.kind == .pause }) { for word in take.words(in: scene) { edits.keep[word.id] = true } }
         // Bringing back a scene the machine cut has to win over its marks.
         if kept, !take.words(in: scene).contains(where: { $0.kind != .pause && !edits.dropsByItself($0) }) {
             for word in take.words(in: scene) where word.kind != .pause && word.auto != .filler { edits.keep[word.id] = true }

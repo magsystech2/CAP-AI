@@ -4,13 +4,14 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", camera = "Camera", projects = "Projects", profile = "Profile"
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Batch", profile = "You"
     var icon: String {
         switch self {
         case .home: "house.fill"
         case .camera: "video.fill"
-        case .projects: "rectangle.stack.fill"
-        case .profile: "person.crop.circle"
+        case .projects: "play.rectangle.fill"
+        case .batch: "square.grid.2x2.fill"
+        case .profile: "person.fill"
         }
     }
 }
@@ -26,21 +27,33 @@ struct WorkspaceBar: View {
                 Button {
                     if item == .camera { record() } else { selection = item }
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.icon).font(.headline)
-                            .foregroundStyle(item == .camera ? Color.paper : selection == item ? Color.brass : Color.muted)
-                            .frame(width: 46, height: 30)
-                            .background(item == .camera ? Color.brass : Color.clear, in: .capsule)
-                        Text(item.rawValue).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
-                    }.frame(maxWidth: .infinity, minHeight: 52)
+                    if item == .camera {
+                        Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
+                            .frame(width: 58, height: 58).background(Color.brass, in: .circle)
+                            .shadow(color: Color.brass.opacity(0.35), radius: 8, y: 3)
+                            .frame(maxWidth: .infinity).contentShape(.rect)
+                    } else {
+                        VStack(spacing: 3) {
+                            Image(systemName: item.icon).font(.body.weight(.semibold)).frame(height: 24)
+                            Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(selection == item ? Color.brassSoft : .clear, in: .capsule)
+                        .contentShape(.rect)
+                    }
                 }
                 .disabled(busy && item == .camera)
                 .foregroundStyle(selection == item ? Color.brass : Color.muted)
+                .buttonStyle(.plain)
+                .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
-        }.padding(.vertical, 6).background(Color.surface, ignoresSafeAreaEdges: .bottom)
-            // Labels stop growing here so all four fit. Holding a button shows it large.
+        }.padding(5).background(Color.surface, in: .capsule)
+            .overlay { Capsule().strokeBorder(Color.hairline.opacity(0.7), lineWidth: 0.5) }
+            .shadow(color: .black.opacity(0.14), radius: 14, y: 5)
+            .padding(.horizontal, 20).padding(.bottom, 4)
+            // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
@@ -141,7 +154,7 @@ struct IntroView: View {
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).background(Color.surface, in: .rect(cornerRadius: 20))
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").foregroundStyle(Color.paper) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(action: finish) { Text("Start editing").foregroundStyle(.white) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }.padding(24)
             }.background(Color.paper)
             .toolbar { Button("Skip", action: finish) }
@@ -189,17 +202,7 @@ struct PreferencesView: View {
         }
         .scrollContentBackground(.hidden).background(Color.paper)
         .task(id: library.projects.map(\.id)) {
-            let folders = library.projects.map { ($0.id, library.folder($0)) }
-            let sizes = await Task.detached {
-                var result: [UUID: Int64] = [:]
-                for (id, url) in folders {
-                    let files = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.fileSizeKey])
-                    result[id] = files?.reduce(Int64(0)) { sum, file in
-                        sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                    }
-                }
-                return result
-            }.value
+            let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }
         }
         .confirmationDialog("Delete project and its local media?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { project in

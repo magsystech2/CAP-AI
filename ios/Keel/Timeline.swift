@@ -7,6 +7,11 @@ struct Timeline: View {
     let model: EditorModel
     let openOverlay: (UUID) -> Void
     let openSound: () -> Void
+    /// Taller film with a lane each for sound and text, for editing by hand.
+    var tall = false
+    var addText: () -> Void = {}
+    private var film: Double { tall ? 76 : 56 }
+    private var step: Double { tall ? 42 : 28 }
     @State private var scale = 44.0 // points per second
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
@@ -27,20 +32,20 @@ struct Timeline: View {
     }
 
     var body: some View {
-        let shots = shots, rows = (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
+        let shots = shots, rows = tall ? 2 : (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
         GeometryReader { box in
             let left = box.size.width / 2 - model.time * scale
             ZStack(alignment: .topLeading) {
-                film(shots, left: left).frame(height: 56)
+                strip(shots, left: left).frame(height: film)
                 if model.showsCut {
                     ForEach(shots.filter { $0.gap != nil }) { shot in
                         let x = left + (shot.start + shot.length) * scale
-                        if x > -30, x < box.size.width + 30 { cut(shot.gap!).position(x: x, y: 28) }
+                        if x > -30, x < box.size.width + 30 { cut(shot.gap!).position(x: x, y: film / 2) }
                     }
-                    if rows > 0 { lane(left: left, width: box.size.width).offset(y: 60) }
+                    if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
-                Capsule().fill(Color.ink).frame(width: 3, height: 64).overlay { Capsule().stroke(.white, lineWidth: 1) }
-                    .position(x: box.size.width / 2, y: 28).allowsHitTesting(false)
+                Capsule().fill(Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(.white, lineWidth: 1) }
+                    .position(x: box.size.width / 2, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
             .contentShape(.rect)
@@ -54,7 +59,7 @@ struct Timeline: View {
                 scale = min(240, max(8, (scaleBefore ?? 44) * pinch.magnification))
             }.onEnded { _ in scaleBefore = nil })
         }
-        .frame(height: model.showsCut ? 58 + 28 * Double(rows) : 58)
+        .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
         .task(id: model.project.clips.map(\.file)) {
             for clip in model.project.clips where peaks[clip.file] == nil {
                 guard !Task.isCancelled else { return }
@@ -69,9 +74,9 @@ struct Timeline: View {
         }
     }
 
-    private func film(_ shots: [Shot], left: Double) -> some View {
+    private func strip(_ shots: [Shot], left: Double) -> some View {
         let thumbs = model.thumbs, speed = model.playing.speed
-        let tile = min(100, max(30, 56 * model.frame.width / max(1, model.frame.height)))
+        let tile = min(100, max(30, film * model.frame.width / max(1, model.frame.height)))
         let clips = model.project.clips, waveforms = peaks
         return Canvas { context, size in
             for shot in shots {
@@ -95,41 +100,57 @@ struct Timeline: View {
                 let clip = clips[shot.clip]
                 guard let data = waveforms[clip.file], !data.isEmpty else { continue }
                 let low = max(0, x), high = min(size.width, x + width)
-                inside.fill(Path(CGRect(x: low, y: 36, width: high - low, height: 20)), with: .color(.black.opacity(0.65)))
+                inside.fill(Path(CGRect(x: low, y: film - 20, width: high - low, height: 20)), with: .color(.black.opacity(0.65)))
                 var trace = Path()
                 for at in stride(from: low, to: high, by: 2.0) {
                     let source = shot.span.start - clip.start + (at - x) * speed / scale
                     let sample = Int(source * 20)
                     guard data.indices.contains(sample) else { continue }
                     let level = 0.5 + 8 * Double(data[sample])
-                    trace.move(to: CGPoint(x: at, y: 46 - level))
-                    trace.addLine(to: CGPoint(x: at, y: 46 + level))
+                    trace.move(to: CGPoint(x: at, y: film - 10 - level))
+                    trace.addLine(to: CGPoint(x: at, y: film - 10 + level))
                 }
-                inside.stroke(trace, with: .color(Color.brass), lineWidth: 1.3)
+                inside.stroke(trace, with: .color(Color.onFilm), lineWidth: 1.3)
             }
         }
     }
 
     private func cut(_ gap: Span) -> some View {
         Button { model.restore(gap) } label: {
-            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.paper)
+            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
                 .padding(.horizontal, 5).padding(.vertical, 3).background(Color.brass, in: .capsule)
                 .overlay { Capsule().stroke(.white, lineWidth: 1) }
-                .frame(minWidth: 36, minHeight: 56).contentShape(.rect)
+                .frame(minWidth: 36, minHeight: film).contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
 
     private func lane(left: Double, width: Double) -> some View {
-        ZStack(alignment: .topLeading) {
+        let texts = tall ? step : 0, sounds = tall ? 0 : model.project.overlays.isEmpty ? 0 : step
+        return ZStack(alignment: .topLeading) {
+            if tall {
+                if model.project.sounds.isEmpty { add("Add sound", openSound).offset(x: left) }
+                else { ForEach(model.project.sounds.filter { $0.kind == .music }) { sound in tag(sound.title, "music.note", at: 0, length: model.length, left: left, action: openSound) } }
+                if model.project.overlays.isEmpty { add("Add text", addText).offset(x: left, y: step) }
+            }
             ForEach(model.project.sounds.filter { $0.kind != .music }) { sound in
-                tag(sound.title, "waveform", at: model.plan.output(at: sound.start), length: 0.8, left: left, action: openSound).offset(y: model.project.overlays.isEmpty ? 0 : 28)
+                tag(sound.title, "waveform", at: model.plan.output(at: sound.start), length: 0.8, left: left, action: openSound).offset(y: sounds)
             }
             ForEach(model.project.overlays) { overlay in
-                tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: model.plan.output(at: overlay.start), length: overlay.length, left: left) { openOverlay(overlay.id) }
+                tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: model.plan.output(at: overlay.start), length: overlay.length, left: left) { openOverlay(overlay.id) }.offset(y: texts)
             }
         }
-        .frame(width: width, height: 56, alignment: .topLeading)
+        .frame(width: width, height: step * 2, alignment: .topLeading)
+    }
+
+    private func add(_ title: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).padding(.horizontal, 14)
+                .frame(height: 36).background(Color.surface, in: .rect(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline) }
+                .fixedSize().contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private func tag(_ text: String, _ symbol: String?, at time: Double, length: Double, left: Double, action: @escaping () -> Void) -> some View {
@@ -139,7 +160,7 @@ struct Timeline: View {
                 Text(text).lineLimit(1)
             }
             .font(.caption2).foregroundStyle(Color.ink).padding(.horizontal, 7)
-            .frame(width: max(44, length * scale), height: 24, alignment: .leading)
+            .frame(width: max(44, length * scale), height: step - 6, alignment: .leading)
             .background(Color.brassSoft, in: .capsule).overlay { Capsule().stroke(Color.brass.opacity(0.4)) }
             .contentShape(.rect)
         }
@@ -158,7 +179,7 @@ struct FullPreview: View {
                 .accessibilityLabel("Video preview").accessibilityAddTraits(.isButton)
             Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(CircleIcon()).foregroundStyle(.white).padding(16)
         }
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
     }
 }
 
@@ -185,7 +206,7 @@ struct SavingView: View {
 
     private func words(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(title).font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
+            Text(title).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }

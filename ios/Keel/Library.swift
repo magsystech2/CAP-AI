@@ -91,6 +91,19 @@ final class Library {
         } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen CapAI." }
     }
 
+    /// How much room each project takes, media and all.
+    func sizes() async -> [UUID: Int64] {
+        let folders = projects.map { ($0.id, folder($0)) }
+        return await Task.detached {
+            var result: [UUID: Int64] = [:]
+            for (id, url) in folders {
+                let files = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.fileSizeKey])
+                result[id] = files?.reduce(Int64(0)) { sum, file in sum + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            }
+            return result
+        }.value
+    }
+
     func folder(_ project: Project) -> URL { root.appending(path: project.id.uuidString) }
     func poster(_ project: Project) -> URL { folder(project).appending(path: "poster.jpg") }
 
@@ -129,7 +142,7 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
-    func add(_ load: @escaping Load, brief: String = "", joining: [Load] = []) async throws -> Project {
+    func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false) async throws -> Project {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -164,6 +177,7 @@ final class Library {
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
+        if manual { project.keepEverything() }
         let destination = folder(project)
         do { try CreatorDefaults.apply(to: &project, folder: destination) }
         catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
@@ -316,6 +330,7 @@ final class Library {
         let id = UUID()
         let name: String
         let loads: [Load]
+        var manual = false
         var problem: String?
     }
     private(set) var queue: [Job] = []
@@ -324,12 +339,12 @@ final class Library {
     private(set) var joiningIndex = 1
     var isWorking: Bool { working != nil }
 
-    func enqueue(_ items: [(String, Load)], combine: Bool) {
+    func enqueue(_ items: [(String, Load)], combine: Bool, manual: Bool = false) {
         guard !items.isEmpty else { return }
         if combine {
-            queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }))
+            queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }, manual: manual))
         } else {
-            queue += items.map { Job(name: $0.0, loads: [$0.1]) }
+            queue += items.map { Job(name: $0.0, loads: [$0.1], manual: manual) }
         }
         advance()
     }
@@ -348,7 +363,7 @@ final class Library {
                 advance()
             }
             do {
-                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()))
+                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual)
                 queue.removeAll { $0.id == job.id }
             } catch {
                 if let i = queue.firstIndex(where: { $0.id == job.id }) {

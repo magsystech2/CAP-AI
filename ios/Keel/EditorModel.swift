@@ -149,8 +149,22 @@ final class EditorModel {
         changed()
     }
 
-    var canSplit: Bool { showsCut && current.map { id in !lines.contains { $0.id == id } } ?? false }
-    func split() { if canSplit, let current { update { $0.split(at: current) } } }
+    var canSplit: Bool { showsCut && (project.canDivide(at: sourceTime) || startsWord) }
+    private var startsWord: Bool { current.map { id in !lines.contains { $0.id == id } } ?? false }
+    func split() {
+        guard canSplit else { return }
+        let at = sourceTime
+        if project.canDivide(at: at) { update { $0.divide(at: at) } } else if let current { update { $0.split(at: current) } }
+    }
+
+    /// The scene under the playhead, when removing it would leave something to watch.
+    var removableScene: KeelCore.Scene? {
+        guard showsCut, let current, let id = lines.first(where: { $0.words.contains { $0.id == current } })?.id else { return nil }
+        let playing = lines.filter { $0.words.contains { kept.contains($0.id) } }
+        guard playing.count > 1, playing.contains(where: { $0.id == id }) else { return nil }
+        return project.scenes.first { $0.id == id }
+    }
+    func removeScene() { if let scene = removableScene { update { $0.keep(scene, false) } } }
 
     /// Puts back everything cut between two source moments.
     func restore(_ gap: Span) {

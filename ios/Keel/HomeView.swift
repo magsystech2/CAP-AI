@@ -5,7 +5,15 @@ import SwiftUI
 struct HomeView: View {
     @Environment(Library.self) private var library
     @State private var path: [UUID] = []
-    @State private var picked: [PhotosPickerItem] = []
+    @State private var intent = Intent.auto
+    @State private var adding: Intent?
+    /// Runs once the Add video sheet has gone, because two sheets can't trade places at once.
+    @State private var afterAdding: (() -> Void)?
+    @State private var describing = false
+    @State private var sizes: [UUID: Int64] = [:]
+    @AppStorage("projects.sort") private var sort = "newest"
+    @AppStorage("projects.filter") private var filter = "all"
+    @AppStorage("projects.grid") private var asGrid = false
     @State private var filming = false
     @State private var choosingFile = false
     @State private var importing: Task<Void, Never>?
@@ -36,9 +44,6 @@ struct HomeView: View {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
             screen
-            if path.isEmpty && !selecting {
-                WorkspaceBar(selection: $tab, busy: library.isWorking) { filming = true }
-            }
         }
         .background(Color.paper)
     }
@@ -59,25 +64,29 @@ struct HomeView: View {
                 switch tab {
                 case .profile: PreferencesView(replay: { introduced = false })
                 case .projects: projects
+                case .batch: batchTab
                 default: home
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.paper)
-            .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
+            .navigationTitle(tab == .home ? "" : selecting ? "\(chosen.count) selected" : tab.rawValue)
+            .toolbarVisibility(tab == .home ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 if tab == .projects && !library.projects.isEmpty {
+                    if !selecting { ToolbarItem(placement: .primaryAction) { arrangeMenu } }
                     ToolbarItem(placement: .primaryAction) {
                         Button(selecting ? "Done" : "Select") { withAnimation { selecting.toggle() }; chosen = []; search = "" }
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if selecting { manyButtons.padding(.horizontal, 20).padding(.bottom, 8) }
+                if selecting { manyButtons.padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom) }
+                else { WorkspaceBar(selection: $tab, busy: library.isWorking) { intent = .auto; filming = true } }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let project = library.projects.first(where: { $0.id == id }) {
-                    EditorView(project: project, library: library).id(id)
+                    EditorView(project: project, library: library, describing: describing).id(id)
                 }
             }
         }
@@ -88,7 +97,9 @@ struct HomeView: View {
             let kept = current.filter { ids.contains($0.key) }
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
-        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; selecting = false }
+        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab != .projects { selecting = false } }
+        .onChange(of: path) { _, now in if now.isEmpty { describing = false } }
+        .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }
         }
@@ -97,7 +108,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $arranging) {
             ArrangeView(clips: $batch) { combine in
-                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine)
+                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual)
                 arranging = false
             }
         }
@@ -106,14 +117,8 @@ struct HomeView: View {
             Button("Move") { assign(project, to: folderName) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            picked = []
-            if items.count == 1 { start(PickedVideo.load(items[0])) }
-            else {
-                batch = items.enumerated().map { ImportClip(name: "Clip \($0.offset + 1)", item: $0.element) }
-                arranging = true
-            }
+        .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { kind in
+            AddVideoSheet(intent: kind) { close(kind) { filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
         }
         .fullScreenCover(isPresented: $filming, onDismiss: { if let filmed { self.filmed = nil; start(brief: filmed.script) { filmed.url } } }) {
             CameraView { filmed = ($0, $1) }
@@ -143,11 +148,26 @@ struct HomeView: View {
         } message: { _ in Text("CapAI's copy and your edits are removed. The original in Photos stays.") }
     }
 
+    private func close(_ kind: Intent, then next: @escaping () -> Void) {
+        intent = kind
+        afterAdding = next
+        adding = nil
+    }
+
+    private func take(_ items: [PhotosPickerItem]) {
+        if items.count == 1 { start(PickedVideo.load(items[0])) }
+        else {
+            batch = items.enumerated().map { ImportClip(name: "Clip \($0.offset + 1)", item: $0.element) }
+            arranging = true
+        }
+    }
+
     private func start(brief: String = "", _ load: @escaping Library.Load) {
         importing = Task {
             do {
-                let project = try await library.add(load, brief: brief)
+                let project = try await library.add(load, brief: brief, manual: intent == .manual)
                 importing = nil
+                describing = intent == .describe
                 path = [project.id]
             } catch {
                 guard !Task.isCancelled else { return }
@@ -160,64 +180,131 @@ struct HomeView: View {
 
     private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if library.projects.isEmpty && library.queue.isEmpty {
-                    Text("Film or pick a video of someone talking. CapAI takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
-                        .foregroundStyle(Color.muted)
+            VStack(spacing: 0) {
+                hero
+                VStack(alignment: .leading, spacing: 14) {
+                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                    layout { choice(.auto, "scissors", strong: true); choice(.manual, "hand.draw", strong: false) }
+                        .fixedSize(horizontal: false, vertical: true)
+                    describeCard
+                    jobs
+                    if !library.projects.isEmpty { recent }
+                    Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.top, 6)
                 }
-                starts
-                jobs
-                if !library.projects.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Recent").font(.title3.weight(.semibold)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Button("See all") { tab = .projects }.frame(minHeight: 44)
-                        }
-                        grid(Array(library.projects.prefix(4)))
-                    }
-                    Text(total).font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
-                }
-                Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+                .padding(.horizontal, 20).padding(.bottom, 20)
+                .offset(y: -44).padding(.bottom, -44)
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .ignoresSafeArea(edges: .top)
+        // Keeps the clock and battery readable once the page scrolls under them.
+        .overlay(alignment: .top) { Color.brass.frame(height: 0).background(Color.brass, ignoresSafeAreaEdges: .top) }
+    }
+
+    private var hero: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("CapAI").font(.title2.weight(.bold)).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            WaveMark(bar: .white, dot: .white.opacity(0.75), height: 104).padding(.vertical, 10)
+            VStack(spacing: 2) {
+                if savedTime >= 1 {
+                    Text(clock(savedTime)).font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
+                    Text("cut out of your videos so far").font(.headline).multilineTextAlignment(.center)
+                } else {
+                    Text("Film it messy").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    Text("CapAI cuts the pauses, ums and retakes").font(.headline).multilineTextAlignment(.center)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.top, 70).padding(.bottom, 92)
+        .frame(maxWidth: .infinity)
+        .background {
+            LinearGradient(stops: [.init(color: .brass, location: 0), .init(color: .brass, location: 0.84), .init(color: .paper, location: 1)], startPoint: .top, endPoint: .bottom)
         }
     }
 
-    /// The ways to begin a cut, in the page itself so nothing floats over the projects.
-    private var starts: some View {
-        VStack(spacing: 12) {
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                Button { filming = true } label: { tile("Film a take", "With a teleprompter", "video.fill", filled: true) }
-                PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
-                    tile("Import", "Up to 10 videos", "photo.on.rectangle", filled: false)
+    private func choice(_ kind: Intent, _ symbol: String, strong: Bool) -> some View {
+        Button { adding = kind } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(strong ? Color.brass : Color.ink)
+                    Spacer()
+                    Image(systemName: "arrow.right").font(.subheadline.weight(.bold)).foregroundStyle(strong ? .white : Color.ink)
+                        .frame(width: 32, height: 32).background(strong ? Color.brass : Color.paper, in: .circle)
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .accessibilityHidden(true).padding(.bottom, 8)
+                Text(kind.title).font(.headline)
+                Text(kind.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
             }
-            Button { choosingFile = true } label: {
-                Label("Choose from Files", systemImage: "folder").font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.surface, in: .rect(cornerRadius: 14))
-            }
-            .foregroundStyle(Color.ink)
+            .foregroundStyle(Color.ink).padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).card()
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(library.isWorking)
-        .opacity(library.isWorking ? 0.5 : 1)
-    }
-
-    private func tile(_ title: String, _ detail: String, _ symbol: String, filled: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(filled ? Color.paper : Color.brass).accessibilityHidden(true)
-            Spacer(minLength: 16)
-            Text(title).font(.headline)
-            Text(detail).font(.footnote).opacity(0.8)
-        }
-        .foregroundStyle(filled ? Color.paper : Color.ink)
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .leading)
-        .background(filled ? Color.brass : Color.surface, in: .rect(cornerRadius: 20))
-        .contentShape(.rect)
+        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine)
+    }
+
+    private var describeCard: some View {
+        Button { adding = .describe } label: {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Intent.describe.title).font(.title3.bold())
+                    Text("Say what you want, then check it.").font(.subheadline).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: "sparkles").font(.title3).frame(width: 46, height: 46).background(.white.opacity(0.16), in: .circle).accessibilityHidden(true)
+            }
+            .foregroundStyle(.white).padding(18).background(Color.ink, in: .rect(cornerRadius: 22)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var recent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Recent").font(.title3.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("See all") { tab = .projects }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            }
+            ForEach(library.projects.prefix(3)) { project in entry(project) }
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: Batch
+
+    private var batchTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "square.stack.3d.down.right.fill") { adding = .auto }
+                    .disabled(library.isWorking)
+                wide("Export several cuts", "Choose cuts to save or resize together.", "square.and.arrow.up.on.square.fill") { tab = .projects; selecting = true }
+                    .disabled(library.projects.isEmpty)
+                jobs
+            }
+            .padding(20)
+        }
+    }
+
+    private func wide(_ title: String, _ detail: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 16) {
+                Image(systemName: symbol).font(.title2).foregroundStyle(Color.brass).frame(width: 56, height: 56).background(Color.brassSoft, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).foregroundStyle(Color.ink)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16).card().contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 
     // MARK: Projects
@@ -228,7 +315,7 @@ struct HomeView: View {
                 if !selecting && !library.projects.isEmpty { searchField }
                 if !folders.isEmpty && search.isEmpty { folderChips }
                 jobs
-                grid(found)
+                if asGrid { grid(found) } else { LazyVStack(spacing: 12) { ForEach(found) { entry($0) } } }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
@@ -241,6 +328,9 @@ struct HomeView: View {
                     Button("Start one") { tab = .home }.buttonStyle(.bordered).controlSize(.large)
                 }
             } else if !search.isEmpty, found.isEmpty { ContentUnavailableView.search(text: search) }
+            else if found.isEmpty, filter != "all" {
+                ContentUnavailableView { Label("Nothing here", systemImage: "line.3.horizontal.decrease") } actions: { Button("Show all") { filter = "all" }.buttonStyle(.bordered) }
+            }
         }
     }
 
@@ -259,13 +349,70 @@ struct HomeView: View {
         .background(Color.surface, in: .rect(cornerRadius: 14))
     }
 
+    private var arrangeMenu: some View {
+        Menu {
+            Picker("Sort by", systemImage: "arrow.up.arrow.down", selection: $sort) {
+                Text("Newest").tag("newest"); Text("Name").tag("name"); Text("Longest").tag("longest"); Text("Largest").tag("largest")
+            }.pickerStyle(.menu)
+            Picker("Filter", systemImage: "line.3.horizontal.decrease", selection: $filter) {
+                Text("All").tag("all"); Text("Exported").tag("exported"); Text("Not exported").tag("waiting")
+            }.pickerStyle(.menu)
+            Picker("View", systemImage: "square.grid.2x2", selection: $asGrid) { Text("List").tag(false); Text("Large pictures").tag(true) }.pickerStyle(.menu)
+        } label: { Label("Sort, filter and view", systemImage: "line.3.horizontal.decrease") }
+    }
+
+    /// One project as a row: picture, name, date, length and size.
+    @ViewBuilder private func entry(_ project: Project) -> some View {
+        let on = chosen.contains(project.id)
+        HStack(spacing: 0) {
+            if selecting && tab == .projects {
+                Button { if on { chosen.remove(project.id) } else { chosen.insert(project.id) } } label: {
+                    HStack(spacing: 4) {
+                        entryLabel(project)
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.brass : Color.muted).padding(.trailing, 16).accessibilityHidden(true)
+                    }.contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            } else {
+                NavigationLink(value: project.id) { entryLabel(project) }.buttonStyle(.plain)
+                Menu { actions(project) } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 48, height: 60).contentShape(.rect)
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
+            }
+        }
+        .card(20)
+        .overlay { if selecting && on { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.brass, lineWidth: 2) } }
+    }
+
+    private func entryLabel(_ project: Project) -> some View {
+        HStack(spacing: 14) {
+            Color.hairline.frame(width: 62, height: 84)
+                .overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
+                .clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(project.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+                Text(project.created.formatted(.relative(presentation: .named))).font(.footnote).foregroundStyle(Color.muted)
+                HStack(spacing: 10) {
+                    Text(cutLine(project.original.length, project.plan.length))
+                    if project.exported != nil { Text("Exported").fontWeight(.semibold).foregroundStyle(Color.brass) }
+                    else if let size = sizes[project.id], !textSize.isAccessibilitySize { Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
+                }
+                .font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10).contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
     private var folderChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach([""] + folders, id: \.self) { name in
                     Button { folder = name } label: {
                         Text(name.isEmpty ? "All" : name).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .foregroundStyle(folder == name ? Color.paper : Color.ink)
+                            .foregroundStyle(folder == name ? Color.white : Color.ink)
                             .background(folder == name ? Color.brass : Color.surface, in: .capsule)
                     }
                     .buttonStyle(.plain)
@@ -318,7 +465,7 @@ struct HomeView: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 4) {
-                        if project.exported != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brass).accessibilityLabel("Exported") }
+                        if project.exported != nil { Text("Exported").fontWeight(.semibold).foregroundStyle(Color.brass) }
                         Text(clock(project.plan.length)).monospacedDigit()
                     }
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
@@ -353,7 +500,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
+            .padding(16).card(18)
         }
     }
 
@@ -377,14 +524,19 @@ struct HomeView: View {
     private var found: [Project] {
         let map = labels
         let active = !folder.isEmpty && folders.contains(folder)
-        let all = library.projects.filter { !active || map[$0.id] == folder }
+        var all = library.projects.filter { (!active || map[$0.id] == folder) && (filter == "all" || ($0.exported != nil) == (filter == "exported")) }
+        switch sort {
+        case "name": all.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        case "longest": all = all.map { ($0, $0.plan.length) }.sorted { $0.1 > $1.1 }.map(\.0)
+        case "largest": all.sort { sizes[$0.id, default: 0] > sizes[$1.id, default: 0] }
+        default: break
+        }
         guard !search.isEmpty else { return all }
         return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
     }
 
-    private var total: String {
-        let saved = library.projects.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
-        return "\(library.projects.count) \(library.projects.count == 1 ? "cut" : "cuts"), \(clock(saved)) taken out so far."
+    private var savedTime: Double {
+        library.projects.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
     }
 
     private var manyButtons: some View {
@@ -395,7 +547,7 @@ struct HomeView: View {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.paper)
+                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.white)
             }
             .buttonStyle(.borderedProminent)
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
@@ -435,7 +587,7 @@ struct WorkingView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            if problem == nil { ProgressView().controlSize(.large).tint(.brass) }
+            if problem == nil { WaveMark(height: 90, loops: true).padding(.bottom, 12) }
             Text(problem == nil ? stage.title : "That video didn't open").font(.title2.weight(.semibold)) .fontDesign(.rounded).foregroundStyle(Color.ink)
             Text(problem ?? stage.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Spacer()
