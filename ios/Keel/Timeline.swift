@@ -143,11 +143,11 @@ struct SavingView: View {
         VStack(spacing: 16) {
             Spacer()
             if let now {
-                if now.blocked { words("Keel can't add to Photos", "Allow Photos for Keel in Settings, then try again. \(now.saved) saved.") }
+                if now.blocked { words("CapAI can't add to Photos", "Allow Photos for CapAI in Settings, then try again. \(now.saved) saved.") }
                 else if now.finished {
                     words("\(now.saved) saved to Photos", now.failed.isEmpty ? "All done." : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
                 } else {
-                    words("Saving \(now.number) of \(now.count)", "Keep Keel open until this finishes.")
+                    words("Saving \(now.number) of \(now.count)", "Keep CapAI open until this finishes.")
                     ProgressView(value: now.progress).tint(.brass)
                 }
             }

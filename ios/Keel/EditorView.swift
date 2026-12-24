@@ -204,13 +204,13 @@ struct EditorView: View {
     }
 
     private var note: String? {
-        if model.project.take.isQuiet { return "No talking in this video, so Keel left it whole. You can still tap a quiet part to cut it." }
-        if !model.project.hasTranscript { return "Pauses only. Keel couldn't read the words in this video." }
+        if model.project.take.isQuiet { return "No talking in this video, so CapAI left it whole. You can still tap a quiet part to cut it." }
+        if !model.project.hasTranscript { return "Pauses only. CapAI couldn't read the words in this video." }
         if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
         if model.project.take.soundsUnclear {
             return "This doesn't sound like one person talking clearly. Some words may be wrong, so check them before you export."
         }
-        if !model.project.hearsFillers { return "This iPhone's speech model skips \u{201C}um\u{201D} and \u{201C}uh\u{201D}, so Keel can't mark them here." }
+        if !model.project.hearsFillers { return "This iPhone's speech model skips \u{201C}um\u{201D} and \u{201C}uh\u{201D}, so CapAI can't mark them here." }
         return nil
     }
 

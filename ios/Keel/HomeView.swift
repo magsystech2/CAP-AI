@@ -26,7 +26,7 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.paper)
-            .navigationTitle("Keel")
+            .navigationTitle("CapAI")
             .toolbar {
                 if !library.projects.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
@@ -74,11 +74,11 @@ struct HomeView: View {
                 library.projects.filter { chosen.contains($0.id) }.forEach(library.delete)
                 (chosen, editing) = ([], .inactive)
             }
-        } message: { Text("Keel's copies and your edits are removed. The originals in Photos stay.") }
+        } message: { Text("CapAI's copies and your edits are removed. The originals in Photos stay.") }
         .confirmationDialog("Delete this cut?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { project in
             Button("Delete", role: .destructive) { library.delete(project); deleting = nil }
             Button("Cancel", role: .cancel) { deleting = nil }
-        } message: { _ in Text("Keel's copy and your edits are removed. The original in Photos stays.") }
+        } message: { _ in Text("CapAI's copy and your edits are removed. The original in Photos stays.") }
     }
 
     private func start(_ load: @escaping Library.Load) {
@@ -122,7 +122,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Film it messy.\nKeep the good take.")
                     .font(.largeTitle.weight(.semibold)).fontDesign(.serif)
-                Text("Film or pick a video of someone talking. You can pick up to 10 at once. Keel takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
+                Text("Film or pick a video of someone talking. You can pick up to 10 at once. CapAI takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
                     .foregroundStyle(Color.muted)
                 buttons
                 Label("Your video stays on this iPhone.", systemImage: "lock")
@@ -140,7 +140,7 @@ struct HomeView: View {
                 Section {
                     ForEach(library.queue) { job in jobRow(job) }
                 } footer: {
-                    if library.isWorking { Text("Keep Keel open while it works through these.") }
+                    if library.isWorking { Text("Keep CapAI open while it works through these.") }
                 }
                 .listRowBackground(Color.surface)
             }

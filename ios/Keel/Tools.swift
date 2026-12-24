@@ -126,7 +126,7 @@ struct LengthSheet: View {
                     }
                     .disabled(working || model.cutLength <= target)
                 }
-            } footer: { Text("Keel drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
+            } footer: { Text("CapAI drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
             if working { HStack { ProgressView(); Text("Choosing lines") } }
             if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
         }
@@ -267,7 +267,7 @@ struct SoundSheet: View {
             Task {
                 guard let copy = try? await Task.detached(operation: { [folder = model.file("")] in try copyIn(url, to: folder) }).value,
                       let tracks = try? await AVURLAsset(url: copy).loadTracks(withMediaType: .audio), !tracks.isEmpty else {
-                    problem = "Keel couldn't use that file. Try an MP3, M4A or WAV."
+                    problem = "CapAI couldn't use that file. Try an MP3, M4A or WAV."
                     return
                 }
                 model.update { $0.sounds.append(Sound(kind: .music, title: url.deletingPathExtension().lastPathComponent, file: copy.lastPathComponent, volume: 0.15)) }
@@ -279,7 +279,7 @@ struct SoundSheet: View {
 
     private func record() async {
         guard await AVAudioApplication.requestRecordPermission() else {
-            problem = "Keel can't use the microphone. Allow it in Settings, under Keel."
+            problem = "CapAI can't use the microphone. Allow it in Settings, under CapAI."
             return
         }
         problem = nil

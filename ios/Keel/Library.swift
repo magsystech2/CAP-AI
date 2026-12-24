@@ -5,7 +5,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A video handed over by Photos, copied somewhere Keel can keep it.
+/// A video handed over by Photos, copied somewhere CapAI can keep it.
 struct PickedVideo: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
@@ -164,7 +164,7 @@ final class Library {
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
-        let url = FileManager.default.temporaryDirectory.appending(path: "Keel cut.mp4")
+        let url = FileManager.default.temporaryDirectory.appending(path: "CapAI cut.mp4")
         try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
         return (url, await saveToPhotos(url))
     }
@@ -244,7 +244,7 @@ final class Library {
     func dismiss(_ job: Job) { queue.removeAll { $0.id == job.id && $0.problem != nil } }
 
     static func explain(_ error: Error) -> String {
-        (error as? MediaError)?.errorDescription ?? "Keel couldn't open this video. Check that it plays in Photos, then try again."
+        (error as? MediaError)?.errorDescription ?? "CapAI couldn't open this video. Check that it plays in Photos, then try again."
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }

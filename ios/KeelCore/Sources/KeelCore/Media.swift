@@ -7,8 +7,8 @@ public enum MediaError: LocalizedError {
         switch self {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
-        case .tooLong: "Keel cuts videos up to 10 minutes. Trim this one in Photos and try again."
-        case .unreadable: "Keel couldn't read this video. Try saving it to Photos again first."
+        case .tooLong: "CapAI cuts videos up to 10 minutes. Trim this one in Photos and try again."
+        case .unreadable: "CapAI couldn't read this video. Try saving it to Photos again first."
         case .exportFailed(let why): "The video couldn't be saved. \(why)"
         }
     }
@@ -69,7 +69,7 @@ public enum Media {
 
 public struct Heard: Sendable {
     public var words: [RawWord]
-    /// The older model leaves "um" and "uh" out of its text, so Keel can't mark them.
+    /// The older model leaves "um" and "uh" out of its text, so CapAI can't mark them.
     public var hearsFillers: Bool
 }
 

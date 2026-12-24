@@ -117,8 +117,8 @@ struct CameraView: View {
 
     private func start() async {
         do { try await camera.start(front: front); state = .ready }
-        catch Camera.Trouble.denied { state = .problem("Keel needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
-        catch { state = .problem("Keel can't find a camera on this device. You can still choose a video you already have.", settings: false) }
+        catch Camera.Trouble.denied { state = .problem("CapAI needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
+        catch { state = .problem("CapAI can't find a camera on this device. You can still choose a video you already have.", settings: false) }
     }
 
     private var top: some View {
