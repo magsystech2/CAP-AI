@@ -164,6 +164,9 @@ final class Library {
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
+        let destination = folder(project)
+        do { try CreatorDefaults.apply(to: &project, folder: destination) }
+        catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
         committed = true
         save(project)
         store.markFinished()

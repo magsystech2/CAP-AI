@@ -8,6 +8,7 @@ struct EditorView: View {
     @State private var fixedText = ""
     @State private var tool: Tool?
     @State private var advanced = false
+    @State private var reviewCut = false
     @State private var showsExport = false
     @State private var fullScreen = false
     @State private var rereading: Task<Void, Never>?
@@ -35,6 +36,7 @@ struct EditorView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Quality check") { model.pause(); reviewCut = true }
                     Button("Save to Photos or share") { model.pause(); showsExport = true }
                     Button("Platform presets and split files") { model.pause(); advanced = true }
                 } label: { Label("Export", systemImage: "square.and.arrow.up") }
@@ -61,6 +63,9 @@ struct EditorView: View {
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
         .sheet(isPresented: $advanced) { OutputView(model: model) }
+        .sheet(isPresented: $reviewCut) {
+            NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
+        }
         .sheet(isPresented: $showsExport, onDismiss: { if case .working = model.export { model.cancelExport() } }) { ExportSheet(model: model) }
         .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)

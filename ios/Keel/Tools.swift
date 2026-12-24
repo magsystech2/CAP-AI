@@ -494,6 +494,12 @@ struct StudioSheet: View {
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
             if model.canUndo { Button("Undo last edit") { model.undo() } }
+            Section("Creator tools") {
+                NavigationLink { ReviewTools(model: model) } label: { Label("Quality check and audio", systemImage: "checkmark.seal") }
+                NavigationLink { LayerTools(model: model) } label: { Label("Layers and titles", systemImage: "square.3.layers.3d") }
+                NavigationLink { StoryStudio(model: model) } label: { Label("Story Studio", systemImage: "film.stack") }
+                NavigationLink { CreatorProfiles(model: model) } label: { Label("Creator DNA and brands", systemImage: "paintpalette") }
+            }
             Section("Magic Edit") {
                 ForEach([StudioAction.reel, .tutorial, .review], id: \.rawValue) { action in
                     Button(action.rawValue) { apply([action]) }
@@ -661,7 +667,7 @@ struct StudioSheet: View {
     private func saveShort(_ index: Int) {
         guard let edits = isolated(groups[index]) else { return }
         let title = "\(model.project.title), short \(index + 1)"
-        let saved = model.saveCopy(title: title) { $0.edits = edits; $0.finish.shape = .tall; $0.cutaway = nil }
+        let saved = model.saveCopy(title: title) { $0.edits = edits; $0.finish.shape = .tall; $0.cutaway = nil; $0.videoLayers = [] }
         message = saved ? "Saved as “\(title)” on the home screen." : "Couldn’t save it. Check your storage."
     }
 
