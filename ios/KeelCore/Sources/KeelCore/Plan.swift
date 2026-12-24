@@ -141,9 +141,10 @@ extension Take {
             if kept[index] { add(word, word.start, word.end); continue }
             guard word.kind == .pause else { continue }
             let breath = min(edits.tightness.breath, word.length / 3)
-            if index > 0, kept[index - 1] { add(words[index - 1], word.start, word.start + breath) }
+            // Speech needs a breath. Between two silent halves the cut lands exactly where it was made.
+            if index > 0, kept[index - 1], words[index - 1].kind != .pause { add(words[index - 1], word.start, word.start + breath) }
             // The breath before a word travels with that word when scenes move.
-            if index + 1 < words.count, kept[index + 1], clip(words[index + 1].start) == clip(word.start) { add(words[index + 1], word.end - breath, word.end) }
+            if index + 1 < words.count, kept[index + 1], words[index + 1].kind != .pause, clip(words[index + 1].start) == clip(word.start) { add(words[index + 1], word.end - breath, word.end) }
         }
 
         var pieces: [Piece] = []

@@ -13,16 +13,25 @@ struct EditorView: View {
     @State private var fullScreen = false
     @State private var rereading: Task<Void, Never>?
 
-    init(project: Project, library: Library, studio: Bool = false) {
+    @State private var afterExport: ExportSheet.Next?
+    @AppStorage("hint.words") private var knowsWords = false
+
+    private let describing: Bool
+    @State private var byHand: Bool
+
+    init(project: Project, library: Library, describing: Bool = false) {
+        self.describing = describing
+        _tool = State(initialValue: describing ? .studio : nil)
+        // With nothing cut and nothing to read, the timeline is the better place to start.
+        _byHand = State(initialValue: project.removed.isEmpty)
         _model = State(initialValue: EditorModel(project: project, library: library))
-        _tool = State(initialValue: studio ? Tool.studio : nil)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             player
             controls
-            transcript
+            if byHand { handHint; Spacer(minLength: 0) } else { transcript }
         }
         .background(Color.paper)
         .navigationBarTitleDisplayMode(.inline)
@@ -35,11 +44,8 @@ struct EditorView: View {
                 .pickerStyle(.segmented).frame(width: 190)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Quality check") { model.pause(); reviewCut = true }
-                    Button("Save to Photos or share") { model.pause(); showsExport = true }
-                    Button("Platform presets and split files") { model.pause(); advanced = true }
-                } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(.white) }
+                    .buttonStyle(.borderedProminent)
             }
         }
         .onAppear { model.open() }
@@ -48,7 +54,7 @@ struct EditorView: View {
         .sheet(item: $tool, onDismiss: { model.placing = nil }) { tool in
             Group {
                 switch tool {
-                case .studio: StudioSheet(model: model)
+                case .studio: StudioSheet(model: model, describing: describing)
                 case .scenes: SceneSheet(model: model)
                 case .brief: BriefSheet(model: model)
                 case .length: LengthSheet(model: model)
@@ -67,7 +73,15 @@ struct EditorView: View {
         .sheet(isPresented: $reviewCut) {
             NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
         }
-        .sheet(isPresented: $showsExport, onDismiss: { if case .working = model.export { model.cancelExport() } }) { ExportSheet(model: model) }
+        .sheet(isPresented: $showsExport, onDismiss: {
+            if case .working = model.export { model.cancelExport() }
+            switch afterExport {
+            case .check: reviewCut = true
+            case .files: advanced = true
+            case nil: break
+            }
+            afterExport = nil
+        }) { ExportSheet(model: model) { afterExport = $0; showsExport = false } }
         .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)
             Button("Save") {
@@ -80,7 +94,7 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
-        case studio, scenes, brief, length, captions, text, sound, look
+        case studio, captions, text, sound, look, scenes, length, brief
         var id: Self { self }
         var icon: String {
             switch self {
@@ -93,29 +107,31 @@ struct EditorView: View {
 
     private var tools: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if byHand {
+                    Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
+                    Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
+                    tightness { ToolTile(title: "Pauses", symbol: "scissors") }
+                }
                 ForEach(Tool.allCases) { item in
                     Button { tool = item } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: item.icon).font(.body).frame(height: 22)
-                            Text(item.rawValue.capitalized).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(minWidth: 60, minHeight: 48)
-                        .contentShape(.rect)
+                        ToolTile(title: item.rawValue.capitalized, symbol: item.icon, tint: item == .studio ? .brass : .ink)
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .scrollClipDisabled()
         .foregroundStyle(Color.ink)
-        .padding(.horizontal, 8).padding(.top, 6)
-        .background(Color.surface)
-        .overlay(alignment: .top) { Color.hairline.frame(height: 1) }
+        .padding(.vertical, 8)
+        .background(Color.paper, ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) { Color.hairline.frame(height: 0.5) }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var player: some View {
-        Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.36 }.overlay { screen }.padding(.vertical, 4)
+        Color.clear.containerRelativeFrame(.vertical) { height, _ in height * (byHand ? 0.46 : 0.32) }.overlay { screen }.padding(.vertical, 4)
     }
 
     private var screen: some View {
@@ -127,7 +143,8 @@ struct EditorView: View {
         }
         .overlay { placer }
         .aspectRatio(model.frame.width / model.frame.height, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 16))
+        .clipShape(.rect(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
         .contentShape(.rect)
         .onTapGesture { model.toggle() }
         .accessibilityElement()
@@ -159,28 +176,57 @@ struct EditorView: View {
     private var controls: some View {
         VStack(spacing: 4) {
             HStack(spacing: 0) {
-                icon(model.isPlaying ? "Pause" : "Play", model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
+                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
                 Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
                 Spacer(minLength: 0)
                 icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
                 icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
-                icon("Split here", "square.split.2x1") { model.split() }.disabled(!model.canSplit)
-                Menu {
-                    Picker("Tightness", selection: Binding(get: { model.edits.tightness }, set: { level in model.change { $0.tightness = level } })) {
-                        Text("Loose, keeps more air").tag(Tightness.loose)
-                        Text("Standard").tag(Tightness.standard)
-                        Text("Tight, shortest pauses").tag(Tightness.tight)
-                    }
-                } label: { Image(systemName: "scissors").frame(width: 44, height: 44).contentShape(.rect) }
-                .accessibilityLabel("Tightness, \(model.edits.tightness.rawValue)")
-                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
             }
+            .overlay {
+                Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
+                    .labelStyle(.iconOnly).font(.title2).frame(width: 52, height: 48).contentShape(.rect)
+            }
+            .buttonStyle(.plain).foregroundStyle(Color.ink)
             .padding(.horizontal, 8)
-            Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound })
+            Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
+                .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
+            Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound }, tall: byHand, addText: { model.pause(); tool = .text })
         }
         .padding(.bottom, 8)
         // Bigger than this and the controls push the transcript off the screen. The words still grow fully.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var handHint: some View {
+        Text("Split before and after a part, then remove it. Tap a number on the film to put that cut back.")
+            .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private struct ToolTile: View {
+        let title: String
+        let symbol: String
+        var tint = Color.ink
+        @Environment(\.isEnabled) private var on
+        var body: some View {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.title3.weight(.medium)).frame(height: 24).foregroundStyle(tint)
+                Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .opacity(on ? 1 : 0.4)
+            .frame(width: 72, height: 64).card(16).contentShape(.rect)
+        }
+    }
+
+    private func tightness(@ViewBuilder _ label: () -> some View) -> some View {
+        Menu {
+            Picker("Tightness", selection: Binding(get: { model.edits.tightness }, set: { level in model.change { $0.tightness = level } })) {
+                Text("Loose, keeps more air").tag(Tightness.loose)
+                Text("Standard").tag(Tightness.standard)
+                Text("Tight, shortest pauses").tag(Tightness.tight)
+            }
+        } label: { label() }
+        .accessibilityLabel("Pauses, \(model.edits.tightness.rawValue)")
     }
 
     private func icon(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
@@ -192,13 +238,12 @@ struct EditorView: View {
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text(cutLine(model.rawLength, model.cutLength))
-                        .font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
-                        .contentTransition(.numericText())
-                    receipt
+                    summary
                     if let note { notice(note) }
-                    Text("Tap a word to cut it or put it back. Hold a word to split or lock.")
-                        .font(.footnote).foregroundStyle(Color.muted)
+                    if !knowsWords {
+                        Label("Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                    }
                     ForEach(model.lines) { line in
                         FlowLayout {
                             ForEach(line.words) { chip($0, kept: kept.contains($0.id)) }
@@ -217,22 +262,28 @@ struct EditorView: View {
         }
     }
 
-    @ViewBuilder private var receipt: some View {
+    /// What the cut did, in two short lines so the words start high on the screen.
+    private var summary: some View {
         let removed = model.project.removed
-        if !removed.isEmpty {
-            Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.muted)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { putBacks(removed) }
-                VStack(alignment: .leading, spacing: 0) { putBacks(removed) }
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cutLine(model.rawLength, model.cutLength)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
+                    .contentTransition(.numericText())
+                if !removed.isEmpty {
+                    Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
+                }
             }
-        }
-    }
-
-    private func putBacks(_ removed: [Removed]) -> some View {
-        ForEach(removed, id: \.reason) { item in
-            Button("Put \(item.reason.rawValue)s back") { model.update { $0.putBack(item.reason) } }
-                .buttonStyle(.plain).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass)
-                .fixedSize().frame(minHeight: 44).contentShape(.rect)
+            Spacer(minLength: 0)
+            tightness { Image(systemName: "scissors").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.paper, in: .circle) }
+            if !removed.isEmpty {
+                Menu("Put back") {
+                    ForEach(removed, id: \.reason) { item in
+                        Button(item.text) { model.update { $0.putBack(item.reason) } }
+                    }
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
+                .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule)
+            }
         }
     }
 
@@ -242,11 +293,11 @@ struct EditorView: View {
     }
 
     private var note: String? {
-        if model.project.take.isQuiet { return "No talking in this video, so CapAI left it whole. You can still tap a quiet part to cut it." }
+        if model.project.take.isQuiet { return "No talking in this video. Use Timeline to cut it by hand." }
         if !model.project.hasTranscript { return "Pauses only. CapAI couldn't read the words in this video." }
         if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
         if model.project.take.soundsUnclear {
-            return "This doesn't sound like one person talking clearly. Some words may be wrong, so check them before you export."
+            return "The sound isn't clear, so check the words before you export."
         }
         if !model.project.hearsFillers { return "Filler detection is unavailable for this language or speech model." }
         return nil
@@ -254,7 +305,7 @@ struct EditorView: View {
 
     private func notice(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(text, systemImage: "exclamationmark.bubble").font(.subheadline)
+            Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
             if !model.project.hasTranscript, !model.project.take.isQuiet {
                 Button(rereading == nil ? "Try reading again" : "Reading…") {
                     rereading = Task { await model.readAgain(); rereading = nil }
@@ -265,15 +316,16 @@ struct EditorView: View {
             }
         }
         .foregroundStyle(Color.ink)
-        .padding(14)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.brassSoft, in: .rect(cornerRadius: 14))
+        .background(Color.brassSoft, in: .rect(cornerRadius: 12))
     }
 
     private func chip(_ word: Word, kept: Bool) -> some View {
         WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept, locked: model.edits.locked.contains(word.id),
                  playing: model.current == word.id) {
             model.change { $0.toggle(word, kept: kept) }
+            knowsWords = true
         }
         .contextMenu {
             Button("Play from here", systemImage: "play") { model.play(from: word) }

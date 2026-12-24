@@ -80,19 +80,38 @@ struct CaptionList: View {
 }
 
 struct ExportSheet: View {
+    enum Next { case check, files }
     let model: EditorModel
+    /// Closes this sheet and opens another in its place.
+    let open: (Next) -> Void
+    @State private var subtitles: URL?
+    @State private var subtitleProblem = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("export4K") private var large = false
 
     var body: some View {
-        VStack(spacing: 18) {
+        ScrollView { VStack(spacing: 18) {
             switch model.export {
             case .idle:
                 title("Save your video", "\(clock(model.cutLength)) long, as an MP4 in Photos.")
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Save video").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).controlSize(.large)
+                VStack(spacing: 0) {
+                    row("Check the cut first", "checkmark.seal") { open(.check) }
+                    Divider()
+                    row("Other sizes or split files", "rectangle.split.3x1") { open(.files) }
+                    if model.project.take.hasWords {
+                        Divider()
+                        if let subtitles {
+                            ShareLink(item: subtitles) { rowLabel("Share subtitles file", "square.and.arrow.up") }.buttonStyle(.plain)
+                        } else {
+                            row(subtitleProblem ? "Couldn't save subtitles. Try again" : "Make a subtitles file (SRT)", "captions.bubble") { makeSubtitles() }
+                        }
+                    }
+                }
+                .background(Color.surface, in: .rect(cornerRadius: 16))
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
                 title("Saving your video", "Keep CapAI open until this finishes.")
@@ -103,27 +122,51 @@ struct ExportSheet: View {
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))."
                                : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34) }
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button { start() } label: { Text("Try again").foregroundStyle(Color.paper) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(.white) }.buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }
         .padding(24)
-        .frame(maxWidth: .infinity)
-        .presentationDetents([.medium])
+        .frame(maxWidth: .infinity) }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.medium, .large])
+        .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
+    }
+
+    private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { rowLabel(title, symbol) }.buttonStyle(.plain)
+    }
+
+    private func rowLabel(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
+            Text(title).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14).frame(minHeight: 48).contentShape(.rect)
+    }
+
+    private func makeSubtitles() {
+        do {
+            let url = try ProjectStore.exportURL("CapAI cut.srt")
+            try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
+            (subtitles, subtitleProblem) = (url, false)
+        } catch { subtitleProblem = true }
     }
 
     private func start() { model.startExport(shortSide: large && model.sharpest > 1080 ? 2160 : 1080) }
 
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(text).font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
+            Text(text).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }

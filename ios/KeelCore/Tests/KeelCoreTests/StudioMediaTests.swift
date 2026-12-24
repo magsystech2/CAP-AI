@@ -191,3 +191,24 @@ func silentProject(_ folder: URL) async throws -> Project {
         else { #expect(pixel[0] > pixel[1]) }
     }
 }
+
+@Test func filmedPartsBecomeOneFilm() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let red = folder.appending(path: "1.mp4"), blue = folder.appending(path: "2.mp4")
+    try await film(red, red: 220, green: 20, blue: 20, seconds: 1)
+    try await film(blue, red: 20, green: 20, blue: 220, seconds: 2)
+    let films = try await Media.join([red, blue], in: folder)
+    #expect(films.count == 1)
+    let asset = AVURLAsset(url: films[0])
+    #expect(abs(try await Media.info(asset).duration - 3) < 0.05)
+    let first = try await color(asset, at: 0.9), second = try await color(asset, at: 1.1)
+    #expect(first[0] > first[2] && second[2] > second[0])
+    #expect(!FileManager.default.fileExists(atPath: red.path))
+    #expect(abs(try await Media.info(asset).fps - 30) < 0.1)
+    #expect(Media.steady(29.56, shortest: 1.0 / 30) == 30 && Media.steady(29.97, shortest: 1.0 / 30) == 29.97)
+    #expect(Media.steady(15, shortest: 1.0 / 30) == 15 && Media.steady(28, shortest: 0) == 28 && Media.steady(0, shortest: 0) == 30)
+    // One part is handed back as it is.
+    #expect(try await Media.join([films[0]], in: folder) == films)
+}
