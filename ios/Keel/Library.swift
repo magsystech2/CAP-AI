@@ -259,7 +259,7 @@ final class Library {
         let run = Saving(count: ids.count)
         saving = run
         // A stopped run can finish late, and must not touch the one after it.
-        @MainActor @Sendable func note(_ edit: (inout Saving) -> Void) {
+        let note: @MainActor @Sendable ((inout Saving) -> Void) -> Void = { [self] edit in
             guard var now = saving, now.id == run.id else { return }
             edit(&now)
             saving = now
