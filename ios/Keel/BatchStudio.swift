@@ -61,7 +61,7 @@ struct BatchStudio: View {
             Form {
                 if jobs.isEmpty { options } else { queue }
             }
-            .navigationTitle("Smart Batch Studio")
+            .navigationTitle("Smart Bulk Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Done") {
