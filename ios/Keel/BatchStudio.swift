@@ -134,7 +134,7 @@ struct BatchStudio: View {
                 jobs = outputs
                 start(outputs)
             } label: {
-                Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.onIvory : Color.muted)
+                Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.white : Color.muted)
             }.mainButton().disabled(!valid)
         } footer: {
             Text("Keep CapAI open. Preview and save your files after rendering.")

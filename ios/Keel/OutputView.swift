@@ -100,7 +100,7 @@ struct OutputView: View {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")
             } else {
-                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }
+                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .disabled(mode == .chapters && markers.isEmpty)
             }

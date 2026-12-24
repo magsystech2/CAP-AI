@@ -8,6 +8,8 @@ struct WaveMark: View {
     var height = 120.0
     /// Keeps closing and opening the gap while something is being worked on.
     var loops = false
+    /// Keeps the dot in place, as in the name at the top of Home.
+    var rests = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var closed = false
 
@@ -24,7 +26,7 @@ struct WaveMark: View {
         .frame(height: height)
         .accessibilityHidden(true)
         .task {
-            guard !still else { return }
+            guard !still, !rests else { return }
             repeat {
                 try? await Task.sleep(for: .seconds(0.9))
                 if Task.isCancelled { return }
@@ -41,10 +43,6 @@ struct WaveMark: View {
 extension View {
     /// A frosted card for things to read. It isn't glass, which is kept for things to press.
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
-    /// Glass that gives a little under the finger, for the large buttons.
-    func glassTile(_ radius: Double = 26, tint: Color? = nil) -> some View {
-        glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: radius))
-    }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
         scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
@@ -56,20 +54,32 @@ extension View {
 private struct Card: ViewModifier {
     let radius: Double
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.background(solid ? Color.surface : Color.frost, in: .rect(cornerRadius: radius))
+        content.background { RoundedRectangle(cornerRadius: radius).fill(solid ? Color.surface : Color.frost).shadow(color: Color(red: 0.16, green: 0.12, blue: 0.30).opacity(scheme == .light ? 0.13 : 0), radius: 12, y: 7) }
             // Light from above catches the upper edge.
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [Color.hairline, Color.hairline.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
     }
 }
 
-/// A dark room with a little warm light from above.
+/// A quiet room with a little warm light from above.
 struct Backdrop: View {
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Color.paper
-            .overlay { RadialGradient(colors: [Color(red: 0.95, green: 0.42, blue: 0.25).opacity(0.20), .clear], center: .init(x: 0.12, y: -0.05), startRadius: 0, endRadius: 420) }
-            .overlay { RadialGradient(colors: [Color(red: 0.45, green: 0.36, blue: 0.85).opacity(0.15), .clear], center: .init(x: 1.05, y: 0.1), startRadius: 0, endRadius: 460) }
-            .ignoresSafeArea().accessibilityHidden(true)
+        Group {
+            if scheme == .light {
+                // Peach where the light comes in, lilac across from it.
+                MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.5, 0.45], [1, 0.4], [0, 1], [0.5, 1], [1, 1]],
+                             colors: [Color(red: 1, green: 0.80, blue: 0.69), Color(red: 0.98, green: 0.90, blue: 0.86), Color(red: 0.91, green: 0.90, blue: 0.96),
+                                      Color(red: 0.99, green: 0.94, blue: 0.93), Color(red: 0.96, green: 0.95, blue: 0.99), Color(red: 0.86, green: 0.86, blue: 1),
+                                      Color(red: 0.98, green: 0.98, blue: 0.99), Color(red: 0.97, green: 0.97, blue: 0.99), Color(red: 0.95, green: 0.95, blue: 0.99)])
+            } else {
+                Color.paper
+                    .overlay { RadialGradient(colors: [Color(red: 0.95, green: 0.42, blue: 0.25).opacity(0.22), .clear], center: .init(x: 0.08, y: -0.02), startRadius: 0, endRadius: 420) }
+                    .overlay { RadialGradient(colors: [Color(red: 0.45, green: 0.36, blue: 0.85).opacity(0.18), .clear], center: .init(x: 1.05, y: 0.35), startRadius: 0, endRadius: 460) }
+            }
+        }
+        .ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -143,7 +153,7 @@ struct AddVideoSheet: View {
     private func tile(_ title: String, _ detail: String, _ symbol: String) -> some View {
         VStack(spacing: 10) {
             Image(systemName: symbol).font(.system(.largeTitle)).foregroundStyle(Color.ink)
-                .frame(maxWidth: .infinity, minHeight: 84).background(.white.opacity(0.07), in: .rect(cornerRadius: 16)).accessibilityHidden(true)
+                .frame(maxWidth: .infinity, minHeight: 84).background(Color.lift, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
             VStack(spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)

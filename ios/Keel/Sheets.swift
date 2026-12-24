@@ -107,7 +107,7 @@ struct ExportSheet: View {
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 VStack(spacing: 0) {
                     row("Check the cut first", "checkmark.seal") { open(.check) }
                     Divider()
@@ -126,19 +126,19 @@ struct ExportSheet: View {
             case .working(let done):
                 title("Saving your video", "Keep CapAI open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
-                Button("Cancel") { model.cancelExport(); dismiss() }.buttonStyle(.glass).controlSize(.large)
+                Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
                                : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button { start() } label: { Text("Try again").foregroundStyle(Color.onIvory) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(Color.white) }.mainButton().controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }

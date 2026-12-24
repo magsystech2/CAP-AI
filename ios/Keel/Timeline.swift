@@ -201,7 +201,7 @@ struct SavingView: View {
                 }
             }
             Spacer()
-            Button(now?.finished == true || now?.blocked == true ? "Done" : "Stop") { library.closeSaving() }.buttonStyle(.glass).controlSize(.large)
+            Button(now?.finished == true || now?.blocked == true ? "Done" : "Stop") { library.closeSaving() }.plainButton()
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).backdrop()
     }

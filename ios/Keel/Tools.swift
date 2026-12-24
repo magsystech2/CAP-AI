@@ -29,7 +29,7 @@ extension View {
         safeAreaInset(edge: .bottom) {
             if !message.isEmpty {
                 Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14).glassEffect(.regular.tint(.black.opacity(0.35)), in: .rect(cornerRadius: 18)).padding(.horizontal, 16).padding(.bottom, 8)
+                    .padding(14).glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 18)).padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
     }

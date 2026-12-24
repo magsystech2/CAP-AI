@@ -53,8 +53,8 @@ struct EditorView: View {
                 .pickerStyle(.segmented).frame(width: 190)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(Color.onIvory) }
-                    .mainButton()
+                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(.white) }
+                    .buttonStyle(.glassProminent).tint(Color(red: 0.80, green: 0.29, blue: 0.08))
             }
         }
         .onAppear {
@@ -151,7 +151,7 @@ struct EditorView: View {
         .foregroundStyle(Color.ink)
         .padding(.vertical, 5)
         .clipShape(.rect(cornerRadius: 30))
-        .glassEffect(.regular.tint(.black.opacity(0.35)), in: .rect(cornerRadius: 30))
+        .glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 30))
         .padding(.horizontal, 12).padding(.top, 6)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -185,7 +185,7 @@ struct EditorView: View {
         if let id = model.placing, let overlay = model.project.overlays.first(where: { $0.id == id }) {
             GeometryReader { box in
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.footnote.weight(.bold)).foregroundStyle(Color.ink)
+                    .font(.footnote.weight(.bold)).foregroundStyle(.white)
                     .padding(7).background(.black.opacity(0.85), in: .circle)
                     .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -417,7 +417,7 @@ struct WordChip: View {
             .foregroundStyle(playing ? Color.surface : kept ? Color.ink : Color.muted)
             .padding(.horizontal, word.kind == .word ? 4 : 8)
             .padding(.vertical, 4)
-            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.white.opacity(0.08), in: .rect(cornerRadius: 7))
+            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: 7))
             .frame(minWidth: 30, minHeight: 44)
             .contentShape(.rect)
         }
@@ -511,7 +511,7 @@ private struct CutComparison: View {
                     model.update { $0 = version.make(from: $0) }
                     model.showsCut = true
                     dismiss()
-                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.onIvory : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
+                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.white : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().controlSize(.large).disabled(!ready)
             }
             .padding(20).backdrop()

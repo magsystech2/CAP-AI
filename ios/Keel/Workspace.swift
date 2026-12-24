@@ -7,11 +7,11 @@ enum Workspace: String, CaseIterable {
     case home = "Home", projects = "Projects", camera = "Film", batch = "Bulk", profile = "You"
     var icon: String {
         switch self {
-        case .home: "house.fill"
+        case .home: "house"
         case .camera: "video.fill"
-        case .projects: "play.rectangle.fill"
-        case .batch: "square.grid.2x2.fill"
-        case .profile: "person.fill"
+        case .projects: "play.rectangle"
+        case .batch: "square.3.layers.3d"
+        case .profile: "person"
         }
     }
 }
@@ -29,33 +29,46 @@ struct WorkspaceBar: View {
                     if item == .camera { record() } else { withAnimation(.snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
-                        // A shutter, because that is what it opens.
-                        Circle().fill(Color.brass).frame(width: 40, height: 40)
-                            .padding(5).overlay { Circle().strokeBorder(Color.ivory, lineWidth: 2.5) }
+                        Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
+                            .frame(width: 54, height: 54).background { GlassBead() }
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
-                            Image(systemName: item.icon).font(.body.weight(.semibold)).frame(height: 24)
+                            Image(systemName: item.icon).symbolVariant(selection == item ? .fill : .none).font(.body.weight(.semibold)).frame(height: 24)
                             Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background { if selection == item { Capsule().fill(.white.opacity(0.13)).matchedGeometryEffect(id: "tab", in: marks) } }
+                        .background { if selection == item { Capsule().fill(Color.chosen.shadow(.inner(color: .black.opacity(0.16), radius: 3, y: 1.5))).overlay { Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.7)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }.matchedGeometryEffect(id: "tab", in: marks) } }
                         .contentShape(.rect)
                     }
                 }
                 .disabled(busy && item == .camera)
-                .foregroundStyle(selection == item ? Color.ivory : Color.white.opacity(0.72))
+                .foregroundStyle(selection == item ? Color.brass : Color.ink)
                 .buttonStyle(.plain)
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
         }.padding(5)
-            // Dark enough that the names read over bright pictures.
-            .glassEffect(.regular.tint(.black.opacity(0.45)), in: .capsule)
+            .glassEffect(.regular.tint(Color.glaze).interactive(), in: .capsule)
+            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.08), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1).allowsHitTesting(false) }
             .padding(.horizontal, 20).padding(.bottom, 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+/// A drop of ember glass: light caught at the top, color pooled at the foot, a glow under it.
+/// Drawn, because real glass can't sit on the glass of the bar.
+private struct GlassBead: View {
+    var body: some View {
+        Circle().fill(LinearGradient(colors: [Color(red: 0.96, green: 0.47, blue: 0.20), Color(red: 0.86, green: 0.30, blue: 0.06)], startPoint: .top, endPoint: .bottom))
+            .overlay { Circle().fill(RadialGradient(colors: [Color(red: 1, green: 0.70, blue: 0.42).opacity(0.7), .clear], center: .init(x: 0.5, y: 1.05), startRadius: 0, endRadius: 32)) }
+            .overlay(alignment: .top) { Ellipse().fill(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0)], startPoint: .top, endPoint: .bottom)).frame(width: 40, height: 24).blur(radius: 1.5).padding(.top, 2) }
+            .overlay { Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.12), .white.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+            .overlay { Circle().fill(.clear.shadow(.inner(color: Color(red: 0.45, green: 0.10, blue: 0).opacity(0.45), radius: 5, y: -4))) }
+            .background { Circle().fill(Color(red: 0.50, green: 0.13, blue: 0.02)).offset(y: 3) }
+            .shadow(color: Color(red: 0.95, green: 0.42, blue: 0.14).opacity(0.45), radius: 10, y: 5)
     }
 }
 
@@ -150,12 +163,12 @@ struct IntroView: View {
                         Text("Um, let’s…").strikethrough(edited).foregroundStyle(edited ? Color.muted : Color.ink)
                         Text("Let’s walk through")
                         Button(!edited ? "2s pause" : keepPause ? "Remove 2s pause" : "Restore 2s pause") { keepPause.toggle() }
-                            .buttonStyle(.glass).disabled(!edited)
+                            .plainButton().disabled(!edited)
                         Text("the new studio.")
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").font(.headline).foregroundStyle(Color.onIvory).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                    Button(action: finish) { Text("Start editing").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 }.padding(24)
             }.backdrop()
             .toolbar { Button("Skip", action: finish) }
@@ -168,11 +181,17 @@ struct PreferencesView: View {
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
+    @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
 
     var body: some View {
         List {
+            Section {
+                Picker("Appearance", selection: $look) { ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().padding(.vertical, 4)
+            } header: { Text("Appearance").foregroundStyle(Color.muted) }
+            .listRowBackground(Color.frost)
             Section {
                 Toggle("Camera grid", isOn: $grid)
                 Picker("Language you speak", selection: $language) {

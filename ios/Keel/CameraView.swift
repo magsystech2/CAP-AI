@@ -585,7 +585,7 @@ struct CameraView: View {
             Image(systemName: "video.slash").font(.largeTitle).accessibilityHidden(true)
             Text(text).multilineTextAlignment(.center)
             if settings, let url = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: url).mainButton() }
-            Button("Go back") { dismiss() }.buttonStyle(.glass).controlSize(.large)
+            Button("Go back") { dismiss() }.plainButton()
             Spacer()
         }
         .foregroundStyle(.white)
