@@ -38,12 +38,53 @@ struct WaveMark: View {
     }
 }
 
+/// Stable background behind scrolling content. No blur of video or project posters.
+struct StudioBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    var body: some View {
+        ZStack {
+            Color.paper
+            if !solid {
+                RadialGradient(colors: [Color(red: 1, green: 0.82, blue: 0.71), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: 430)
+                RadialGradient(colors: [Color(red: 0.84, green: 0.85, blue: 1), .clear],
+                               center: UnitPoint(x: 1.1, y: 0.38), startRadius: 0, endRadius: 380)
+            }
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct StudioGlass: ViewModifier {
+    let radius: CGFloat
+    let interactive: Bool
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if solid || contrast == .increased {
+            content.background(Color.surface, in: shape)
+                .overlay { shape.strokeBorder(Color.muted, lineWidth: 1).allowsHitTesting(false) }
+        } else if interactive {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
+    }
+}
+
 extension View {
-    /// A white card with a soft edge.
+    func studioGlass(_ radius: CGFloat = 24, interactive: Bool = false) -> some View {
+        modifier(StudioGlass(radius: radius, interactive: interactive))
+    }
+
+    /// Static content stays opaque. Reserve live glass for controls.
     func card(_ radius: Double = 22) -> some View {
-        background(Color.surface, in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.hairline.opacity(0.6), lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.07), radius: 10, y: 4)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(Color.surface, in: shape)
+            .overlay { shape.strokeBorder(Color.hairline.opacity(0.65), lineWidth: 0.5).allowsHitTesting(false) }
+            .shadow(color: Color.ink.opacity(0.055), radius: 9, y: 4)
     }
 }
 
@@ -71,56 +112,49 @@ struct AddVideoSheet: View {
     let film: () -> Void
     let files: () -> Void
     let pick: ([PhotosPickerItem]) -> Void
-    @State private var one: [PhotosPickerItem] = []
-    @State private var many: [PhotosPickerItem] = []
-    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var selection: [PhotosPickerItem] = []
+    @Environment(\.dismiss) private var dismiss
+    private var multiple: Bool { intent != .describe && tool == nil }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
+                HStack {
                     Text(tool?.title ?? intent.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(tool?.detail ?? intent.detail).font(.subheadline).foregroundStyle(Color.muted)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.circle)
+                    }.accessibilityLabel("Close").studioGlass(22, interactive: true)
                 }
-                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-                layout {
-                    PhotosPicker(selection: $one, maxSelectionCount: 1, matching: .videos, preferredItemEncoding: .current) { tile("One video", "From Photos", "play.rectangle.fill") }
-                    if intent != .describe && tool == nil {
-                        PhotosPicker(selection: $many, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
-                            tile("Several videos", "Join up to 10, or keep apart", "square.stack.fill")
+                Text(tool?.detail ?? intent.detail).foregroundStyle(Color.muted)
+                PhotosPicker(selection: $selection, maxSelectionCount: multiple ? 10 : 1,
+                             selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "photo.on.rectangle.angled").font(.title2).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Choose from Photos").font(.headline)
+                            Text(multiple ? "Pick up to 10 videos" : "Pick one video").font(.subheadline)
                         }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
                     }
+                    .multilineTextAlignment(.leading).padding(18).foregroundStyle(.white)
+                    .background(Color.ink, in: .rect(cornerRadius: 22)).contentShape(.rect)
                 }
                 VStack(spacing: 0) {
-                    row("Film a take", "video", film)
+                    row("Record a video", "video", film)
                     Divider().padding(.leading, 52)
                     row("Choose from Files", "folder", files)
-                }
-                .card(18)
+                }.studioGlass(22)
             }
             .buttonStyle(.plain).foregroundStyle(Color.ink)
-            .padding(20).padding(.top, 8)
+            .padding(20).padding(.top, 6)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.paper)
+        .background { StudioBackdrop() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onChange(of: one) { _, items in if !items.isEmpty { pick(items) } }
-        .onChange(of: many) { _, items in if !items.isEmpty { pick(items) } }
-    }
-
-    private func tile(_ title: String, _ detail: String, _ symbol: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(.largeTitle)).foregroundStyle(Color.brass)
-                .frame(maxWidth: .infinity, minHeight: 84).background(Color.brassSoft, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
-            VStack(spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity).card()
-        .contentShape(.rect).accessibilityElement(children: .combine)
+        .onChange(of: selection) { _, items in if !items.isEmpty { pick(items) } }
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {

@@ -80,7 +80,7 @@ struct HomeView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.paper)
+            .background { StudioBackdrop() }
             .navigationTitle(tab == .home ? "" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarVisibility(tab == .home ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
@@ -255,105 +255,107 @@ struct HomeView: View {
 
     private var home: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                hero
-                VStack(alignment: .leading, spacing: 14) {
-                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-                    layout { choice(.auto, "scissors", strong: true); choice(.manual, "hand.draw", strong: false) }
+            VStack(alignment: .leading, spacing: 18) {
+                let header = textSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                header {
+                    HStack(spacing: 10) {
+                        WaveMark(height: 21)
+                        Text("CapAI").font(.title.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
+                    }
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    Button { showsTools = true } label: {
+                        Label("All tools", systemImage: "square.grid.2x2")
+                            .font(.subheadline.weight(.semibold)).padding(.horizontal, 15)
+                            .frame(minHeight: 44).contentShape(.capsule)
+                    }.buttonStyle(.plain).studioGlass(24, interactive: true)
+                }
+                VStack(spacing: 12) {
+                    autoCut
+                    let layout = textSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        choice(.manual, "slider.horizontal.3", "Trim and arrange")
+                        choice(.describe, "sparkles", "Ask CapAI")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .disabled(library.isWorking)
+                .opacity(library.isWorking ? 0.55 : 1)
+                shortcuts
+                jobs
+                if !library.projects.isEmpty { recent }
+                templateRow
+                Label("Your videos stay on this iPhone.", systemImage: "lock")
+                    .font(.footnote).foregroundStyle(Color.muted)
+            }
+            .foregroundStyle(Color.ink)
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var autoCut: some View {
+        Button { add(.auto) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Image(systemName: "scissors").font(.title2.bold()).accessibilityHidden(true)
+                    Text("Auto cut").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    Text("Remove pauses, filler words and retakes.").font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
-                    describeCard
-                    shortcuts
-                    templateRow
-                    jobs
-                    if !library.projects.isEmpty { recent }
-                    Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.top, 6)
                 }
-                .padding(.horizontal, 20).padding(.bottom, 20)
-                .offset(y: -44).padding(.bottom, -44)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.right").font(.title3.bold()).foregroundStyle(Color.ink)
+                    .frame(width: 46, height: 46).background(.white, in: .circle).accessibilityHidden(true)
             }
-        }
-        .ignoresSafeArea(edges: .top)
-        // Keeps the clock and battery readable once the page scrolls under them.
-        .overlay(alignment: .top) { Color.brass.frame(height: 0).background(Color.brass, ignoresSafeAreaEdges: .top) }
-    }
-
-    private var hero: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("CapAI").font(.title2.weight(.bold)).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
-                Spacer()
-            }
-            WaveMark(bar: .white, dot: .white.opacity(0.75), height: 104).padding(.vertical, 10)
-            VStack(spacing: 2) {
-                if savedTime >= 1 {
-                    Text(clock(savedTime)).font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
-                    Text("cut out of your videos so far").font(.headline).multilineTextAlignment(.center)
-                } else {
-                    Text("Film it messy").font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    Text("CapAI cuts the pauses, ums and retakes").font(.headline).multilineTextAlignment(.center)
+            .padding(22).foregroundStyle(.white).multilineTextAlignment(.leading)
+            .background {
+                ZStack(alignment: .trailing) {
+                    LinearGradient(colors: [Color.ink, Color(red: 0.25, green: 0.14, blue: 0.24),
+                                            Color(red: 0.97, green: 0.34, blue: 0.13)],
+                                   startPoint: UnitPoint(x: 0.25, y: 0.3), endPoint: .bottomTrailing)
+                    WaveMark(bar: .white.opacity(0.38), dot: .white, height: 88)
+                        .mask(LinearGradient(colors: [.clear, .white], startPoint: .leading, endPoint: .trailing))
+                        .offset(x: 60)
                 }
             }
-            .accessibilityElement(children: .combine)
+            .clipShape(.rect(cornerRadius: 28))
+            .shadow(color: Color.ink.opacity(0.16), radius: 12, y: 7)
+            .contentShape(.rect(cornerRadius: 28))
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 20).padding(.top, 70).padding(.bottom, 92)
-        .frame(maxWidth: .infinity)
-        .background {
-            LinearGradient(stops: [.init(color: .brass, location: 0), .init(color: .brass, location: 0.84), .init(color: .paper, location: 1)], startPoint: .top, endPoint: .bottom)
-        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 
-    private func choice(_ kind: Intent, _ symbol: String, strong: Bool) -> some View {
+    private func choice(_ kind: Intent, _ symbol: String, _ detail: String) -> some View {
         Button { add(kind) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(strong ? Color.brass : Color.ink)
-                    Spacer()
-                    Image(systemName: "arrow.right").font(.subheadline.weight(.bold)).foregroundStyle(strong ? .white : Color.ink)
-                        .frame(width: 32, height: 32).background(strong ? Color.brass : Color.paper, in: .circle)
-                }
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .accessibilityHidden(true).padding(.bottom, 8)
-                Text(kind.title).font(.headline)
-                Text(kind.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: symbol).font(.title2.weight(.semibold))
+                    .foregroundStyle(kind == .manual ? Color.ink : Color.brass)
+                    .padding(.bottom, 6).accessibilityHidden(true)
+                Text(kind == .manual ? "Manual edit" : "Describe").font(.headline)
+                Text(detail).foregroundStyle(Color.muted).font(.footnote)
             }
-            .foregroundStyle(Color.ink).padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).card()
+            .multilineTextAlignment(.leading).padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var describeCard: some View {
-        Button { add(.describe) } label: {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(Intent.describe.title).font(.title3.bold())
-                    Text("Say what you want, then check it.").font(.subheadline).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.leading)
-                }
-                Spacer()
-                Image(systemName: "sparkles").font(.title3).frame(width: 46, height: 46).background(.white.opacity(0.16), in: .circle).accessibilityHidden(true)
-            }
-            .foregroundStyle(.white).padding(18).background(Color.ink, in: .rect(cornerRadius: 22)).contentShape(.rect)
-        }
-        .buttonStyle(.plain).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
+        .buttonStyle(.plain).studioGlass(23, interactive: true)
         .accessibilityElement(children: .combine)
     }
 
     private var shortcuts: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize >= .xxLarge ? 2 : 4), spacing: 14) {
             Button { film(script: true) } label: { AppToolTile(title: "Teleprompter", symbol: AppTool.teleprompter.symbol) }
             Button { choosing = .captions } label: { AppToolTile(title: "Captions", symbol: AppTool.captions.symbol) }
             Button { choosing = .cover } label: { AppToolTile(title: "Cover", symbol: AppTool.cover.symbol) }
-            Button { showsTools = true } label: { AppToolTile(title: "All tools", symbol: "square.grid.2x2.fill", strong: true) }
+            Button { choosing = .shorts } label: { AppToolTile(title: "Shorts", symbol: AppTool.shorts.symbol) }
         }
         .buttonStyle(.plain).padding(.vertical, 4)
     }
 
     private var templateRow: some View {
-        let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 104
+        let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 118
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
@@ -361,7 +363,7 @@ struct HomeView: View {
                 Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
             }
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(Template.allCases) { template in
                         Button { templates = TemplateChoice(template: template) } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -375,7 +377,8 @@ struct HomeView: View {
                     }
                 }
             }
-            .buttonStyle(.plain).scrollIndicators(.hidden).scrollClipDisabled()
+            .frame(height: wide * 16 / 9 + (textSize.isAccessibilitySize ? 76 : 40))
+            .buttonStyle(.plain).scrollIndicators(.hidden)
             .disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         }
     }
@@ -383,11 +386,11 @@ struct HomeView: View {
     private var recent: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Recent").font(.title3.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text("Recent projects").font(.title3.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("See all") { tab = .projects }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
-            ForEach(library.projects.prefix(3)) { project in entry(project) }
+            ForEach(library.projects.prefix(2)) { project in entry(project) }
         }
         .padding(.top, 8)
     }
@@ -461,7 +464,7 @@ struct HomeView: View {
             }
         }
         .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)
-        .background(Color.surface, in: .rect(cornerRadius: 14))
+        .studioGlass(19)
     }
 
     private var arrangeMenu: some View {
@@ -650,14 +653,10 @@ struct HomeView: View {
         return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
     }
 
-    private var savedTime: Double {
-        library.projects.filter { $0.template == nil }.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
-    }
-
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Menu {
-                Button("Smart Bulk Studio", systemImage: "rectangle.split.3x1") { exportingBatch = true }
+                Button("Batch export", systemImage: "rectangle.split.3x1") { exportingBatch = true }
                 Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }

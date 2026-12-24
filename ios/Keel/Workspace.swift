@@ -4,19 +4,20 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", projects = "Projects", camera = "Film", batch = "Bulk", profile = "You"
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Batch", profile = "You"
     var icon: String {
         switch self {
         case .home: "house.fill"
         case .camera: "video.fill"
         case .projects: "play.rectangle.fill"
-        case .batch: "square.grid.2x2.fill"
+        case .batch: "square.stack.3d.up.fill"
         case .profile: "person.fill"
         }
     }
 }
 
 struct WorkspaceBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: Workspace
     let busy: Bool
     let record: () -> Void
@@ -29,13 +30,13 @@ struct WorkspaceBar: View {
                 } label: {
                     if item == .camera {
                         Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
-                            .frame(width: 58, height: 58).background(Color.brass, in: .circle)
+                            .frame(width: 52, height: 52).background(Color.brass.gradient, in: .circle)
                             .shadow(color: Color.brass.opacity(0.35), radius: 8, y: 3)
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
                             Image(systemName: item.icon).font(.body.weight(.semibold)).frame(height: 24)
-                            Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
+                            Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(selection == item ? Color.brassSoft : .clear, in: .capsule)
@@ -43,16 +44,17 @@ struct WorkspaceBar: View {
                     }
                 }
                 .disabled(busy && item == .camera)
-                .foregroundStyle(selection == item ? Color.brass : Color.muted)
+                .foregroundStyle(selection == item ? Color.ink : Color.muted)
                 .buttonStyle(.plain)
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
-        }.padding(5).background(Color.surface, in: .capsule)
-            .overlay { Capsule().strokeBorder(Color.hairline.opacity(0.7), lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.14), radius: 14, y: 5)
-            .padding(.horizontal, 20).padding(.bottom, 4)
+        }
+        .padding(5).frame(maxWidth: 520)
+        .studioGlass(34)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selection)
+        .padding(.horizontal, 12).padding(.bottom, 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -156,7 +158,7 @@ struct IntroView: View {
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
                     Button(action: finish) { Text("Start editing").foregroundStyle(.white) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }.padding(24)
-            }.background(Color.paper)
+            }.background { StudioBackdrop() }
             .toolbar { Button("Skip", action: finish) }
         }
     }
@@ -201,7 +203,7 @@ struct PreferencesView: View {
             .listRowBackground(Color.surface)
             Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.surface)
         }
-        .scrollContentBackground(.hidden).background(Color.paper)
+        .scrollContentBackground(.hidden).background { StudioBackdrop() }
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }

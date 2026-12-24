@@ -19,7 +19,7 @@ enum AppTool: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .templates: "TrendFrame"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
-        case .bulk: "Bulk"; case .captions: "Captions"; case .titles: "Text"; case .cover: "Cover"; case .shorts: "Shorts"; case .length: "Fit length"
+        case .bulk: "Batch"; case .captions: "Captions"; case .titles: "Text"; case .cover: "Cover"; case .shorts: "Shorts"; case .length: "Fit length"
         case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .music: "Music"; case .voiceover: "Voiceover"; case .check: "Check"
         }
     }
@@ -65,12 +65,11 @@ enum AppTool: String, CaseIterable, Identifiable {
 struct AppToolTile: View {
     let title: String
     let symbol: String
-    var strong = false
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(strong ? Color.brass : Color.ink)
-                .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 60).card(16)
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.6)
+            Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(Color.ink)
+                .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 50).background(Color.surface.opacity(0.84), in: .rect(cornerRadius: 16))
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxHeight: .infinity, alignment: .top).contentShape(.rect).accessibilityElement(children: .combine)
     }
@@ -125,7 +124,7 @@ struct AllToolsSheet: View {
                     if !items.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 16) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize >= .xxLarge ? 2 : 4), spacing: 16) {
                                 ForEach(items) { tool in
                                     Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
                                 }
@@ -152,7 +151,7 @@ struct AllToolsSheet: View {
             }
             .buttonStyle(.plain).padding(20)
         }
-        .background(Color.paper)
+        .background { StudioBackdrop() }
         .navigationTitle("All tools")
         .searchable(text: $search, prompt: "Find a tool or template")
     }

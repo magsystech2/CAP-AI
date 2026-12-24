@@ -42,7 +42,7 @@ struct EditorView: View {
             controls
             if byHand { handHint } else { transcript }
         }
-        .background(Color.paper)
+        .background { StudioBackdrop() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -141,12 +141,12 @@ struct EditorView: View {
                 Button { model.pause(); showsCover = true } label: { ToolTile(title: "Cover", symbol: "photo.badge.plus") }.buttonStyle(.plain)
             }
         }
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .scrollClipDisabled()
+        .contentMargins(.horizontal, 10, for: .scrollContent)
         .foregroundStyle(Color.ink)
-        .padding(.vertical, 8)
-        .background(Color.paper, ignoresSafeAreaEdges: .bottom)
-        .overlay(alignment: .top) { Color.hairline.frame(height: 0.5) }
+        .padding(.vertical, 4)
+        .clipShape(.rect(cornerRadius: 26))
+        .studioGlass(26)
+        .padding(.horizontal, 10).padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
@@ -159,7 +159,7 @@ struct EditorView: View {
 
     private var screen: some View {
         ZStack {
-            PlayerLayer(player: model.player)
+            PlayerLayer(player: model.player).background(.black)
             if let problem = model.problem {
                 Text(problem).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding(24)
             }
@@ -180,7 +180,7 @@ struct EditorView: View {
         if let id = model.placing, let overlay = model.project.overlays.first(where: { $0.id == id }) {
             GeometryReader { box in
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.footnote.weight(.bold)).foregroundStyle(Color.ink)
+                    .font(.footnote.weight(.bold)).foregroundStyle(.white)
                     .padding(7).background(.black.opacity(0.85), in: .circle)
                     .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -199,15 +199,30 @@ struct EditorView: View {
     private var controls: some View {
         VStack(spacing: 4) {
             HStack(spacing: 0) {
-                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
-                Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
-                Spacer(minLength: 0)
-                icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
-                icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
-            }
-            .overlay {
-                Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
-                    .labelStyle(.iconOnly).font(.title2).frame(width: 52, height: 48).contentShape(.rect)
+                HStack(spacing: 0) {
+                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(clock(model.time)) / \(clock(model.length))").fixedSize()
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(clock(model.time))
+                            Text(clock(model.length)).foregroundStyle(Color.muted)
+                        }
+                    }
+                    .font(.footnote.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(clock(model.time)) of \(clock(model.length))")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { model.toggle() } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(Color.ink, in: .circle).contentShape(.circle)
+                }.accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+                HStack(spacing: 0) {
+                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .buttonStyle(.plain).foregroundStyle(Color.ink)
             .padding(.horizontal, 8)
@@ -237,7 +252,9 @@ struct EditorView: View {
                 Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .opacity(on ? 1 : 0.4)
-            .frame(width: 72, height: 64).card(16).contentShape(.rect)
+            .frame(minWidth: 62, minHeight: 60).padding(.horizontal, 4)
+            .contentShape(.rect)
+            .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
         }
     }
 
@@ -253,7 +270,9 @@ struct EditorView: View {
     }
 
     private func icon(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(name, systemImage: symbol, action: action).labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.rect)
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(.rect)
+        }.accessibilityLabel(name)
     }
 
     private var transcript: some View {
