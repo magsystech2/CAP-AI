@@ -4,7 +4,7 @@ import SwiftUI
 /// CapAI's own mark: sound bars with a gap where the pause was, and the pause as a dot. The gap closes when it moves.
 struct WaveMark: View {
     var bar = Color.ink
-    var dot = Color.brass
+    var dot = Color.sunset
     var height = 120.0
     /// Keeps closing and opening the gap while something is being worked on.
     var loops = false
@@ -45,9 +45,9 @@ struct StudioBackdrop: View {
         ZStack {
             Color.paper
             if !solid {
-                RadialGradient(colors: [Color(red: 1, green: 0.82, blue: 0.71), .clear],
+                RadialGradient(colors: [Color.sunset.opacity(0.14), .clear],
                                center: .topLeading, startRadius: 0, endRadius: 430)
-                RadialGradient(colors: [Color(red: 0.84, green: 0.85, blue: 1), .clear],
+                RadialGradient(colors: [Color.iris.opacity(0.15), .clear],
                                center: UnitPoint(x: 1.1, y: 0.38), startRadius: 0, endRadius: 380)
             }
         }
@@ -139,7 +139,7 @@ struct AddVideoSheet: View {
                         Image(systemName: "arrow.right").accessibilityHidden(true)
                     }
                     .multilineTextAlignment(.leading).padding(18).foregroundStyle(.white)
-                    .background(Color.ink, in: .rect(cornerRadius: 22)).contentShape(.rect)
+                    .background(intent == .describe ? Color.studioViolet : Color.brass, in: .rect(cornerRadius: 22)).contentShape(.rect)
                 }
                 VStack(spacing: 0) {
                     row("Record a video", "video", film)

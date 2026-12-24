@@ -166,11 +166,12 @@ final class Library {
         let url = try await load()
         defer { try? FileManager.default.removeItem(at: url) }
         let info = try await Media.info(Self.asset(url))
-        let read = try await analyze(url, info: info)
+        let read = plain ? await glance(url, info: info) : try await analyze(url, info: info)
         let title = "Take, " + Date.now.formatted(.dateTime.month().day().hour().minute())
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
+        if plain { project.deferredSpeech = true }
         project.brief = brief
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
@@ -211,36 +212,16 @@ final class Library {
     func make(_ order: TemplateOrder) async throws -> Project {
         stage = .copying
         defer { stage = nil; for item in order.items { item.remove() } }
-        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots)), id = UUID()
-        guard !items.isEmpty else { throw MediaError.unreadable }
+        let id = UUID()
         let home = root.appending(path: id.uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         var committed = false
         let store = ProjectStore(folder: home)
         store.markUnfinished()
         defer { if !committed { try? FileManager.default.removeItem(at: home) } }
-        var ready: [Template.Media] = []
-        for (index, item) in items.enumerated() {
-            try Task.checkCancellation()
-            stage = .making(index + 1, items.count)
-            let file = "clip-\(UUID().uuidString).\(item.isPhoto ? "mp4" : item.url.pathExtension)", place = home.appending(path: file)
-            if item.isPhoto {
-                ready.append(try await Task.detached {
-                    guard let picture = Still.picture(item.url) else { throw MediaError.unreadable }
-                    return Template.Media(file: file, info: try await Still.film(picture, to: place, length: length), focus: Still.faces(picture))
-                }.value)
-            } else {
-                try FileManager.default.moveItem(at: item.url, to: place)
-                let asset = Self.asset(place), maker = AVAssetImageGenerator(asset: asset)
-                let info = try await Media.info(asset)
-                maker.appliesPreferredTrackTransform = true
-                maker.maximumSize = CGSize(width: 480, height: 480)
-                let middle = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image
-                ready.append(Template.Media(file: file, info: info, focus: middle.flatMap(Still.faces)))
-            }
+        var project = try await Self.assemble(order, in: home, preview: false) { index, count in
+            self.stage = .making(index, count)
         }
-        // Fewer than the design has places for: they come round again.
-        guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
         project.id = id
         let plan = project.plan
         if let video = try? await CutVideo.build(project, plan: plan, folder: home, painter: CaptionPainter(project, plan: plan, folder: home), finish: project.finish, shortSide: 360),
@@ -254,6 +235,48 @@ final class Library {
         return project
     }
 
+    /// Build the same timed composition for the preview and the saved project.
+    static func assemble(_ order: TemplateOrder, in home: URL, preview: Bool,
+                         progress: (Int, Int) -> Void = { _, _ in }) async throws -> Project {
+        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots))
+        guard !items.isEmpty else { throw MediaError.unreadable }
+        var ready: [Template.Media] = []
+        for (index, item) in items.enumerated() {
+            try Task.checkCancellation()
+            progress(index + 1, items.count)
+            let file = "clip-\(UUID().uuidString).\(item.isPhoto ? "mp4" : item.url.pathExtension)", place = home.appending(path: file)
+            if item.isPhoto {
+                let render = Task.detached {
+                    guard let picture = Still.picture(item.url) else { throw MediaError.unreadable }
+                    try Task.checkCancellation()
+                    let info = try await Still.film(picture, to: place, length: length)
+                    try Task.checkCancellation()
+                    return Template.Media(file: file, info: info, focus: Still.faces(picture))
+                }
+                let media = try await withTaskCancellationHandler {
+                    try await render.value
+                } onCancel: { render.cancel() }
+                ready.append(media)
+            } else {
+                if preview {
+                    // Both URLs are temporary and local. Keep ownership with the picker.
+                    do { try FileManager.default.linkItem(at: item.url, to: place) }
+                    catch { try FileManager.default.copyItem(at: item.url, to: place) }
+                } else { try FileManager.default.moveItem(at: item.url, to: place) }
+                let asset = Self.asset(place), maker = AVAssetImageGenerator(asset: asset)
+                let info = try await Media.info(asset)
+                maker.appliesPreferredTrackTransform = true
+                maker.maximumSize = CGSize(width: 480, height: 480)
+                let middle = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image
+                ready.append(Template.Media(file: file, info: info, focus: middle.flatMap(Still.faces)))
+            }
+        }
+        // Fewer than the design has places for: they come round again.
+        guard let project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
+        try Task.checkCancellation()
+        return project
+    }
+
     /// Reads another video and hands it back, ready to join the end of a project.
     func read(_ load: @escaping Load, for project: Project) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         stage = .copying
@@ -262,7 +285,7 @@ final class Library {
         defer { try? FileManager.default.removeItem(at: url) }
         let info = try await Media.info(Self.asset(url))
         guard project.hasRoom(for: info) else { throw MediaError.tooLongTogether }
-        let read = try await analyze(url, info: info)
+        let read = project.deferredSpeech == true ? await glance(url, info: info) : try await analyze(url, info: info)
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         try FileManager.default.moveItem(at: url, to: folder(project).appending(path: clip.file))
@@ -271,7 +294,7 @@ final class Library {
 
     typealias Read = (clip: Clip, take: Take, heard: Bool?)
 
-    /// Reads the words of every clip again after a failed first try. The project is left alone.
+    /// Reads the words of every clip, for the first time or again. The project is left alone.
     func readAgain(_ project: Project) async throws -> [Read] {
         defer { stage = nil }
         var reads: [Read] = []
@@ -460,6 +483,17 @@ final class Library {
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
+
+    /// Opens a video without listening to it. One look finds a face, so zooms and crops still land on it.
+    private func glance(_ url: URL, info: SourceInfo) async -> (clip: Clip, take: Take, heard: Bool?) {
+        let maker = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 480, height: 480)
+        var clip = Clip(file: "", info: info)
+        if let image = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image,
+           let face = await Task.detached(operation: { Still.faces(image) }).value { (clip.focusX, clip.focusY) = (face.x, face.y) }
+        return (clip, .silent(info.duration), nil)
+    }
 
     private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         let asset = Self.asset(url)

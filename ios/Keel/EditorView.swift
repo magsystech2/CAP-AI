@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import KeelCore
 import SwiftUI
 
@@ -8,11 +9,10 @@ struct EditorView: View {
     @State private var fixedText = ""
     @State private var tool: Tool?
     @State private var advanced = false
+    @State private var comparing = false
     @State private var reviewCut = false
     @State private var showsExport = false
     @State private var fullScreen = false
-    @State private var rereading: Task<Void, Never>?
-
     @State private var afterExport: ExportSheet.Next?
     @AppStorage("hint.words") private var knowsWords = false
 
@@ -62,14 +62,14 @@ struct EditorView: View {
             // A new template shows itself straight away.
             if start == .play { start = nil; model.toggle() }
         }
-        .onDisappear { model.close(); rereading?.cancel() }
+        .onDisappear { model.close() }
         .confirmationDialog("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(useNewWords: false) } }), titleVisibility: .visible) {
             Button("Use the words") { model.answer(useNewWords: true) }
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
-        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
+        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
         .safeAreaInset(edge: .bottom, spacing: 0) { tools }
-        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil }) { tool in
+        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil; model.readingNote = nil }) { tool in
             Group {
                 switch tool {
                 case .studio: StudioSheet(model: model, focus: start)
@@ -88,6 +88,7 @@ struct EditorView: View {
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
         .sheet(isPresented: $showsCover) { CoverSheet(model: model).interactiveDismissDisabled() }
+        .sheet(isPresented: $comparing) { CutComparison(model: model) }
         .sheet(isPresented: $advanced) { OutputView(model: model) }
         .sheet(isPresented: $reviewCut) {
             NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
@@ -130,11 +131,16 @@ struct EditorView: View {
                 if byHand {
                     Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
                     Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
-                    tightness { ToolTile(title: "Pauses", symbol: "scissors") }
+                }
+                if model.project.deferredSpeech != true && model.project.template == nil {
+                    Button { model.pause(); comparing = true } label: {
+                        ToolTile(title: "Compare", symbol: "rectangle.stack")
+                    }.buttonStyle(.plain).accessibilityLabel("Compare three cuts")
+                    if byHand { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
                 }
                 ForEach(Tool.allCases) { item in
                     Button { tool = item } label: {
-                        ToolTile(title: item.rawValue.capitalized, symbol: item.icon, tint: item == .studio ? .brass : .ink)
+                        ToolTile(title: item.rawValue.capitalized, symbol: item.icon, tint: item == .studio ? .studioViolet : .ink)
                     }
                     .buttonStyle(.plain)
                 }
@@ -279,7 +285,7 @@ struct EditorView: View {
         let kept = model.kept
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                if model.project.deferredSpeech == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
                     summary
                     if let note { notice(note) }
                     if !knowsWords {
@@ -288,12 +294,13 @@ struct EditorView: View {
                     }
                     ForEach(model.lines) { line in
                         FlowLayout {
-                            ForEach(line.words) { chip($0, kept: kept.contains($0.id)) }
+                            // A sliver left where a cut fell inside a word is too short to work with.
+                            ForEach(line.words.filter { $0.kind != .sound || $0.length >= 0.1 }) { chip($0, kept: kept.contains($0.id)) }
                         }
                         .id(line.id)
                     }
                 }
-                .padding(16)
+                .padding(16) }
             }
             .background(Color.surface)
             .clipShape(.rect(topLeadingRadius: 20, topTrailingRadius: 20))
@@ -350,10 +357,8 @@ struct EditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
             if !model.project.hasTranscript, !model.project.take.isQuiet, model.project.template == nil {
-                Button(rereading == nil ? "Try reading again" : "Reading…") {
-                    rereading = Task { await model.readAgain(); rereading = nil }
-                }
-                .disabled(rereading != nil)
+                Button(model.isReading ? "Reading…" : "Try reading again") { model.startReading() }
+                .disabled(model.isReading)
                 .fontWeight(.medium).foregroundStyle(Color.brass)
                 .frame(minHeight: 44)
             }
@@ -384,6 +389,29 @@ struct EditorView: View {
                 Button(word.kind == .word ? "Lock, never cut" : "Lock this shot", systemImage: "lock") { model.change { $0.locked.insert(word.id) } }
             }
         }
+    }
+}
+
+/// Offers to read a video that was opened without its words. What needs them shows this first.
+struct ReadWords: View {
+    let model: EditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("The words haven't been read yet").font(.headline).foregroundStyle(Color.ink)
+            Text("Captions and cutting by words need them. It happens on your iPhone, you can keep editing, and your cuts stay as they are.")
+                .font(.subheadline).foregroundStyle(Color.muted)
+            if let note = model.readingNote { Label(note, systemImage: "exclamationmark.bubble").font(.footnote).foregroundStyle(Color.ink) }
+            Button { model.startReading() } label: {
+                HStack(spacing: 8) {
+                    if model.isReading { ProgressView() }
+                    Text(model.isReading ? model.readingStep : "Read the words").fontWeight(.semibold)
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderless).foregroundStyle(Color.brass).disabled(model.isReading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -469,4 +497,86 @@ struct PlayerLayer: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: Host, context: Context) {}
+}
+
+private struct CutComparison: View {
+    let model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var version = CutVersion.balanced
+    @State private var loaded: CutVersion?
+    private var ready: Bool { loaded == version }
+    @State private var failed = false
+    @State private var player = AVPlayer()
+    @State private var duration = 0.0
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Picker("Cut", selection: $version) {
+                    ForEach(CutVersion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+                if failed {
+                    ContentUnavailableView("Preview unavailable", systemImage: "film", description: Text("Check the source clips and try another cut."))
+                } else if ready {
+                    VideoPlayer(player: player)
+                    Text(clock(duration)).monospacedDigit()
+                } else {
+                    ProgressView().frame(maxHeight: .infinity)
+                }
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Button("Use this cut") {
+                    model.update { $0 = version.make(from: $0) }
+                    model.showsCut = true
+                    dismiss()
+                }.buttonStyle(.borderedProminent).disabled(!ready)
+            }
+            .padding()
+            .navigationTitle("Compare cuts").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .task(id: version) {
+            loaded = nil
+            failed = false
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            let project = version.make(from: model.project)
+            let folder = model.folder
+            do {
+                let video = try await previewMovie(project, folder: folder)
+                try Task.checkCancellation()
+                duration = video.duration
+                player.replaceCurrentItem(with: video.item())
+                loaded = version
+                player.play()
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
+    }
+
+    /// False when each pause was kept or cut by hand, as in a manual edit. Those choices win in every version.
+    private var changesPauses: Bool {
+        abs(CutVersion.natural.make(from: model.project).plan.length - CutVersion.quick.make(from: model.project).plan.length) > 0.01
+    }
+
+    private var detail: String {
+        guard changesPauses else {
+            switch version {
+            case .natural: return "Your pauses stay as they are. No zoom."
+            case .balanced: return "Your pauses stay as they are. Smooth zoom."
+            case .quick: return "Your pauses stay as they are. Punch zoom, and captions that pop."
+            }
+        }
+        return switch version {
+        case .natural: "Longer pauses and no zoom."
+        case .balanced: "Standard pauses and smooth zoom."
+        case .quick: "Shorter pauses and punch zoom. Spoken captions pop when enabled."
+        }
+    }
+}
+
+func previewMovie(_ project: Project, folder: URL) async throws -> CutVideo {
+    let plan = project.plan
+    return try await CutVideo.build(project, plan: plan, folder: folder,
+        painter: CaptionPainter(project, plan: plan, folder: folder),
+        finish: project.finish, sounds: project.sounds, shortSide: 540)
 }

@@ -30,8 +30,8 @@ struct WorkspaceBar: View {
                 } label: {
                     if item == .camera {
                         Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
-                            .frame(width: 52, height: 52).background(Color.brass.gradient, in: .circle)
-                            .shadow(color: Color.brass.opacity(0.35), radius: 8, y: 3)
+                            .frame(width: 52, height: 52).background(LinearGradient(colors: [Color(red: 0.91, green: 0.33, blue: 0.09), .brass], startPoint: .top, endPoint: .bottom), in: .circle)
+                            .shadow(color: Color.sunset.opacity(0.35), radius: 8, y: 3)
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
@@ -140,7 +140,7 @@ struct IntroView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Label("CapAI", systemImage: "sparkles").foregroundStyle(Color.brass).font(.headline)
+                    Label("CapAI", systemImage: "sparkles").foregroundStyle(Color.studioViolet).font(.headline)
                     Text("Keep the story.\nChoose the cuts.").font(.largeTitle.bold())
                     Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
                     VStack(alignment: .leading, spacing: 16) {

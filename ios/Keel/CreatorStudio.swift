@@ -20,6 +20,7 @@ struct StoryStudio: View {
                 }.pickerStyle(.segmented).disabled(ranking)
                 if !candidates.isEmpty {
                     Button(ranking ? "Ranking…" : "Choose up to three with on-device AI") { ranking = true }
+                        .tint(Color.studioViolet)
                         .disabled(ranking || candidates.count < 2)
                 }
                 if !status.isEmpty { Text(status) }

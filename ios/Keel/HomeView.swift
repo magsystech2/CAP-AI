@@ -261,7 +261,7 @@ struct HomeView: View {
                     : AnyLayout(HStackLayout(spacing: 10))
                 header {
                     HStack(spacing: 10) {
-                        WaveMark(height: 21)
+                        WaveMark(bar: .studioViolet, height: 21)
                         Text("CapAI").font(.title.bold()).fontDesign(.rounded).accessibilityAddTraits(.isHeader)
                     }
                     if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -312,10 +312,8 @@ struct HomeView: View {
             .padding(22).foregroundStyle(.white).multilineTextAlignment(.leading)
             .background {
                 ZStack(alignment: .trailing) {
-                    LinearGradient(colors: [Color.ink, Color(red: 0.25, green: 0.14, blue: 0.24),
-                                            Color(red: 0.97, green: 0.34, blue: 0.13)],
-                                   startPoint: UnitPoint(x: 0.25, y: 0.3), endPoint: .bottomTrailing)
-                    WaveMark(bar: .white.opacity(0.38), dot: .white, height: 88)
+                    LinearGradient(colors: [.brass, .studioViolet], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    WaveMark(bar: .white.opacity(0.22), dot: .white.opacity(0.22), height: 88)
                         .mask(LinearGradient(colors: [.clear, .white], startPoint: .leading, endPoint: .trailing))
                         .offset(x: 60)
                 }
@@ -331,7 +329,7 @@ struct HomeView: View {
         Button { add(kind) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Image(systemName: symbol).font(.title2.weight(.semibold))
-                    .foregroundStyle(kind == .manual ? Color.ink : Color.brass)
+                    .foregroundStyle(kind == .manual ? Color.brass : Color.studioViolet)
                     .padding(.bottom, 6).accessibilityHidden(true)
                 Text(kind == .manual ? "Manual edit" : "Describe").font(.headline)
                 Text(detail).foregroundStyle(Color.muted).font(.footnote)
@@ -358,9 +356,9 @@ struct HomeView: View {
         let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 118
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.studioViolet).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
+                Button("See all") { templates = TemplateChoice() }.tint(Color.studioViolet).font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
             }
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {

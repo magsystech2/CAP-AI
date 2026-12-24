@@ -265,3 +265,34 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         return size
     }
 }
+
+
+extension Template {
+    /// Match the longest places first. Repeated pictures share a source, so it
+    /// must fit the longest appearance. Unused candidates remain available.
+    public func arrangement(_ texts: [String], candidates: [(duration: Double?, aspect: Double)]) -> [Int] {
+        guard !candidates.isEmpty else { return [] }
+        let places = pictures(texts)
+        let count = min(room(texts), candidates.count)
+        guard count > 0 else { return Array(candidates.indices) }
+        var needs = Array(repeating: 0.0, count: count)
+        for (place, slot) in zip(places, slots(texts)) {
+            let i = place % count
+            needs[i] = max(needs[i], slot.length)
+        }
+        var unused = Array(candidates.indices)
+        var chosen = Array(repeating: 0, count: count)
+        for i in needs.indices.sorted(by: { needs[$0] > needs[$1] }) {
+            func score(_ index: Int) -> Double {
+                let media = candidates[index]
+                let missing = max(0, needs[i] - (media.duration ?? needs[i]))
+                let crop = abs(log(max(0.01, media.aspect) / (9.0 / 16.0)))
+                return missing * 10 + crop
+            }
+            guard let best = unused.min(by: { score($0) < score($1) }) else { break }
+            chosen[i] = best
+            unused.removeAll { $0 == best }
+        }
+        return chosen + unused
+    }
+}

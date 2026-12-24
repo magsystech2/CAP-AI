@@ -58,6 +58,14 @@ enum AppTool: String, CaseIterable, Identifiable {
         }
     }
     /// A new video keeps everything unless the tool is about making it shorter.
+    var iconColor: Color {
+        switch self {
+        case .describe, .templates: .studioViolet
+        case .auto, .manual, .camera: .brass
+        default: .ink
+        }
+    }
+
     var intent: Intent { self == .shorts || self == .length ? .auto : .manual }
 }
 
@@ -65,9 +73,10 @@ enum AppTool: String, CaseIterable, Identifiable {
 struct AppToolTile: View {
     let title: String
     let symbol: String
+    var iconColor = Color.ink
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(Color.ink)
+            Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(iconColor)
                 .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 50).background(Color.surface.opacity(0.84), in: .rect(cornerRadius: 16))
             Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
@@ -126,7 +135,7 @@ struct AllToolsSheet: View {
                             Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize >= .xxLarge ? 2 : 4), spacing: 16) {
                                 ForEach(items) { tool in
-                                    Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
+                                    Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol, iconColor: tool.iconColor) }
                                 }
                             }
                         }
@@ -134,7 +143,7 @@ struct AllToolsSheet: View {
                 }
                 if let preview, !found.isEmpty {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        Text("TrendFrame").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text("TrendFrame").font(.headline).foregroundStyle(Color.studioViolet).accessibilityAddTraits(.isHeader)
                         ForEach(found, id: \.self) { template in
                             Button { preview(template) } label: {
                                 HStack {
