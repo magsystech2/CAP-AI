@@ -250,6 +250,28 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Whether another clip still fits in the longest project CapAI makes.
+    public func hasRoom(for info: SourceInfo) -> Bool { (clips.last?.end ?? 0) + info.duration <= Media.limit }
+
+    /// True when the person has cut, fixed or moved something by hand.
+    public var hasOwnCuts: Bool {
+        var untouched = Edits()
+        untouched.tightness = edits.tightness
+        return edits != untouched
+    }
+
+    /// Puts in newly read words and keeps everything else. The cuts belong to the old words, so they start over.
+    /// False, with nothing changed, when the clips are no longer the ones that were read.
+    public mutating func use(_ reads: [(clip: Clip, take: Take, heard: Bool?)]) -> Bool {
+        guard let first = reads.first, reads.map(\.clip.file) == clips.map(\.file) else { return false }
+        var fresh = Project(title: title, clip: first.clip, take: first.take, hasTranscript: first.heard != nil, hearsFillers: first.heard ?? false)
+        for read in reads.dropFirst() { fresh.add(read.clip, read.take, heard: read.heard) }
+        (clips, take, hasTranscript, hearsFillers) = (fresh.clips, fresh.take, fresh.hasTranscript, fresh.hearsFillers)
+        fresh.edits.tightness = edits.tightness
+        edits = fresh.edits
+        return true
+    }
+
     /// Adds a clip with what was heard in it. Nil means its words couldn't be read, or it has no sound.
     public mutating func add(_ clip: Clip, _ other: Take, heard: Bool?) {
         add(clip, other)

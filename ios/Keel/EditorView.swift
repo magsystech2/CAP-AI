@@ -63,6 +63,11 @@ struct EditorView: View {
             if start == .play { start = nil; model.toggle() }
         }
         .onDisappear { model.close(); rereading?.cancel() }
+        .confirmationDialog("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(useNewWords: false) } }), titleVisibility: .visible) {
+            Button("Use the words") { model.answer(useNewWords: true) }
+            Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
+        } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
+        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
         .safeAreaInset(edge: .bottom, spacing: 0) { tools }
         .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil }) { tool in
             Group {

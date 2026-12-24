@@ -2,11 +2,12 @@
 import Speech
 
 public enum MediaError: LocalizedError {
-    case noVideo, noSound, tooLong, unreadable, exportFailed(String)
+    case noVideo, noSound, tooLong, tooLongTogether, unreadable, exportFailed(String)
     public var errorDescription: String? {
         switch self {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
+        case .tooLongTogether: "A project can hold up to 60 minutes. Trim a clip in Photos, or start another project."
         case .tooLong: "CapAI cuts videos up to 60 minutes. Trim this one in Photos and try again."
         case .unreadable: "CapAI couldn't read this video. Try saving it to Photos again first."
         case .exportFailed(let why): "The video couldn't be saved. \(why)"
