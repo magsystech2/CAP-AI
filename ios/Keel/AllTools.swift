@@ -66,11 +66,13 @@ struct AppToolTile: View {
     let title: String
     let symbol: String
     var strong = false
+    /// The same for every tool, whatever the shape of its picture.
+    @ScaledMetric(relativeTo: .title2) private var tall = 56.0
     var body: some View {
         // The raised edge takes 4 of these.
         VStack(spacing: 10) {
             Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(strong ? Color.brass : Color.ink)
-                .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56).gloss(false, in: .rect(cornerRadius: 16))
+                .frame(maxWidth: .infinity).frame(height: min(tall, 90)).gloss(false, in: .rect(cornerRadius: 16))
             Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.6)
         }
         .frame(maxHeight: .infinity, alignment: .top).contentShape(.rect).accessibilityElement(children: .combine)
@@ -114,6 +116,19 @@ struct AllToolsSheet: View {
         }
     }
 
+    /// As few rows as fit, with the tools shared out evenly, so every row fills the width.
+    private func rows(_ tools: [AppTool]) -> [[AppTool]] {
+        let most = textSize.isAccessibilitySize ? 2 : 4
+        let count = (tools.count + most - 1) / most
+        guard count > 0 else { return [] }
+        var rest = tools[...]
+        return (0..<count).map { row in
+            let size = (rest.count + count - row - 1) / (count - row)
+            defer { rest = rest.dropFirst(size) }
+            return Array(rest.prefix(size))
+        }
+    }
+
     private var grid: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 40) {
@@ -126,9 +141,14 @@ struct AllToolsSheet: View {
                     if !items.isEmpty {
                         VStack(alignment: .leading, spacing: 15) {
                             Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 20) {
-                                ForEach(items) { tool in
-                                    Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
+                            VStack(spacing: 20) {
+                                ForEach(rows(items), id: \.first) { row in
+                                    HStack(alignment: .top, spacing: 9) {
+                                        ForEach(row) { tool in
+                                            Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol).frame(maxWidth: .infinity) }
+                                        }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
