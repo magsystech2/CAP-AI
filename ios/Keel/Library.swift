@@ -66,44 +66,46 @@ final class Library {
     var storageNotice: String?
 
     init() {
-        // Single exports stay available for ShareLink until the next launch.
-        let temp = FileManager.default.temporaryDirectory
-        if let files = try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil) {
-            for file in files where file.pathExtension == "mp4" {
-                let stem = file.deletingPathExtension().lastPathComponent
-                if stem.hasPrefix("CapAI-"), UUID(uuidString: String(stem.dropFirst(6))) != nil {
-                    try? FileManager.default.removeItem(at: file)
-                }
-            }
-        }
+        // A single export stays available for ShareLink until the next export or launch.
+        ProjectStore.removeAllExports()
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             var recovered = 0, unavailable = 0
             for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
+                let store = ProjectStore(folder: folder)
                 do {
-                    let result = try ProjectStore(folder: folder).load()
+                    let result = try store.load()
                     projects.append(result.project)
-                    if result.recovered { recovered += 1 }
-                } catch { unavailable += 1 }
+                    if result.recovered { recovered += 1; try? store.repair(with: result.project) }
+                } catch { if !store.isEmpty { unavailable += 1 } }
             }
             projects.sort { $0.created > $1.created }
             var notices: [String] = []
-            if recovered > 0 { notices.append("Recovered \(recovered) from backup. Recent changes may be missing.") }
-            if unavailable > 0 { notices.append("Couldn’t open \(unavailable) project(s). Files were left in place.") }
+            if recovered > 0 { notices.append("Recovered \(recovered) \(recovered == 1 ? "cut" : "cuts") from backup. The latest change may be missing.") }
+            if unavailable > 0 { notices.append("Couldn't open \(unavailable) \(unavailable == 1 ? "cut" : "cuts"). The files were left in place.") }
             if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
-        } catch { storageNotice = "Couldn’t open your library. Check storage and reopen CapAI." }
+        } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen CapAI." }
     }
 
     func folder(_ project: Project) -> URL { root.appending(path: project.id.uuidString) }
     func poster(_ project: Project) -> URL { folder(project).appending(path: "poster.jpg") }
+
+    /// The store of the project being edited, which remembers its last good revision.
+    private var store: ProjectStore?
+    private func store(_ project: Project) -> ProjectStore {
+        if let store, store.folder == folder(project) { return store }
+        let fresh = ProjectStore(folder: folder(project))
+        store = fresh
+        return fresh
+    }
 
     func save(_ project: Project) {
         // Keep failed edits in memory so returning to the library doesn't discard them.
         if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
         else { projects.insert(project, at: 0) }
         do {
-            try ProjectStore(folder: folder(project)).save(project)
+            try store(project).save(project)
             unsaved.remove(project.id)
         } catch { unsaved.insert(project.id) }
     }
@@ -113,8 +115,9 @@ final class Library {
     }
 
     func delete(_ project: Project) {
-        do { try FileManager.default.removeItem(at: folder(project)) }
-        catch { storageNotice = "Couldn’t delete \(project.title). Try again."; return }
+        do { try store(project).delete() }
+        catch { storageNotice = "Couldn't delete \(project.title). Try again."; return }
+        store = nil
         unsaved.remove(project.id)
         projects.removeAll { $0.id == project.id }
     }
@@ -143,7 +146,8 @@ final class Library {
         if let image = try? await generator.image(at: CMTime(seconds: min(1, info.duration / 2), preferredTimescale: 600)).image {
             try? UIImage(cgImage: image).jpegData(compressionQuality: 0.8)?.write(to: poster(project))
         }
-        try FileManager.default.moveItem(at: url, to: source(project))
+        do { try FileManager.default.moveItem(at: url, to: source(project)) }
+        catch { try? FileManager.default.removeItem(at: folder(project)); throw error }
         save(project)
         return project
     }
@@ -193,29 +197,38 @@ final class Library {
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder(project), includingPropertiesForKeys: nil)
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
-            for file in files where !["project.json", "project.previous.json"].contains(file.lastPathComponent) {
+            for file in files where !ProjectStore.manifests.contains(file.lastPathComponent) {
                 try FileManager.default.copyItem(at: file, to: destination.appending(path: file.lastPathComponent))
             }
             save(copy)
         } catch {
             try? FileManager.default.removeItem(at: destination)
-            storageNotice = "Couldn’t duplicate \(project.title). Check available storage."
+            storageNotice = "Couldn't duplicate \(project.title). Check your storage."
         }
     }
 
     // MARK: Export
 
-    func export(_ project: Project, shortSide: Double, onProgress: @escaping @MainActor (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
+    /// The one finished video kept for sharing. The next export replaces it, so they don't pile up.
+    private var lastExport: URL?
+
+    func export(_ project: Project, shortSide: Double, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
-        let url = ProjectStore.exportURL()
+        try Task.checkCancellation()
+        if let lastExport { ProjectStore.removeExport(lastExport) }
+        let url = try ProjectStore.exportURL()
+        lastExport = url
         do {
             try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
             try Task.checkCancellation()
-            return (url, await saveToPhotos(url))
+            let inPhotos = await saveToPhotos(url)
+            // Stopped before Photos had it: nothing was saved. Afterwards it is there, so it counts.
+            if !inPhotos { try Task.checkCancellation() }
+            return (url, inPhotos)
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            ProjectStore.removeExport(url)
             throw error
         }
     }
@@ -230,6 +243,7 @@ final class Library {
     }
 
     struct Saving {
+        let id = UUID()
         var count: Int
         var number = 1
         var progress = 0.0
@@ -242,25 +256,30 @@ final class Library {
     private var savingTask: Task<Void, Never>?
 
     func exportAll(_ ids: [UUID]) {
-        saving = Saving(count: ids.count)
+        let run = Saving(count: ids.count)
+        saving = run
+        // A stopped run can finish late, and must not touch the one after it.
+        @MainActor @Sendable func note(_ edit: (inout Saving) -> Void) {
+            guard var now = saving, now.id == run.id else { return }
+            edit(&now)
+            saving = now
+        }
         savingTask = Task {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { UIApplication.shared.isIdleTimerDisabled = false }
             for (index, id) in ids.enumerated() {
                 guard !Task.isCancelled, let project = projects.first(where: { $0.id == id }) else { continue }
-                saving?.number = index + 1; saving?.progress = 0
+                note { $0.number = index + 1; $0.progress = 0 }
                 do {
-                    let (url, inPhotos) = try await export(project, shortSide: 1080) { self.saving?.progress = $0 }
-                    defer { try? FileManager.default.removeItem(at: url) }
-                    guard !Task.isCancelled else { return }
-                    guard inPhotos else { saving?.blocked = true; break }
-                    var next = project
-                    next.exported = .now
-                    save(next)
-                    saving?.saved += 1
-                } catch { if !Task.isCancelled { saving?.failed.append(project.title) } }
+                    let (url, inPhotos) = try await export(project, shortSide: 1080) { done in note { $0.progress = done } }
+                    ProjectStore.removeExport(url)
+                    guard inPhotos else { note { $0.blocked = true }; break }
+                    // Only the version that was exported gets the mark, never an edit made since.
+                    if var next = projects.first(where: { $0.id == id }), next == project { next.exported = .now; save(next) }
+                    note { $0.saved += 1 }
+                } catch { if !Task.isCancelled { note { $0.failed.append(project.title) } } }
             }
-            if !Task.isCancelled { saving?.finished = true }
+            if !Task.isCancelled { note { $0.finished = true } }
         }
     }
 

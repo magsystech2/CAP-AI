@@ -36,6 +36,10 @@ final class EditorModel {
     private var lastChange: (key: String, at: Date)?
     private var building: Task<Void, Never>?
     private var exporting: Task<Void, Never>?
+    /// Which export the screen shows. A stopped one can finish late, and must not touch the next.
+    private var exportRun = 0
+    /// False once the editor has closed. Slow work that ends later must not write over newer edits.
+    private var isOpen: Bool { !observers.isEmpty }
     @ObservationIgnored private var observers: [Any] = []
 
     init(project: Project, library: Library) {
@@ -84,7 +88,7 @@ final class EditorModel {
         if observers.count > 1 { NotificationCenter.default.removeObserver(observers[1]) }
         observers = []
         building?.cancel()
-        exporting?.cancel()
+        cancelExport()
     }
 
     private func tick(_ seconds: Double) {
@@ -196,18 +200,19 @@ final class EditorModel {
 
     func append(_ load: @escaping Library.Load) async throws {
         let read = try await library.read(load, for: project)
+        guard isOpen else { return }
         update { $0.add(read.clip, read.take); $0.hasTranscript = $0.hasTranscript || read.heard }
     }
 
     func readAgain() async {
-        guard let next = try? await library.readAgain(project) else { return }
+        guard let next = try? await library.readAgain(project), isOpen else { return }
         update { $0 = next }
     }
 
     /// Returns whether Apple's model picked the lines.
     func shorten(to seconds: Double) async -> Bool {
         let result = await Shortener.fit(project, to: seconds)
-        change { $0 = result.edits }
+        if isOpen { change { $0 = result.edits } }
         return result.smart
     }
 
@@ -259,20 +264,30 @@ final class EditorModel {
         player.pause()
         isPlaying = false
         export = .working(0)
+        exportRun += 1
+        let run = exportRun
         exporting = Task {
             UIApplication.shared.isIdleTimerDisabled = true
-            defer { UIApplication.shared.isIdleTimerDisabled = false }
+            defer { if run == exportRun { UIApplication.shared.isIdleTimerDisabled = false } }
             do {
                 let (url, inPhotos) = try await library.export(project, shortSide: shortSide) { done in
-                    if case .working = self.export { self.export = .working(done) }
+                    if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
+                guard run == exportRun else { return }
                 if inPhotos { project.exported = .now; library.save(project) }
                 export = .done(url, inPhotos: inPhotos)
-            } catch is CancellationError { export = .idle } catch {
-                export = .failed(error.localizedDescription)
+            } catch {
+                guard run == exportRun else { return }
+                export = error is CancellationError ? .idle : .failed(error.localizedDescription)
             }
         }
     }
 
-    func cancelExport() { exporting?.cancel(); export = .idle }
+    func cancelExport() {
+        guard case .working = export else { return }
+        exporting?.cancel()
+        exportRun += 1
+        export = .idle
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
 }
