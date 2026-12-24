@@ -92,6 +92,10 @@ public struct Finish: Codable, Equatable, Sendable {
         var ratio: Double? { switch self { case .original: nil; case .tall: 9 / 16; case .portrait: 4 / 5; case .square: 1; case .wide: 16 / 9 } }
     }
     public var replaceBackground: Bool? = nil
+    public var cutEffect: CutEffect?
+    public var effectDuration: Double?
+    public var followFace: Bool?
+    public var gapLevel: Double?
     public var quietPauses: Bool? = nil
     public var portraitBlur: Bool? = nil
     public var duckMusic: Bool? = nil
@@ -111,6 +115,10 @@ public struct Finish: Codable, Equatable, Sendable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         // Version 0.2 had one zoom, named by its strength.
         replaceBackground = try box.decodeIfPresent(Bool.self, forKey: .replaceBackground)
+        cutEffect = try box.decodeIfPresent(CutEffect.self, forKey: .cutEffect)
+        effectDuration = try box.decodeIfPresent(Double.self, forKey: .effectDuration)
+        followFace = try box.decodeIfPresent(Bool.self, forKey: .followFace)
+        gapLevel = try box.decodeIfPresent(Double.self, forKey: .gapLevel)
         quietPauses = try box.decodeIfPresent(Bool.self, forKey: .quietPauses)
         portraitBlur = try box.decodeIfPresent(Bool.self, forKey: .portraitBlur)
         duckMusic = try box.decodeIfPresent(Bool.self, forKey: .duckMusic)

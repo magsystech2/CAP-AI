@@ -104,7 +104,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
     }
 
     /// Edits in one group replace each other, so only the first of each is offered.
-    private var group: Int {
+    var group: Int {
         switch self {
         case .reel, .tutorial, .review: 0
         case .square, .tall: 1

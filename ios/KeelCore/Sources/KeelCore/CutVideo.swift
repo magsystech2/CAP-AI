@@ -126,9 +126,10 @@ public struct CutVideo: @unchecked Sendable {
             if finish.quietPauses == true, project.hasTranscript, source.sound != nil {
                 for (a, b) in zip(windows, windows.dropFirst()) where a.end >= cursor.seconds + 0.02 && b.start <= end.seconds - 0.02 && b.start - a.end > 0.12 {
                     let ramp = time(0.04)
-                    source.volume.setVolumeRamp(fromStartVolume: level, toEndVolume: level * 0.2,
+                    let reduced = level * Float(min(1, max(0, finish.gapLevel ?? 0.2)))
+                    source.volume.setVolumeRamp(fromStartVolume: level, toEndVolume: reduced,
                                                 timeRange: CMTimeRange(start: time(a.end), duration: ramp))
-                    source.volume.setVolumeRamp(fromStartVolume: level * 0.2, toEndVolume: level,
+                    source.volume.setVolumeRamp(fromStartVolume: reduced, toEndVolume: level,
                                                 timeRange: CMTimeRange(start: time(b.start) - ramp, duration: ramp))
                 }
             }
@@ -138,15 +139,30 @@ public struct CutVideo: @unchecked Sendable {
             if index > 0, lastLength >= 1 { zoomed.toggle() }
             lastLength = piece.span.length
             let near = zoomed, began = cursor.seconds, shot = end.seconds - cursor.seconds
+            let incoming = index > 0 && plan.pieces[index - 1].clip != piece.clip
+            let outgoing = index + 1 < plan.pieces.count && plan.pieces[index + 1].clip != piece.clip
+            let effect = finish.cutEffect ?? .none
             let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
             let interval = CMTimeRange(start: cursor, end: end)
             let visibleLayers = layers.filter { !interval.intersection($0.range).isEmpty }
             instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id }, range: interval) { frame, extras, now in
                 var placed = placed
                 placed.zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
+                if finish.followFace == true, let path = clip.focusPath,
+                   let focus = FocusPoint.position(path, at: range.start.seconds + (now - began) * plan.speed) {
+                    placed.focus = focus
+                }
+                let blend = effect.amount(elapsed: now - began, length: shot, incoming: incoming,
+                                          outgoing: outgoing, duration: finish.effectDuration ?? 0.45)
+                if effect == .zoom { placed.zoom *= 1 + blend * 0.22 }
                 let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
                 var image = finish.portraitBlur == true || finish.replaceBackground == true
                     ? portraitBackground(base, replace: finish.replaceBackground == true) : base
+                if blend > 0, effect == .white || effect == .black {
+                    let level: CGFloat = effect == .white ? 1 : 0
+                    let veil = CIImage(color: CIColor(red: level, green: level, blue: level, alpha: blend))
+                    image = veil.cropped(to: base.extent).composited(over: image)
+                }
                 for layer in visibleLayers where now >= layer.range.start.seconds - 0.001 && now < layer.range.end.seconds - 0.001 {
                     guard let extra = extras[layer.id] else { continue }
                     let inset = layer.placement.place(extra)

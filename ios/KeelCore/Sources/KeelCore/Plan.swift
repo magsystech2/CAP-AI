@@ -16,6 +16,7 @@ public struct Clip: Codable, Equatable, Sendable {
     public var info: SourceInfo
     public var start: Double
     /// Where the face is, from the top left. Zooms and crops stay on it.
+    public var focusPath: [FocusPoint]?
     public var focusX = 0.5
     public var focusY = 0.4
     public var end: Double { start + info.duration }
