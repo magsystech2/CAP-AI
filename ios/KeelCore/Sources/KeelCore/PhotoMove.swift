@@ -115,7 +115,7 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             }
             edges(0.4)
         case .starfall:
-            tone(0.85, -0.05, 1.02)
+            tone(0.9, -0.01, 1)
             cover(0.08, 0.12, 0.4, 0.22)
         case .spinDrop: edges(0.2)
         }

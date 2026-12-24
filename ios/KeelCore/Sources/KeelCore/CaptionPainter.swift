@@ -73,7 +73,9 @@ public final class CaptionPainter: @unchecked Sendable {
                 if number > 1, fresh < 1, let old = image(overlay, words: number - 1, size: size) { words = words.composited(over: old) }
                 if overlay.back == .photo {
                     let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
-                    let cut = out.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: black, kCIInputMaskImageKey: words])
+                    // Dark photos are lifted inside the letters, or the words would sink into the black.
+                    let lit = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 0.2)).cropped(to: black.extent).composited(over: out.applyingFilter("CIGammaAdjust", parameters: ["inputPower": 0.75]))
+                    let cut = lit.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: black, kCIInputMaskImageKey: words])
                     // At the end the black goes and the whole picture is there.
                     out = Self.clear(cut, off).composited(over: out).cropped(to: CGRect(origin: .zero, size: size))
                 } else { out = Self.clear(words, off).composited(over: out) }

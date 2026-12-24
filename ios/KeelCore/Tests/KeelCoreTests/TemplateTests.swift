@@ -28,14 +28,42 @@ private func scenery(_ index: Int, _ width: Int = 1080, _ height: Int = 1440) ->
     return context.makeImage()!
 }
 
-private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil) async throws -> Project {
+/// Which real photos, by number in the PHOTOS folder, suit each sample.
+/// From Unsplash, under its license, 00 to 13: esiS_AcHpc4 Z8F4307F5hE qrs6vFA6U24 pbKUfruKifE HVTVOWDKTCk s1oMlP-RlqU Sm1fk02CzOs
+/// x9lwjdZ7IO8 d8s13D29QiE poH6OvcEeXE leGZJdU9j90 1mBMX9lgWs0 HRfnyL6AO-A c7ceNXAOIh0
+private func photos(_ template: Template) -> [Int] {
+    switch template {
+    case .photoWords: [4, 0]
+    case .storyText: [3, 1, 2, 0]
+    case .photoDump: [0, 13, 6, 5, 1, 7, 4, 9, 2, 3]
+    case .filmCuts: [4, 5, 0, 3, 6, 1, 2]
+    case .recap: [2, 4, 8, 5, 6, 10, 0]
+    case .quote: [3]
+    case .bigWords: [1, 4, 0, 5, 7, 2, 3, 6, 13, 10]
+    case .birthday: [8, 9, 2, 6, 1, 0]
+    case .holiday: [10, 11, 7, 9, 5, 10]
+    case .product: [12, 13, 12, 13, 12]
+    case .reveal: [4]
+    case .glowUp: [6]
+    case .heartbeat: [7]
+    case .orbit: [2]
+    case .beatDrop: [5]
+    case .memory: [1]
+    case .starfall: [0]
+    case .spinDrop: [12]
+    }
+}
+
+private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil, real: URL? = nil) async throws -> Project {
     let texts = texts ?? template.lines.map(\.text)
     var media: [Template.Media] = []
     // Each sample starts with a picture of its own.
     let first = Template.allCases.firstIndex(of: template) ?? 0
     for index in 0..<template.room(texts) {
         let file = "\(template.rawValue)-\(index).mp4"
-        let info = try await Still.film(index % 4 == 3 ? scenery(index + first, 1440, 1080) : scenery(index + first), to: folder.appending(path: file), length: template.filmLength(texts))
+        let chosen = photos(template), drawn = index % 4 == 3 ? scenery(index + first, 1440, 1080) : scenery(index + first)
+        let picture = try real.map { try #require(Still.picture($0.appending(path: String(format: "%02d.jpg", chosen[index % chosen.count])))) } ?? drawn
+        let info = try await Still.film(picture, to: folder.appending(path: file), length: template.filmLength(texts))
         media.append(Template.Media(file: file, info: info))
     }
     return try #require(template.make(texts, media: template.pictures(texts).map { media[$0] }, sound: false))
@@ -160,6 +188,11 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     let first = share(0.25), second = share(0.6), all = share(2.5)
     #expect(first > 0.02 && second > first && all > second && all > 0.25 && all < 0.8)
     #expect(share(3.99) > 0.95)
+    // Letters stay readable when the picture is black.
+    let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
+    var pixels = [UInt8](repeating: 0, count: 360 * 640 * 4)
+    context.render(painter.paint(black, at: 2.5, size: size), toBitmap: &pixels, rowBytes: 360 * 4, bounds: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+    #expect(pixels.enumerated().contains { $0.offset % 4 == 0 && $0.element > 90 })
 }
 
 @Test(arguments: PhotoMove.allCases) func movesNeverShowAnEdge(_ move: PhotoMove) {
@@ -177,11 +210,11 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     }
 }
 
-/// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder swift test --filter makeSamples
+/// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder PHOTOS=/folder/of/00.jpg... swift test --filter makeSamples
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SAMPLES"] != nil), arguments: Template.allCases) func makeSamples(_ template: Template) async throws {
     let out = URL(filePath: ProcessInfo.processInfo.environment["SAMPLES"]!), folder = try workspace()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let made = try await filled(template, folder), plan = made.plan
+    let made = try await filled(template, folder, real: ProcessInfo.processInfo.environment["PHOTOS"].map { URL(filePath: $0) }), plan = made.plan
     let cut = try await CutVideo.build(made, plan: plan, folder: folder, painter: CaptionPainter(made, plan: plan, folder: folder), finish: made.finish, shortSide: 540)
     try await cut.export(to: out.appending(path: "template-\(template.rawValue).mp4")) { _ in }
 }
