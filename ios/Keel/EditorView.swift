@@ -177,7 +177,7 @@ struct EditorView: View {
                     Text(cutLine(model.rawLength, model.cutLength))
                         .font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
                         .contentTransition(.numericText())
-                    if !model.removed.isEmpty { Text("Removed \(model.removed)").font(.subheadline).foregroundStyle(Color.muted) }
+                    receipt
                     if let note { notice(note) }
                     Text("Tap a word to cut it or put it back. Hold a word to split or lock.")
                         .font(.footnote).foregroundStyle(Color.muted)
@@ -196,6 +196,25 @@ struct EditorView: View {
                 guard model.isPlaying || model.scrubbing, let line else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
             }
+        }
+    }
+
+    @ViewBuilder private var receipt: some View {
+        let removed = model.project.removed
+        if !removed.isEmpty {
+            Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { putBacks(removed) }
+                VStack(alignment: .leading, spacing: 0) { putBacks(removed) }
+            }
+        }
+    }
+
+    private func putBacks(_ removed: [Removed]) -> some View {
+        ForEach(removed, id: \.reason) { item in
+            Button("Put \(item.reason.rawValue)s back") { model.update { $0.putBack(item.reason) } }
+                .buttonStyle(.plain).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass)
+                .fixedSize().frame(minHeight: 44).contentShape(.rect)
         }
     }
 

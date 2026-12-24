@@ -290,3 +290,72 @@ func briefed(_ line: String, _ brief: String) -> Project { var it = project(line
     #expect(fields.removeValue(forKey: "brief") as? String == "say hi")
     #expect(try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: fields)).brief == "")
 }
+
+// MARK: Receipt
+
+@Test func theReceiptCountsSecondsByReason() {
+    var it = project("look | um here")
+    #expect(it.removed.map(\.text) == ["1 filler (0.3s)", "1 pause (0.7s)"]) // 0.88s of quiet, less two 0.1s breaths
+    it.putBack(.filler)
+    #expect(it.removed.map(\.reason) == [.pause] && captionWords(it) == ["look", "um", "here"])
+    #expect(it.edits.keep == [2: true])
+    var retake = project("It's really light. | its really light so I take it")
+    #expect(retake.removed.map(\.text) == ["1 pause (0.7s)", "1 retake (1.0s)"])
+    retake.putBack(.retake)
+    #expect(captionWords(retake).prefix(3) == ["It's", "really", "light."])
+}
+
+@Test func puttingPausesBackLeavesHandCutsAlone() {
+    var it = project("look | um here | friends")
+    let here = it.take.words.first { $0.text == "here" }!
+    it.edits.keep[here.id] = false
+    it.putBack(.pause)
+    #expect(it.removed.map(\.reason) == [.filler])
+    #expect(it.edits.keep[here.id] == false && captionWords(it) == ["look", "friends"])
+}
+
+// MARK: Asides
+
+let aside = "anyway I already said the lid keeps it cold"
+func asides(_ it: Project) -> [Shortener.Aside] {
+    let texts = it.take.sentences(it.edits, clips: it.clips).map { $0.filter { $0.kind == .word }.map(\.text).joined(separator: " ") }
+    return Shortener.asides(it, order: Shortener.guess(texts))
+}
+
+@Test func anAsideIsListedBetweenTheOpeningAndTheEnding() {
+    var it = project("Stop scrolling now. | \(aside). | the link is below.")
+    let before = it
+    #expect(asides(it).map(\.text) == [aside + "."])
+    #expect(it == before)
+    it.edits.locked.insert(it.take.words.first { $0.text == "anyway" }!.id)
+    #expect(asides(it).isEmpty)
+    #expect(asides(project("Stop scrolling now. | the link is below.")).isEmpty)
+    #expect(asides(project("Stop scrolling now. | one two. | three four. | five six. | seven eight. | nine ten. | red blue. | the link is below.")).count == 5)
+}
+
+@Test func anAsideNeverTakesABriefLineWithIt() {
+    var it = briefed("Stop scrolling now. | this bottle keeps it cold all day. | um \(aside). | the link is below.", "keeps it cold")
+    let listed = asides(it)
+    let row = listed.first { $0.text == aside + "." }
+    #expect(row != nil && listed.count == 2)
+    for id in row?.ids ?? [] { it.edits.keep[id] = false }
+    #expect(it.briefLines.map(\.isKept) == [true] && !captionWords(it).contains("anyway"))
+    // The other sentence now carries the brief line alone, so it is no longer spare.
+    #expect(asides(it).isEmpty && listed.filter { $0 != row }.allSatisfy { !Shortener.canStillCut($0, from: it) })
+    for id in row?.ids ?? [] { it.edits.keep[id] = true }
+    #expect(captionWords(it).contains("anyway") && !captionWords(it).contains("um"))
+    #expect(asides(briefed("Stop scrolling now. | \(aside). | the link is below.", "keeps it cold")).isEmpty)
+}
+
+@Test func aShotIsNeverAnAside() {
+    // One shot between two sentences, and one inside "my bag, stays dry".
+    var it = project("Stop scrolling now. | \(aside). | my bag | stays dry. | the link is below.")
+    let pauses = it.take.words.indices.filter { it.take.words[$0].kind == .pause }, shots = [pauses[1], pauses[2]]
+    for shot in shots { it.take.words[shot].auto = .shot }
+    let listed = asides(it), ids = Set(shots.map { it.take.words[$0].id })
+    #expect(listed.contains { $0.text == aside + "." } && !listed.contains { $0.text.contains("bag") })
+    #expect(ids.isDisjoint(with: listed.flatMap(\.ids)))
+    for id in listed.flatMap(\.ids) { it.edits.keep[id] = false }
+    let kept = it.take.kept(it.edits)
+    #expect(shots.allSatisfy { kept[$0] })
+}

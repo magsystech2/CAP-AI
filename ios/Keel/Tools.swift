@@ -153,6 +153,7 @@ struct LengthSheet: View {
     let model: EditorModel
     @State private var working = false
     @State private var result: String?
+    @State private var found: (asides: [Shortener.Aside], smart: Bool)?
 
     var body: some View {
         ToolSheet(title: "Length") {
@@ -170,9 +171,35 @@ struct LengthSheet: View {
                     }
                     .disabled(working || model.cutLength <= target)
                 }
+                Button("Show asides") {
+                    working = true
+                    Task { found = await Shortener.asides(model.project); result = nil; working = false }
+                }
+                .disabled(working)
             } footer: { Text("CapAI drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
             if working { HStack { ProgressView(); Text("Choosing lines") } }
             if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
+            if let found, !working { asides(found.asides, smart: found.smart) }
+        }
+    }
+
+    @ViewBuilder private func asides(_ all: [Shortener.Aside], smart: Bool) -> some View {
+        let cut = all.filter(model.isCut), left = all.filter { !model.isCut($0) && Shortener.canStillCut($0, from: model.project) }
+        Section {
+            if left.isEmpty { Text(all.isEmpty ? "No asides found." : "No asides left.").foregroundStyle(Color.muted) }
+            ForEach(left) { aside in row(aside, "Cut this") { model.set(aside, kept: false) } }
+        } header: { Text("Asides") } footer: {
+            if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This iPhone's AI model isn't available.") }
+        }
+        if !cut.isEmpty {
+            Section("Cut") { ForEach(cut) { aside in row(aside, "Put it back") { model.set(aside, kept: true) } } }
+        }
+    }
+
+    private func row(_ aside: Shortener.Aside, _ title: String, _ act: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(aside.text)
+            Button(title, action: act).buttonStyle(.borderless).frame(minHeight: 44)
         }
     }
 }

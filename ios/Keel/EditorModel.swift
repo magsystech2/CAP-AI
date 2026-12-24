@@ -51,13 +51,6 @@ final class EditorModel {
     var canUndo: Bool { !history.isEmpty }
     var canRedo: Bool { !undone.isEmpty }
 
-    /// "3 pauses, 2 fillers", for the line under the length.
-    var removed: String {
-        let gone = project.take.words.filter { !kept.contains($0.id) }
-        let retakes = project.scenes.filter { scene in gone.contains { $0.auto == .retake && $0.id >= scene.first && $0.id <= scene.last } }.count
-        return [(gone.filter { $0.kind == .pause }.count, "pause"), (gone.filter { $0.auto == .filler }.count, "filler"), (retakes, "retake")]
-            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: ", ")
-    }
     /// The moment of the source under the playhead.
     var sourceTime: Double { playing.source(at: time) }
 
@@ -217,6 +210,9 @@ final class EditorModel {
         change { $0 = result.edits }
         return result.smart
     }
+
+    func isCut(_ aside: Shortener.Aside) -> Bool { !aside.ids.contains(where: kept.contains) }
+    func set(_ aside: Shortener.Aside, kept: Bool) { update { for id in aside.ids { $0.edits.keep[id] = kept } } }
 
     func file(_ name: String) -> URL { library.folder(project).appending(path: name) }
 

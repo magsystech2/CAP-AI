@@ -12,7 +12,7 @@ public enum Shortener {
     public static func fit(_ project: Project, to target: Double) async -> (edits: Edits, smart: Bool) {
         let lines = project.take.sentences(project.edits, clips: project.clips)
         guard project.plan.length > target, lines.count > 1 else { return (project.edits, true) }
-        let texts = lines.map { $0.filter { $0.kind == .word }.map(project.edits.text).joined(separator: " ") }
+        let texts = lines.map { text($0, project) }
         let ranked = await rank(texts)
         return (choose(project, lines: lines, order: ranked ?? guess(texts), target: target), ranked != nil)
     }
@@ -22,14 +22,60 @@ public enum Shortener {
         var next = project
         var left = lines.count
         for index in order.reversed() where next.plan.length > target && left > 1 {
-            guard lines.indices.contains(index), !lines[index].contains(where: { next.edits.locked.contains($0.id) || $0.auto == .shot }) else { continue }
-            var shorter = next
-            for word in lines[index] { shorter.edits.keep[word.id] = false }
-            guard !zip(next.briefLines, shorter.briefLines).contains(where: { $0.isKept && !$1.isKept }) else { continue }
+            guard lines.indices.contains(index), let shorter = dropping(lines[index], from: next) else { continue }
             next = shorter
             left -= 1
         }
         return next.edits
+    }
+
+    /// The project without this sentence, or nil when it holds a locked word, a shot, or the only words that say a brief line.
+    private static func dropping(_ line: [Word], from project: Project) -> Project? {
+        guard !line.contains(where: { project.edits.locked.contains($0.id) || $0.auto == .shot }) else { return nil }
+        var shorter = project
+        for word in line { shorter.edits.keep[word.id] = false }
+        return zip(project.briefLines, shorter.briefLines).contains { $0.isKept && !$1.isKept } ? nil : shorter
+    }
+
+    private static func text(_ line: [Word], _ project: Project) -> String {
+        line.filter { $0.kind == .word }.map(project.edits.text).joined(separator: " ")
+    }
+
+    // MARK: Asides
+
+    /// A sentence the cut could lose.
+    public struct Aside: Equatable, Identifiable, Sendable {
+        public var ids: [Int]
+        public var text: String
+        public var id: Int { ids.first ?? -1 }
+    }
+
+    /// Up to five sentences that would go first, and whether Apple's model ranked them. Changes nothing.
+    public static func asides(_ project: Project) async -> (asides: [Aside], smart: Bool) {
+        let texts = project.take.sentences(project.edits, clips: project.clips).map { text($0, project) }
+        guard texts.count > 2 else { return ([], true) }
+        let ranked = await rank(texts)
+        return (asides(project, order: ranked ?? guess(texts)), ranked != nil)
+    }
+
+    static func asides(_ project: Project, order: [Int]) -> [Aside] {
+        let lines = project.take.sentences(project.edits, clips: project.clips)
+        return Array(order.reversed().lazy.filter { lines.indices.contains($0) && isSpare($0, in: lines, project) }.prefix(5)).map { index in
+            // Pauses follow the words beside them, unless the person kept one.
+            Aside(ids: lines[index].filter { $0.kind != .pause || project.edits.keep[$0.id] == true }.map(\.id), text: text(lines[index], project))
+        }
+    }
+
+    /// Never the opening, the ending, or a sentence the fitter would refuse to drop.
+    private static func isSpare(_ index: Int, in lines: [[Word]], _ project: Project) -> Bool {
+        index > 0 && index < lines.count - 1 && lines[index].contains { $0.kind == .word } && dropping(lines[index], from: project) != nil
+    }
+
+    /// Whether a listed sentence can still go, now that other edits may have changed what depends on it.
+    public static func canStillCut(_ aside: Aside, from project: Project) -> Bool {
+        let lines = project.take.sentences(project.edits, clips: project.clips), ids = Set(aside.ids)
+        let holding = lines.indices.filter { lines[$0].contains { ids.contains($0.id) } }
+        return !holding.isEmpty && holding.allSatisfy { isSpare($0, in: lines, project) }
     }
 
     /// Without a model: the opening, then the ending, then lines with the most distinct words for their length.
