@@ -501,19 +501,20 @@ private struct CutComparison: View {
                 if failed {
                     ContentUnavailableView("Preview unavailable", systemImage: "film", description: Text("Check the source clips and try another cut."))
                 } else if ready {
-                    VideoPlayer(player: player)
-                    Text(clock(duration)).monospacedDigit()
+                    VideoPlayer(player: player).framed(18)
+                    Text(clock(duration)).font(.display(.title2)).monospacedDigit().foregroundStyle(Color.ink)
                 } else {
                     ProgressView().frame(maxHeight: .infinity)
                 }
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                Button("Use this cut") {
+                Text(detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                Button {
                     model.update { $0 = version.make(from: $0) }
                     model.showsCut = true
                     dismiss()
-                }.mainButton().disabled(!ready)
+                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.onIvory : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
+                .mainButton().controlSize(.large).disabled(!ready)
             }
-            .padding()
+            .padding(20).backdrop()
             .navigationTitle("Compare cuts").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

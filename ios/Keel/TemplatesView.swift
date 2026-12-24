@@ -460,7 +460,7 @@ private struct TemplatePage: View {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
             }
         }
-        .scrollContentBackground(.hidden).backdrop()
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {

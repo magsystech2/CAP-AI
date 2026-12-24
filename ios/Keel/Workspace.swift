@@ -104,7 +104,7 @@ struct ArrangeView: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .scrollContentBackground(.hidden).backdrop().navigationTitle("Arrange clips")
+            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips")
             .task { for clip in clips where pictures[clip.id] == nil && !Task.isCancelled { pictures[clip.id] = await Self.picture(clip.item) } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -202,7 +202,7 @@ struct PreferencesView: View {
             .listRowBackground(Color.frost)
             Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).backdrop()
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }
@@ -227,7 +227,7 @@ private struct AcknowledgementsView: View {
             Section("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
             Section("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
         }
-        .scrollContentBackground(.hidden).backdrop().navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
     }
 
     private static func text(_ name: String) -> String {

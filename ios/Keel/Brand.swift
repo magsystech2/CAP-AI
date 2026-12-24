@@ -47,7 +47,7 @@ extension View {
     }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
-        scrollContentBackground(.hidden).dimSheet()
+        scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
     /// The soft colors behind every screen. Glass needs something to bend.
     func backdrop() -> some View { background { Backdrop() } }

@@ -181,6 +181,6 @@ struct AllToolsSheet: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden).backdrop().navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
     }
 }
