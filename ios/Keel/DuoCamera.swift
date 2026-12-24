@@ -28,6 +28,7 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var inset = Inset.usual
     private var follows = true
     private var follower = FaceFollower()
+    private var framing = Framing.wide
     private var recent: [(picture: CVPixelBuffer, time: CMTime)] = []
     private var heard: [CMSampleBuffer] = []
     private var film: FilmWriter?
@@ -37,7 +38,9 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var looking = false
 
     func place(_ inset: Inset) { flow.async { [self] in self.inset = inset } }
-    func follow(_ on: Bool) { flow.async { [self] in follows = on; if !on { follower = FaceFollower() } } }
+    func follow(_ on: Bool) { flow.async { [self] in follows = on; if !on { fresh() } } }
+    func frame(_ framing: Framing) { flow.async { [self] in self.framing = framing; follower.framing = framing } }
+    private func fresh() { follower = FaceFollower(); follower.framing = framing }
 
     // MARK: Setting up
 
@@ -133,7 +136,7 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
         flow.async { [self] in
             largeIsFront = front
             recent = []
-            follower = FaceFollower()
+            fresh()
         }
         #if DEBUG
         if Self.demo != nil { return demoLens(front) }
