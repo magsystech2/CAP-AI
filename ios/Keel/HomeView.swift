@@ -22,6 +22,7 @@ struct HomeView: View {
 
     @State private var tab = Workspace.home
     @State private var batch: [ImportClip] = []
+    @State private var exportingBatch = false
     @State private var arranging = false
     @AppStorage("intro.seen") private var introduced = false
     @AppStorage("folders.v1") private var tags = Data()
@@ -100,6 +101,9 @@ struct HomeView: View {
         .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = [] }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }
+        }
+        .sheet(isPresented: $exportingBatch) {
+            BatchStudio(projects: library.projects.filter { chosen.contains($0.id) })
         }
         .sheet(isPresented: $arranging) {
             ArrangeView(clips: $batch) { combine in
@@ -293,7 +297,12 @@ struct HomeView: View {
 
     private var manyButtons: some View {
         HStack(spacing: 10) {
-            Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, editing) = ([], .inactive) } label: {
+            Menu {
+                Button("Smart Batch Studio", systemImage: "rectangle.split.3x1") { exportingBatch = true }
+                Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, editing) = ([], .inactive) } label: {
+                    Label("Save whole cuts to Photos", systemImage: "photo")
+                }
+            } label: {
                 Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
