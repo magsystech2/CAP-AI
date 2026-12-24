@@ -7,11 +7,15 @@ struct EditorView: View {
     @State private var fixing: Word?
     @State private var fixedText = ""
     @State private var tool: Tool?
+    @State private var advanced = false
     @State private var showsExport = false
     @State private var fullScreen = false
     @State private var rereading: Task<Void, Never>?
 
-    init(project: Project, library: Library) { _model = State(initialValue: EditorModel(project: project, library: library)) }
+    init(project: Project, library: Library, studio: Bool = false) {
+        _model = State(initialValue: EditorModel(project: project, library: library))
+        _tool = State(initialValue: studio ? Tool.studio : nil)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,7 +34,10 @@ struct EditorView: View {
                 .pickerStyle(.segmented).frame(width: 190)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Export", systemImage: "square.and.arrow.up") { model.pause(); showsExport = true }
+                Menu {
+                    Button("Save to Photos or share") { model.pause(); showsExport = true }
+                    Button("Platform presets and split files") { model.pause(); advanced = true }
+                } label: { Label("Export", systemImage: "square.and.arrow.up") }
             }
         }
         .onAppear { model.open() }
@@ -53,6 +60,7 @@ struct EditorView: View {
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
+        .sheet(isPresented: $advanced) { OutputView(model: model) }
         .sheet(isPresented: $showsExport, onDismiss: { if case .working = model.export { model.cancelExport() } }) { ExportSheet(model: model) }
         .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)
@@ -127,7 +135,7 @@ struct EditorView: View {
             GeometryReader { box in
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.footnote.weight(.bold)).foregroundStyle(Color.ink)
-                    .padding(7).background(.white.opacity(0.85), in: .circle)
+                    .padding(7).background(.black.opacity(0.85), in: .circle)
                     .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)

@@ -221,12 +221,17 @@ public struct CutVideo: @unchecked Sendable {
         return item
     }
 
-    public func export(to url: URL, onProgress: @Sendable @escaping (Double) -> Void) async throws {
+    public func export(to url: URL, segment: Range<Double>? = nil, onProgress: @Sendable @escaping (Double) -> Void) async throws {
         let large = min(size.width, size.height) > 1080
         guard let session = AVAssetExportSession(asset: asset, presetName: large ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality) else {
             throw MediaError.exportFailed("This video can't be exported on this device.")
         }
         session.audioMix = mix
+        if let segment {
+            let start = CMTime(seconds: segment.lowerBound, preferredTimescale: 48000)
+            let end = CMTime(seconds: segment.upperBound, preferredTimescale: 48000)
+            session.timeRange = CMTimeRange(start: start, end: end)
+        }
         session.videoComposition = video
         session.audioTimePitchAlgorithm = .spectral
         session.shouldOptimizeForNetworkUse = true

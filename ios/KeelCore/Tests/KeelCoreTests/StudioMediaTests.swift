@@ -168,3 +168,26 @@ func silentProject(_ folder: URL) async throws -> Project {
     #expect(out.extent == frame.extent)
     #expect(light(100, 200) > 240 && light(300, 200) < 15 && light(100, 600) < 15)
 }
+
+@Test func splitExportStartsAtTheSelectedClip() async throws {
+    let folder = try workspace()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var it = try await silentProject(folder)
+    let second = folder.appending(path: "second.mp4")
+    try await film(second, red: 190, green: 50, blue: 50, seconds: 2)
+    let info = try await Media.info(AVURLAsset(url: second))
+    it.add(Clip(file: "second.mp4", info: info), .silent(info.duration), heard: nil)
+    let cut = try await CutVideo.build(it, plan: it.plan, folder: folder, painter: CaptionPainter(), finish: it.finish, shortSide: 240)
+    let ranges = OutputParts.chapters([4]).ranges(duration: cut.duration)
+    try #require(ranges.count == 2)
+    for (i, range) in ranges.enumerated() {
+        let url = folder.appending(path: "part-\(i).mp4")
+        try await cut.export(to: url, segment: range) { _ in }
+        let asset = AVURLAsset(url: url)
+        let length = try await asset.load(.duration).seconds
+        #expect(abs(length - (range.upperBound - range.lowerBound)) < 0.1)
+        let pixel = try await color(asset, at: 0.5)
+        if i == 0 { #expect(pixel[1] > pixel[0]) }
+        else { #expect(pixel[0] > pixel[1]) }
+    }
+}

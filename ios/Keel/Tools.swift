@@ -476,6 +476,9 @@ struct StudioSheet: View {
     let model: EditorModel
     @AppStorage("creatorStyle.v1") private var style = Data()
     @State private var prompt = ""
+    @State private var durationGoal = 0
+    @State private var useStyle = false
+    @State private var draftTask: Task<Void, Never>?
     @State private var proposal: [StudioAction] = []
     @State private var busy = false
     @State private var message = ""
@@ -543,6 +546,7 @@ struct StudioSheet: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { message = "" }
         }
+        .onDisappear { draftTask?.cancel() }
         .onAppear { model.pause(); model.showsCut = true }
         .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil; subtitleURL = nil }
     }
@@ -566,7 +570,39 @@ struct StudioSheet: View {
             }.disabled(busy || prompt.isEmpty)
             if !proposal.isEmpty {
                 ForEach(proposal, id: \.rawValue) { action in Text(action.rawValue) }
-                Button("Apply listed edits") { apply(proposal); proposal = [] }
+                Button("Apply listed edits here") { apply(proposal); proposal = [] }.disabled(busy)
+            }
+            Picker("Draft length", selection: $durationGoal) {
+                Text("Keep length").tag(0)
+                ForEach([15, 30, 60], id: \.self) { Text("About \($0)s").tag($0) }
+            }.disabled(busy)
+            if !style.isEmpty { Toggle("Start with my saved style", isOn: $useStyle).disabled(busy) }
+            Text("A draft uses only the listed suggestions and these settings. Review the copy in Projects.").font(.caption)
+            Button("Create editable draft") { makeDraft() }
+                .disabled(busy || (proposal.isEmpty && !useStyle && durationGoal == 0))
+        }
+    }
+
+    private func makeDraft() {
+        let original = model.project
+        var draft = original
+        if useStyle, let saved = try? JSONDecoder().decode(CreatorStyle.self, from: style) {
+            saved.apply(to: &draft)
+        }
+        for action in proposal { action.apply(to: &draft) }
+        let goal = Double(durationGoal)
+        busy = true
+        draftTask = Task { @MainActor in
+            defer { busy = false }
+            if goal > 0, draft.plan.length > goal {
+                let result = await Shortener.fit(draft, to: goal)
+                draft.edits = result.edits
+            }
+            guard !Task.isCancelled, model.project == original else { return }
+            if model.saveCopy(title: original.title + " · Draft", { $0 = draft }) {
+                message = "Draft created in Projects · " + clock(draft.plan.length)
+            } else {
+                message = "Couldn’t create draft. Check available storage."
             }
         }
     }
