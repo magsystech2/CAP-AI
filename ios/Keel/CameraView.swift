@@ -463,6 +463,10 @@ struct CameraView: View {
         guard isReady else { return }
         setLight(false)
         state = .starting
+        if !wantsDuo, let duo {
+            duo.hideSmall()
+            front = duoFront // the picture that fills the screen stays
+        }
         let old = camera
         Task {
             var used: Bool
