@@ -160,7 +160,7 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
-    func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false) async throws -> Project {
+    func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false, plain: Bool = false) async throws -> Project {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -195,9 +195,12 @@ final class Library {
         }
         try Task.checkCancellation()
         if manual { project.keepEverything() }
-        let destination = folder(project)
-        do { try CreatorDefaults.apply(to: &project, folder: destination) }
-        catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
+        // Manual edit starts plain. Every other way in uses the saved style.
+        if !plain {
+            let destination = folder(project)
+            do { try CreatorDefaults.apply(to: &project, folder: destination) }
+            catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
+        }
         committed = true
         save(project)
         store.markFinished()
@@ -397,6 +400,7 @@ final class Library {
         let name: String
         let loads: [Load]
         var manual = false
+        var plain = false
         var problem: String?
     }
     private(set) var queue: [Job] = []
@@ -405,12 +409,12 @@ final class Library {
     private(set) var joiningIndex = 1
     var isWorking: Bool { working != nil }
 
-    func enqueue(_ items: [(String, Load)], combine: Bool, manual: Bool = false) {
+    func enqueue(_ items: [(String, Load)], combine: Bool, manual: Bool = false, plain: Bool = false) {
         guard !items.isEmpty else { return }
         if combine {
-            queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }, manual: manual))
+            queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }, manual: manual, plain: plain))
         } else {
-            queue += items.map { Job(name: $0.0, loads: [$0.1], manual: manual) }
+            queue += items.map { Job(name: $0.0, loads: [$0.1], manual: manual, plain: plain) }
         }
         advance()
     }
@@ -429,7 +433,7 @@ final class Library {
                 advance()
             }
             do {
-                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual)
+                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual, plain: job.plain)
                 queue.removeAll { $0.id == job.id }
             } catch {
                 if let i = queue.firstIndex(where: { $0.id == job.id }) {

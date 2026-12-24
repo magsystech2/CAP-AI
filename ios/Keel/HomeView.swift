@@ -119,7 +119,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $arranging) {
             ArrangeView(clips: $batch) { combine in
-                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual)
+                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual, plain: plain)
                 arranging = false
             }
         }
@@ -129,7 +129,10 @@ struct HomeView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
         .sheet(isPresented: $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
-            AllToolsSheet { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
+            AllToolsSheet(preview: { template in
+                afterTools = { templates = TemplateChoice(template: template) }
+                showsTools = false
+            }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
         }
         .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
             AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
@@ -177,6 +180,9 @@ struct HomeView: View {
 
     private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }
 
+    /// Manual edit itself, not a tool like Captions that also keeps the whole video.
+    private var plain: Bool { intent == .manual && pending == nil }
+
     private func film(script: Bool = false) { (intent, pending, prompting) = (.auto, nil, script); filming = true }
 
     /// Starts a tool, on a project or on a new video.
@@ -218,7 +224,7 @@ struct HomeView: View {
     private func start(brief: String = "", joining: [Library.Load] = [], filmed: Recording? = nil, _ load: @escaping Library.Load) {
         importing = Task {
             do {
-                let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual)
+                let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual, plain: plain)
                 if let filmed, !library.unsaved.contains(project.id) { library.remove(filmed) }
                 importing = nil
                 opening = pending?.start ?? (intent == .describe ? .describe : nil)
@@ -350,9 +356,9 @@ struct HomeView: View {
         let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 104
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Templates").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text("TrendFrame").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all templates")
+                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all TrendFrame templates")
             }
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {

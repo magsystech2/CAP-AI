@@ -105,7 +105,7 @@ struct TemplatesSheet: View {
             }
             .background(Color.paper)
             .searchable(text: $search, prompt: "Birthday, recap, beat")
-            .navigationTitle("Templates")
+            .navigationTitle("TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
             .navigationDestination(for: Step.self) { step in
                 switch step {
@@ -336,14 +336,17 @@ struct SavedTemplates {
     func toggle(_ template: Template) { names = (has(template) ? list.filter { $0 != template.rawValue } : list + [template.rawValue]).joined(separator: ",") }
 }
 
-private extension Template {
-    var fillsPage: Bool { [.birthday, .holiday, .product].contains(self) }
-    var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
+extension Template {
     func matches(_ search: String) -> Bool {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
         let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .product ? "shop sell ad" : "")".lowercased()
         return words.allSatisfy { text.contains($0) }
     }
+}
+
+private extension Template {
+    var fillsPage: Bool { [.birthday, .holiday, .product].contains(self) }
+    var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
     /// The most pictures to offer. Big words can grow with its sentence.
     var most: Int { self == .bigWords ? 10 : room(lines.map(\.text)) }
     var seconds: Int { Int(slots(lines.map(\.text)).reduce(0) { $0 + $1.length }.rounded()) }
