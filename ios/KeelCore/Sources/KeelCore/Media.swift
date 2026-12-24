@@ -27,13 +27,24 @@ public enum Media {
 
     public static func info(_ asset: AVURLAsset) async throws -> SourceInfo {
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw MediaError.noVideo }
-        let (size, turn, fps, range) = try await video.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange)
+        let (size, turn, fps, range, shortest) = try await video.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange, .minFrameDuration)
         let duration = min(try await asset.load(.duration).seconds, range.end.seconds)
         guard duration.isFinite, duration > 0 else { throw MediaError.unreadable }
         guard duration <= limit else { throw MediaError.tooLong }
         let shown = CGRect(origin: .zero, size: size).applying(turn)
         return SourceInfo(duration: duration, width: abs(shown.width), height: abs(shown.height),
-                          fps: fps > 1 ? min(60, Double(fps)) : 30)
+                          fps: steady(Double(fps), shortest: shortest.seconds))
+    }
+
+    /// Joining films leaves a few frames double-counted, so 30 can be reported as 29.56. Cuts have to land on real frames,
+    /// so an odd rate gives way to the usual one its shortest frame points to.
+    static func steady(_ fps: Double, shortest: Double) -> Double {
+        guard fps > 1 else { return 30 }
+        let usual = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
+        guard !usual.contains(where: { abs($0 - fps) < 0.1 }), shortest > 0,
+              let real = usual.min(by: { abs($0 - 1 / shortest) < abs($1 - 1 / shortest) }),
+              abs(real - 1 / shortest) < 0.1, abs(real - fps) / real < 0.15 else { return min(60, fps) }
+        return real
     }
 
     /// 16 kHz mono on the video's own clock: a late sound track is padded with silence.

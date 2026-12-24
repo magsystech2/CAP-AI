@@ -19,7 +19,7 @@ struct HomeView: View {
     @State private var importing: Task<Void, Never>?
     @State private var problem: String?
     @State private var deleting: Project?
-    @State private var filmed: (url: URL, script: String)?
+    @State private var afterFilming: (() -> Void)?
     @State private var search = ""
     @State private var chosen: Set<UUID> = []
     @State private var selecting = false
@@ -120,8 +120,10 @@ struct HomeView: View {
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { kind in
             AddVideoSheet(intent: kind) { close(kind) { filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
         }
-        .fullScreenCover(isPresented: $filming, onDismiss: { if let filmed { self.filmed = nil; start(brief: filmed.script) { filmed.url } } }) {
-            CameraView { filmed = ($0, $1) }
+        .fullScreenCover(isPresented: $filming, onDismiss: { afterFilming?(); afterFilming = nil }) {
+            CameraView { films, script in
+                afterFilming = { start(brief: script, joining: films.dropFirst().map { film in { film } }) { films[0] } }
+            } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.movie]) { result in
             guard case .success(let url) = result else { return }
@@ -162,10 +164,10 @@ struct HomeView: View {
         }
     }
 
-    private func start(brief: String = "", _ load: @escaping Library.Load) {
+    private func start(brief: String = "", joining: [Library.Load] = [], _ load: @escaping Library.Load) {
         importing = Task {
             do {
-                let project = try await library.add(load, brief: brief, manual: intent == .manual)
+                let project = try await library.add(load, brief: brief, joining: joining, manual: intent == .manual)
                 importing = nil
                 describing = intent == .describe
                 path = [project.id]
