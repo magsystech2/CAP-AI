@@ -62,26 +62,60 @@ final class Library {
     private(set) var stage: Stage?
     private let root = URL.applicationSupportDirectory.appending(path: "Projects")
 
+    private(set) var unsaved: Set<UUID> = []
+    var storageNotice: String?
+
     init() {
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        projects = folders.compactMap { folder in
-            guard let data = try? Data(contentsOf: folder.appending(path: "project.json")) else { return nil }
-            return try? JSONDecoder().decode(Project.self, from: data)
-        }.sorted { $0.created > $1.created }
+        // Single exports stay available for ShareLink until the next launch.
+        let temp = FileManager.default.temporaryDirectory
+        if let files = try? FileManager.default.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil) {
+            for file in files where file.pathExtension == "mp4" {
+                let stem = file.deletingPathExtension().lastPathComponent
+                if stem.hasPrefix("CapAI-"), UUID(uuidString: String(stem.dropFirst(6))) != nil {
+                    try? FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            var recovered = 0, unavailable = 0
+            for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
+                do {
+                    let result = try ProjectStore(folder: folder).load()
+                    projects.append(result.project)
+                    if result.recovered { recovered += 1 }
+                } catch { unavailable += 1 }
+            }
+            projects.sort { $0.created > $1.created }
+            var notices: [String] = []
+            if recovered > 0 { notices.append("Recovered \(recovered) from backup. Recent changes may be missing.") }
+            if unavailable > 0 { notices.append("Couldn’t open \(unavailable) project(s). Files were left in place.") }
+            if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
+        } catch { storageNotice = "Couldn’t open your library. Check storage and reopen CapAI." }
     }
 
     func folder(_ project: Project) -> URL { root.appending(path: project.id.uuidString) }
     func poster(_ project: Project) -> URL { folder(project).appending(path: "poster.jpg") }
 
     func save(_ project: Project) {
+        // Keep failed edits in memory so returning to the library doesn't discard them.
         if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
         else { projects.insert(project, at: 0) }
-        try? JSONEncoder().encode(project).write(to: folder(project).appending(path: "project.json"), options: .atomic)
+        do {
+            try ProjectStore(folder: folder(project)).save(project)
+            unsaved.remove(project.id)
+        } catch { unsaved.insert(project.id) }
+    }
+
+    func retrySaves() {
+        for project in projects.filter({ unsaved.contains($0.id) }) { save(project) }
     }
 
     func delete(_ project: Project) {
-        try? FileManager.default.removeItem(at: folder(project))
+        do { try FileManager.default.removeItem(at: folder(project)) }
+        catch { storageNotice = "Couldn’t delete \(project.title). Try again."; return }
+        unsaved.remove(project.id)
         projects.removeAll { $0.id == project.id }
     }
 
@@ -155,8 +189,18 @@ final class Library {
     func duplicate(_ project: Project) {
         var copy = project
         (copy.id, copy.created, copy.exported, copy.title) = (UUID(), .now, nil, project.title + " copy")
-        do { try FileManager.default.copyItem(at: folder(project), to: folder(copy)); save(copy) }
-        catch { try? FileManager.default.removeItem(at: folder(copy)) }
+        let destination = folder(copy)
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: folder(project), includingPropertiesForKeys: nil)
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+            for file in files where !["project.json", "project.previous.json"].contains(file.lastPathComponent) {
+                try FileManager.default.copyItem(at: file, to: destination.appending(path: file.lastPathComponent))
+            }
+            save(copy)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            storageNotice = "Couldn’t duplicate \(project.title). Check available storage."
+        }
     }
 
     // MARK: Export
@@ -165,14 +209,20 @@ final class Library {
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
-        let url = FileManager.default.temporaryDirectory.appending(path: "CapAI cut.mp4")
-        try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
-        return (url, await saveToPhotos(url))
+        let url = ProjectStore.exportURL()
+        do {
+            try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
+            try Task.checkCancellation()
+            return (url, await saveToPhotos(url))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 
     private func saveToPhotos(_ url: URL) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else { return false }
+        guard !Task.isCancelled, status == .authorized || status == .limited else { return false }
         do {
             try await PHPhotoLibrary.shared().performChanges { _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }
             return true
@@ -200,7 +250,9 @@ final class Library {
                 guard !Task.isCancelled, let project = projects.first(where: { $0.id == id }) else { continue }
                 saving?.number = index + 1; saving?.progress = 0
                 do {
-                    let (_, inPhotos) = try await export(project, shortSide: 1080) { self.saving?.progress = $0 }
+                    let (url, inPhotos) = try await export(project, shortSide: 1080) { self.saving?.progress = $0 }
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    guard !Task.isCancelled else { return }
                     guard inPhotos else { saving?.blocked = true; break }
                     var next = project
                     next.exported = .now

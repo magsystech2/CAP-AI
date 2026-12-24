@@ -47,6 +47,23 @@ struct HomeView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top) {
+            if !library.unsaved.isEmpty {
+                HStack {
+                    Text("Unsaved changes. Free up space and retry before closing CapAI.")
+                    Spacer()
+                    Button("Retry") { library.retrySaves() }
+                }
+                .font(.callout).padding().background(Color.brassSoft).foregroundStyle(Color.ink)
+            } else if let notice = library.storageNotice {
+                HStack {
+                    Text(notice)
+                    Spacer()
+                    Button("Dismiss") { library.storageNotice = nil }
+                }
+                .font(.callout).padding().background(Color.brassSoft).foregroundStyle(Color.ink)
+            }
+        }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
