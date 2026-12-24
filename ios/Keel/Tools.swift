@@ -1,0 +1,392 @@
+import AVFoundation
+import KeelCore
+import PhotosUI
+import SwiftUI
+
+/// The frame every tool sheet shares.
+struct ToolSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form { content }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+struct Dial: View {
+    let title: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let shown: String
+    let set: (Double) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent(title, value: shown).font(.subheadline)
+            Slider(value: Binding(get: { value }, set: set), in: range).accessibilityLabel(title).accessibilityValue(shown)
+        }
+    }
+}
+
+// MARK: Scenes
+
+struct SceneSheet: View {
+    let model: EditorModel
+    @State private var picked: PhotosPickerItem?
+    @State private var adding: Task<Void, Never>?
+    @State private var problem: String?
+    @State private var open: Int?
+
+    var body: some View {
+        ToolSheet(title: "Scenes") {
+            Section {
+                ForEach(model.project.scenes) { scene in row(scene) }
+                    .onMove { from, to in model.update { $0.moveScenes(from, to: to) } }
+            } footer: { Text("Hold and drag to reorder. Tap a scene to trim it. To split one, hold a word in the transcript.") }
+            Section {
+                PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
+                    HStack {
+                        Label(adding == nil ? "Add another video" : "Reading your video", systemImage: "plus")
+                        if adding != nil { Spacer(); ProgressView() }
+                    }
+                }
+                .disabled(adding != nil)
+                if model.project.edits.scenes != nil {
+                    Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
+                }
+            } footer: { if let problem { Text(problem) } }
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            (picked, problem) = (nil, nil)
+            adding = Task {
+                do { try await model.append(PickedVideo.load(item)) } catch { if !Task.isCancelled { problem = Library.explain(error) } }
+                adding = nil
+            }
+        }
+        .onDisappear { adding?.cancel() }
+    }
+
+    @ViewBuilder private func row(_ scene: KeelCore.Scene) -> some View {
+        let words = model.project.take.words(in: scene)
+        let kept = words.filter { model.kept.contains($0.id) }
+        let text = (kept.isEmpty ? words : kept).filter { $0.kind == .word }.map(model.edits.text).joined(separator: " ")
+        VStack(alignment: .leading, spacing: 10) {
+            Button { open = open == scene.id ? nil : scene.id } label: {
+                Text(text.isEmpty ? String(format: "No words, %.1f seconds", words.reduce(0) { $0 + $1.length }) : text).lineLimit(2).multilineTextAlignment(.leading).strikethrough(kept.isEmpty)
+                    .foregroundStyle(kept.isEmpty ? Color.muted : Color.ink)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(.rect)
+            }
+            if open == scene.id {
+                trim("Start", scene.trimStart) { step in model.update("trim") { $0.trim(scene.id, start: step) } }
+                trim("End", scene.trimEnd) { step in model.update("trim") { $0.trim(scene.id, end: step) } }
+                HStack {
+                    Button("Play") { if let first = kept.first { model.play(from: first) } }.disabled(kept.isEmpty)
+                    Spacer()
+                    Button(kept.isEmpty ? "Put back" : "Remove scene", role: kept.isEmpty ? nil : .destructive) { model.update { $0.keep(scene, kept.isEmpty) } }
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func trim(_ edge: String, _ now: Double, _ step: @escaping (Double) -> Void) -> some View {
+        Stepper {
+            Text(now == 0 ? "\(edge) as cut" : String(format: now > 0 ? "\(edge) %.1fs shorter" : "\(edge) %.1fs longer", abs(now))).font(.subheadline)
+        } onIncrement: { step(0.1) } onDecrement: { step(-0.1) }
+            .frame(minHeight: 44)
+    }
+}
+
+// MARK: Length
+
+struct LengthSheet: View {
+    let model: EditorModel
+    @State private var working = false
+    @State private var result: String?
+
+    var body: some View {
+        ToolSheet(title: "Length") {
+            Section {
+                LabeledContent("Now", value: clock(model.cutLength))
+                ForEach([15.0, 30, 45, 60], id: \.self) { target in
+                    Button("Fit to \(Int(target)) seconds") {
+                        working = true
+                        Task {
+                            let smart = await model.shorten(to: target)
+                            result = model.cutLength > target + 0.05 ? "This is as short as it goes without cutting your last line or anything locked."
+                                : smart ? "Apple's on-device model chose the lines to keep." : "Kept the opening, the ending and the lines that say the most. This iPhone's AI model isn't available."
+                            working = false
+                        }
+                    }
+                    .disabled(working || model.cutLength <= target)
+                }
+            } footer: { Text("Keel drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
+            if working { HStack { ProgressView(); Text("Choosing lines") } }
+            if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
+        }
+    }
+}
+
+// MARK: Text and stickers
+
+struct OverlaySheet: View {
+    @Bindable var model: EditorModel
+    @State private var photo: PhotosPickerItem?
+    private let stickers = ["🔥", "👇", "✅", "❤️", "😂", "⭐️", "👀", "🛒"]
+
+    var body: some View {
+        ToolSheet(title: "Text and stickers") {
+            if let overlay = model.project.overlays.first(where: { $0.id == model.placing }) { editor(overlay) }
+            else {
+                Section {
+                    Button("Add text", systemImage: "textformat") { add(Overlay(kind: .text, text: "Your text", size: 0.09, start: model.sourceTime)) }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(stickers, id: \.self) { face in
+                                Button(face) { add(Overlay(kind: .sticker, text: face, size: 0.2, start: model.sourceTime)) }
+                                    .font(.title).frame(minWidth: 48, minHeight: 48).accessibilityLabel("Add \(face) sticker")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    PhotosPicker(selection: $photo, matching: .images) { Label("Add a photo or logo", systemImage: "photo") }
+                } footer: { Text("It appears at the playhead. Drag it on the preview to place it.") }
+                if !model.project.overlays.isEmpty {
+                    Section("In this video") {
+                        ForEach(model.project.overlays) { overlay in
+                            Button { show(overlay) } label: {
+                                LabeledContent(overlay.kind == .photo ? "Photo" : overlay.text, value: "at \(clock(model.plan.output(at: overlay.start)))")
+                            }
+                            .tint(Color.ink)
+                        }
+                        .onDelete { rows in model.update { $0.overlays.remove(atOffsets: rows) } }
+                    }
+                }
+            }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+                // Small enough to draw on every frame, and PNG so a logo keeps its clear background.
+                let scale = min(1, 1200 / max(image.size.width, image.size.height))
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                let format = UIGraphicsImageRendererFormat(); format.scale = 1
+                let small = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+                let name = "photo-\(UUID().uuidString).png"
+                guard (try? small.write(to: model.file(name))) != nil else { return }
+                add(Overlay(kind: .photo, file: name, size: 0.35, start: model.sourceTime))
+            }
+        }
+    }
+
+    private func add(_ overlay: Overlay) {
+        model.pause()
+        model.update { $0.overlays.append(overlay) }
+        model.placing = overlay.id
+    }
+
+    private func show(_ overlay: Overlay) {
+        model.pause()
+        model.seek(model.plan.output(at: overlay.start))
+        model.placing = overlay.id
+    }
+
+    private func set(_ id: UUID, _ key: String, _ edit: @escaping (inout Overlay) -> Void) {
+        model.update(key) { project in if let index = project.overlays.firstIndex(where: { $0.id == id }) { edit(&project.overlays[index]) } }
+    }
+
+    private func pick<Value: Hashable & CaseIterable & Identifiable & RawRepresentable>(_ title: String, _ now: Value, _ set: @escaping (Value) -> Void) -> some View
+        where Value.AllCases: RandomAccessCollection, Value.RawValue == String {
+        Picker(title, selection: Binding(get: { now }, set: set)) { ForEach(Value.allCases) { Text($0.rawValue.capitalized).tag($0) } }
+    }
+
+    @ViewBuilder private func editor(_ overlay: Overlay) -> some View {
+        Section {
+            if overlay.kind == .text {
+                TextField("Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), axis: .vertical)
+            }
+            if overlay.kind == .text {
+                pick("Font", overlay.face) { face in set(overlay.id, "face") { $0.face = face } }
+                pick("Color", overlay.color) { color in set(overlay.id, "tint") { $0.color = color } }
+                pick("Background", overlay.back) { back in set(overlay.id, "back") { $0.back = back } }
+            }
+            pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion } }
+            Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.2 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
+            Dial(title: "Height", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))%") { y in set(overlay.id, "height") { $0.y = 1 - y } }
+            Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { $0.length = length } }), in: 0.5...600, step: 0.5)
+            Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { $0.start = now } }
+        } footer: { Text("Drag on the preview to move it.") }
+        Section {
+            Button("Back to the list") { model.placing = nil }
+            Button("Remove", role: .destructive) { model.placing = nil; model.update { $0.overlays.removeAll { $0.id == overlay.id } } }
+        }
+    }
+}
+
+// MARK: Sound
+
+struct SoundSheet: View {
+    let model: EditorModel
+    @State private var choosing = false
+    @State private var recorder: AVAudioRecorder?
+    @State private var startedAt = 0.0
+    @State private var problem: String?
+
+    var body: some View {
+        ToolSheet(title: "Sound") {
+            Section {
+                NavigationLink { EffectList(model: model) } label: { Label("Sound effects", systemImage: "waveform") }.disabled(recorder != nil)
+                Button("Add music from Files", systemImage: "music.note") { choosing = true }.disabled(recorder != nil)
+                Button(recorder == nil ? "Record a voiceover" : "Stop recording", systemImage: recorder == nil ? "mic" : "stop.circle.fill") {
+                    if recorder == nil { Task { await record() } } else { finish() }
+                }
+                .tint(recorder == nil ? Color.brass : .red)
+            } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. Only use music you have the rights to post.") }
+            ForEach(model.project.sounds) { sound in
+                Section(sound.title) {
+                    Dial(title: "Volume", value: sound.volume, range: 0...1, shown: "\(Int(sound.volume * 100))%") { volume in
+                        model.update("volume") { project in
+                            if let index = project.sounds.firstIndex(where: { $0.id == sound.id }) { project.sounds[index].volume = volume }
+                        }
+                    }
+                    Button("Remove", role: .destructive) { model.update { $0.sounds.removeAll { $0.id == sound.id } } }
+                }
+            }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.audio]) { result in
+            guard case .success(let url) = result else { return }
+            problem = nil
+            Task {
+                guard let copy = try? await Task.detached(operation: { [folder = model.file("")] in try copyIn(url, to: folder) }).value,
+                      let tracks = try? await AVURLAsset(url: copy).loadTracks(withMediaType: .audio), !tracks.isEmpty else {
+                    problem = "Keel couldn't use that file. Try an MP3, M4A or WAV."
+                    return
+                }
+                model.update { $0.sounds.append(Sound(kind: .music, title: url.deletingPathExtension().lastPathComponent, file: copy.lastPathComponent, volume: 0.15)) }
+            }
+        }
+        .interactiveDismissDisabled(recorder != nil)
+        .onDisappear { if recorder != nil { finish() } }
+    }
+
+    private func record() async {
+        guard await AVAudioApplication.requestRecordPermission() else {
+            problem = "Keel can't use the microphone. Allow it in Settings, under Keel."
+            return
+        }
+        problem = nil
+        let session = AVAudioSession.sharedInstance()
+        let url = model.file("voice-\(UUID().uuidString).m4a")
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try session.setActive(true)
+            let new = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 1])
+            startedAt = model.sourceTime
+            guard new.record() else { throw MediaError.unreadable }
+            recorder = new
+            // The picture plays silently so the voice can follow it.
+            model.player.isMuted = true
+            if !model.isPlaying { model.toggle() }
+        } catch {
+            try? session.setCategory(.playback, mode: .moviePlayback)
+            problem = "Recording didn't start. Close other apps that use the microphone, then try again."
+        }
+    }
+
+    private func finish() {
+        guard let recorder else { return }
+        let length = recorder.currentTime
+        recorder.stop()
+        self.recorder = nil
+        model.pause()
+        model.player.isMuted = false
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        guard length > 0.3 else { return }
+        model.update { $0.sounds.append(Sound(kind: .voice, title: "Voiceover", file: recorder.url.lastPathComponent, volume: 1, start: startedAt)) }
+    }
+}
+
+struct EffectList: View {
+    let model: EditorModel
+    @State private var player: AVAudioPlayer?
+    @State private var added: Effect?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Effect.allCases) { effect in
+                    HStack {
+                        Button(effect.rawValue.capitalized, systemImage: "play.circle") { hear(effect) }
+                            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(.rect)
+                        Button(added == effect ? "Added" : "Add") { add(effect) }
+                            .fontWeight(.medium).frame(minWidth: 60, minHeight: 44).accessibilityLabel("Add \(effect.rawValue)")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            } footer: { Text("Tap a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
+        }
+        .navigationTitle("Sound effects").navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.pause() }
+    }
+
+    private func hear(_ effect: Effect) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(effect.rawValue).wav")
+        guard (try? effect.write(to: url)) != nil else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.play()
+    }
+
+    private func add(_ effect: Effect) {
+        let name = "effect-\(effect.rawValue).wav", url = model.file(name)
+        if !FileManager.default.fileExists(atPath: url.path) { guard (try? effect.write(to: url)) != nil else { return } }
+        let now = model.sourceTime
+        model.update { $0.sounds.append(Sound(kind: .effect, title: effect.rawValue.capitalized, file: name, volume: 0.6, start: now)) }
+        added = effect
+    }
+}
+
+// MARK: Look
+
+struct LookSheet: View {
+    let model: EditorModel
+
+    var body: some View {
+        let finish = model.project.finish
+        ToolSheet(title: "Look") {
+            Section {
+                Picker("Zoom", selection: bind(\.zoom)) {
+                    Text("Off").tag(Finish.Zoom.off); Text("Punch").tag(Finish.Zoom.punch); Text("Smooth").tag(Finish.Zoom.smooth)
+                    Text("Push in").tag(Finish.Zoom.push); Text("Punch and push").tag(Finish.Zoom.both)
+                }
+                if finish.zoom != .off { Toggle("Stronger zoom", isOn: bind(\.strongZoom)) }
+                Picker("Shape", selection: bind(\.shape)) { ForEach(Finish.Shape.allCases) { Text($0.rawValue).tag($0) } }
+                if finish.shape != .original { Toggle("Show the whole picture, with bars", isOn: bind(\.whole)) }
+                Toggle("Mirror", isOn: bind(\.mirror))
+            } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.") }
+            Section {
+                Dial(title: "Speed", value: finish.speed, range: 0.5...2, shown: String(format: "%.2f×", finish.speed)) { speed in
+                    model.update("speed") { $0.finish.speed = (speed * 20).rounded() / 20 }
+                }
+            }
+            Section("Color") {
+                Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
+                Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
+                Dial(title: "Color strength", value: finish.saturation, range: 0...2, shown: "\(Int(((finish.saturation - 1) * 100).rounded()))") { value in model.update("color") { $0.finish.saturation = value } }
+                Button("Reset color") { model.update { ($0.finish.brightness, $0.finish.contrast, $0.finish.saturation) = (0, 1, 1) } }
+                    .disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
+            }
+        }
+    }
+
+    private func bind<Value>(_ path: WritableKeyPath<Finish, Value>) -> Binding<Value> {
+        Binding(get: { model.project.finish[keyPath: path] }, set: { value in model.update { $0.finish[keyPath: path] = value } })
+    }
+}

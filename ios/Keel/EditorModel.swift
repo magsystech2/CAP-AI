@@ -1,0 +1,275 @@
+import AVFoundation
+import KeelCore
+import SwiftUI
+
+@MainActor @Observable
+final class EditorModel {
+    struct Line: Identifiable { var id: Int; var number: Int; var words: [Word] }
+    enum Export: Equatable { case idle, working(Double), done(URL, inPhotos: Bool), failed(String) }
+
+    private(set) var project: Project
+    private(set) var plan = CutPlan(pieces: [])
+    private(set) var kept: Set<Int> = []
+    private(set) var lines: [Line] = []
+    /// The picture's shape in the preview.
+    private(set) var frame: CGSize
+    /// The text or sticker being placed by dragging on the preview.
+    var placing: UUID?
+    /// True while a finger moves the timeline.
+    var scrubbing = false
+    let player = AVPlayer()
+    var showsCut = true { didSet { if showsCut != oldValue { rebuild(from: sourceTime) } } }
+    private(set) var isPlaying = false
+    private(set) var time = 0.0
+    private(set) var length = 0.0
+    private(set) var current: Int?
+    private(set) var problem: String?
+    private(set) var export = Export.idle
+
+    private let library: Library
+    /// What the preview holds now: the cut, or the original.
+    private(set) var playing = CutPlan(pieces: [])
+    private(set) var thumbs: [(time: Double, image: Image)] = []
+    private var thumbed = 0
+    private var history: [Project] = []
+    private var undone: [Project] = []
+    private var lastChange: (key: String, at: Date)?
+    private var building: Task<Void, Never>?
+    private var exporting: Task<Void, Never>?
+    @ObservationIgnored private var observers: [Any] = []
+
+    init(project: Project, library: Library) {
+        self.project = project
+        self.library = library
+        frame = CGSize(width: project.clips[0].info.width, height: project.clips[0].info.height)
+        refresh()
+    }
+
+    var edits: Edits { project.edits }
+    var cutLength: Double { plan.length }
+    var rawLength: Double { project.original.length }
+    var canUndo: Bool { !history.isEmpty }
+    var canRedo: Bool { !undone.isEmpty }
+
+    /// "3 pauses, 2 fillers", for the line under the length.
+    var removed: String {
+        let gone = project.take.words.filter { !kept.contains($0.id) }
+        let retakes = project.scenes.filter { scene in gone.contains { $0.auto == .retake && $0.id >= scene.first && $0.id <= scene.last } }.count
+        return [(gone.filter { $0.kind == .pause }.count, "pause"), (gone.filter { $0.auto == .filler }.count, "filler"), (retakes, "retake")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }.joined(separator: ", ")
+    }
+    /// The moment of the source under the playhead.
+    var sourceTime: Double { playing.source(at: time) }
+
+    private func refresh() {
+        plan = project.plan
+        let take = project.take
+        kept = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
+        lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1)) }
+    }
+
+    func open() {
+        guard observers.isEmpty else { return }
+        observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] now in
+            MainActor.assumeIsolated { self?.tick(now.seconds) }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            MainActor.assumeIsolated {
+                guard let self, item === self.player.currentItem else { return }
+                self.isPlaying = false
+            }
+        })
+        rebuild(from: nil)
+        loadThumbs()
+    }
+
+    func close() {
+        player.pause()
+        isPlaying = false
+        if let clock = observers.first { player.removeTimeObserver(clock) }
+        if observers.count > 1 { NotificationCenter.default.removeObserver(observers[1]) }
+        observers = []
+        building?.cancel()
+        exporting?.cancel()
+    }
+
+    private func tick(_ seconds: Double) {
+        guard seconds.isFinite, building == nil else { return }
+        time = min(seconds, length)
+        let at = sourceTime
+        let next = project.take.words.last { $0.start <= at + 0.02 }?.id
+        if next != current { current = next }
+    }
+
+    func pause() { player.pause(); isPlaying = false }
+
+    func toggle() {
+        if isPlaying { pause(); return }
+        if time >= length - 0.05 { seek(0) }
+        player.play()
+        isPlaying = true
+    }
+
+    func seek(_ to: Double) {
+        time = min(max(0, to), length)
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func play(from word: Word) {
+        seek(playing.output(at: word.start))
+        if !isPlaying { toggle() }
+    }
+
+    // MARK: Editing
+
+    /// Every edit goes through here, so everything can be undone. Changes that share a key, like one drag of a slider, undo together.
+    func update(_ key: String? = nil, _ edit: (inout Project) -> Void) {
+        let before = project
+        edit(&project)
+        guard project != before else { return }
+        if let key, let last = lastChange, last.key == key, Date.now.timeIntervalSince(last.at) < 1 {} else { history.append(before) }
+        lastChange = key.map { ($0, .now) }
+        undone = []
+        changed()
+    }
+
+    func change(_ edit: (inout Edits) -> Void) { update { edit(&$0.edits) } }
+
+    func undo() {
+        guard let last = history.popLast() else { return }
+        undone.append(project)
+        project = last
+        lastChange = nil
+        changed()
+    }
+
+    func redo() {
+        guard let next = undone.popLast() else { return }
+        history.append(project)
+        project = next
+        lastChange = nil
+        changed()
+    }
+
+    var canSplit: Bool { showsCut && current.map { id in !lines.contains { $0.id == id } } ?? false }
+    func split() { if canSplit, let current { update { $0.split(at: current) } } }
+
+    /// Puts back everything cut between two source moments.
+    func restore(_ gap: Span) {
+        // Work this out first: the project can't be read while it is being changed.
+        let back = project.take.words.filter { word in
+            let middle = (word.start + word.end) / 2
+            return !kept.contains(word.id) && middle > gap.start && middle < gap.end
+        }.map(\.id)
+        change { edits in for id in back { edits.keep[id] = true } }
+    }
+
+    private func loadThumbs() {
+        let clips = Array(project.clips.enumerated().dropFirst(thumbed))
+        guard !clips.isEmpty else { return }
+        thumbed = project.clips.count
+        Task {
+            for (_, clip) in clips {
+                let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file(clip.file)))
+                maker.appliesPreferredTrackTransform = true
+                maker.maximumSize = CGSize(width: 160, height: 160)
+                (maker.requestedTimeToleranceBefore, maker.requestedTimeToleranceAfter) = (CMTime(value: 1, timescale: 2), CMTime(value: 1, timescale: 2))
+                let step = max(0.75, clip.info.duration / 100)
+                let times = stride(from: step / 2, to: clip.info.duration, by: step).map { CMTime(seconds: $0, preferredTimescale: 600) }
+                for await result in maker.images(for: times) {
+                    if case .success(let asked, let image, _) = result { thumbs.append((clip.start + asked.seconds, Image(decorative: image, scale: 1))) }
+                }
+            }
+        }
+    }
+
+    private func changed() {
+        if case .working = export {} else { export = .idle }
+        project.exported = nil
+        loadThumbs()
+        let at = sourceTime
+        refresh()
+        library.save(project)
+        rebuild(from: at, wait: true)
+    }
+
+    func append(_ load: @escaping Library.Load) async throws {
+        let read = try await library.read(load, for: project)
+        update { $0.add(read.clip, read.take); $0.hasTranscript = $0.hasTranscript || read.heard }
+    }
+
+    func readAgain() async {
+        guard let next = try? await library.readAgain(project) else { return }
+        update { $0 = next }
+    }
+
+    /// Returns whether Apple's model picked the lines.
+    func shorten(to seconds: Double) async -> Bool {
+        let result = await Shortener.fit(project, to: seconds)
+        change { $0 = result.edits }
+        return result.smart
+    }
+
+    func file(_ name: String) -> URL { library.folder(project).appending(path: name) }
+
+    private func rebuild(from source: Double?, wait: Bool = false) {
+        building?.cancel()
+        building = Task {
+            if wait { try? await Task.sleep(for: .milliseconds(200)) }
+            guard !Task.isCancelled else { return }
+            let next = showsCut ? plan : project.original
+            guard !next.pieces.isEmpty else {
+                player.replaceCurrentItem(with: nil)
+                (playing, length, time, isPlaying, building) = (next, 0, 0, false, nil)
+                problem = "Everything is cut. Tap a word to bring it back."
+                return
+            }
+            do {
+                let folder = library.folder(project)
+                let video = try await CutVideo.build(project, plan: next, folder: folder,
+                                                     painter: showsCut ? CaptionPainter(project, plan: next, folder: folder) : CaptionPainter(),
+                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720)
+                guard !Task.isCancelled else { return }
+                playing = next
+                frame = video.size
+                length = video.duration
+                problem = nil
+                player.replaceCurrentItem(with: video.item())
+                seek(source.map(next.output) ?? 0)
+                if isPlaying { player.play() }
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = "The preview couldn't be built. Go back and open this cut again."
+            }
+            building = nil
+        }
+    }
+
+    // MARK: Export
+
+    /// The shorter side of the sharpest clip, which decides whether 4K is worth offering.
+    var sharpest: Double { project.clips.map { min($0.info.width, $0.info.height) }.max() ?? 1080 }
+
+    func startExport(shortSide: Double) {
+        if case .working = export { return }
+        player.pause()
+        isPlaying = false
+        export = .working(0)
+        exporting = Task {
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
+            do {
+                let (url, inPhotos) = try await library.export(project, shortSide: shortSide) { done in
+                    if case .working = self.export { self.export = .working(done) }
+                }
+                if inPhotos { project.exported = .now; library.save(project) }
+                export = .done(url, inPhotos: inPhotos)
+            } catch is CancellationError { export = .idle } catch {
+                export = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func cancelExport() { exporting?.cancel(); export = .idle }
+}

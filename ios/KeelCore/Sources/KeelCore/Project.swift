@@ -1,0 +1,257 @@
+import Foundation
+
+public struct Overlay: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case text, sticker, photo }
+    public var id = UUID()
+    public var kind: Kind
+    public var text = ""
+    public var file: String?
+    /// The middle, from the top left, as a share of the picture.
+    public var x = 0.5
+    public var y = 0.2
+    /// Share of the picture's short side.
+    public var size: Double
+    /// The source moment it appears at, so it stays with the words when the cut changes.
+    public var start: Double
+    public var length = 3.0
+    public var face = Face.clean
+    public var color = Tint.white
+    public var back = Back.shadow
+    public var motion = Motion.none
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(UUID.self, forKey: .id)
+        kind = try box.decode(Kind.self, forKey: .kind)
+        text = try box.decodeIfPresent(String.self, forKey: .text) ?? ""
+        file = try box.decodeIfPresent(String.self, forKey: .file)
+        x = try box.decode(Double.self, forKey: .x)
+        y = try box.decode(Double.self, forKey: .y)
+        size = try box.decode(Double.self, forKey: .size)
+        start = try box.decode(Double.self, forKey: .start)
+        length = try box.decode(Double.self, forKey: .length)
+        face = try box.decodeIfPresent(Face.self, forKey: .face) ?? .clean
+        color = try box.decodeIfPresent(Tint.self, forKey: .color) ?? .white
+        back = try box.decodeIfPresent(Back.self, forKey: .back) ?? .shadow
+        motion = try box.decodeIfPresent(Motion.self, forKey: .motion) ?? .none
+    }
+
+    public init(kind: Kind, text: String = "", file: String? = nil, size: Double, start: Double) {
+        self.kind = kind; self.text = text; self.file = file; self.size = size; self.start = start
+    }
+}
+
+public enum Face: String, Codable, CaseIterable, Identifiable, Sendable {
+    case clean, rounded, serif, poster, typed
+    public var id: Self { self }
+}
+
+public enum Tint: String, Codable, CaseIterable, Identifiable, Sendable {
+    case white, black, yellow, red, green, blue, pink
+    public var id: Self { self }
+    public var rgb: (Double, Double, Double) {
+        switch self {
+        case .white: (1, 1, 1); case .black: (0.07, 0.07, 0.07); case .yellow: (1, 0.84, 0.2); case .red: (1, 0.27, 0.23)
+        case .green: (0.35, 0.9, 0.45); case .blue: (0.35, 0.68, 1); case .pink: (1, 0.5, 0.75)
+        }
+    }
+}
+
+public enum Back: String, Codable, CaseIterable, Identifiable, Sendable {
+    case shadow, outline, dark, light
+    public var id: Self { self }
+}
+
+public enum Motion: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none, fade, pop, rise
+    public var id: Self { self }
+}
+
+public struct Sound: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case music, voice, effect }
+    public var id = UUID()
+    public var kind: Kind
+    public var title: String
+    public var file: String
+    public var volume: Double
+    /// Music covers the whole cut. Voiceovers and effects start at this source moment.
+    public var start = 0.0
+    public init(kind: Kind, title: String, file: String, volume: Double, start: Double = 0) {
+        self.kind = kind; self.title = title; self.file = file; self.volume = volume; self.start = start
+    }
+}
+
+public struct Finish: Codable, Equatable, Sendable {
+    public enum Zoom: String, Codable, CaseIterable, Identifiable, Sendable {
+        case off, punch, smooth, push, both
+        public var id: Self { self }
+    }
+    public enum Shape: String, Codable, CaseIterable, Identifiable, Sendable {
+        case original = "Original", tall = "9:16", portrait = "4:5", square = "1:1", wide = "16:9"
+        public var id: Self { self }
+        var ratio: Double? { switch self { case .original: nil; case .tall: 9 / 16; case .portrait: 4 / 5; case .square: 1; case .wide: 16 / 9 } }
+    }
+    public var zoom = Zoom.off
+    public var strongZoom = false
+    public var shape = Shape.original
+    /// Fits the whole picture inside the shape, with bars, in place of filling it.
+    public var whole = false
+    public var mirror = false
+    public var speed = 1.0
+    public var brightness = 0.0
+    public var contrast = 1.0
+    public var saturation = 1.0
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        // Version 0.2 had one zoom, named by its strength.
+        let zoom = try box.decodeIfPresent(String.self, forKey: .zoom) ?? "off"
+        self.zoom = Zoom(rawValue: zoom) ?? (zoom == "gentle" || zoom == "strong" ? .punch : .off)
+        strongZoom = try box.decodeIfPresent(Bool.self, forKey: .strongZoom) ?? (zoom == "strong")
+        shape = try box.decodeIfPresent(Shape.self, forKey: .shape) ?? .original
+        whole = try box.decodeIfPresent(Bool.self, forKey: .whole) ?? false
+        mirror = try box.decodeIfPresent(Bool.self, forKey: .mirror) ?? false
+        speed = try box.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+        brightness = try box.decodeIfPresent(Double.self, forKey: .brightness) ?? 0
+        contrast = try box.decodeIfPresent(Double.self, forKey: .contrast) ?? 1
+        saturation = try box.decodeIfPresent(Double.self, forKey: .saturation) ?? 1
+    }
+
+    /// How far in the picture is, `at` seconds into a shot. `near` shots are the closer half of a punch.
+    func scale(near: Bool, wasNear: Bool, at: Double, length: Double) -> Double {
+        let amount = strongZoom ? 0.22 : 0.1
+        let ease = { (share: Double) in let x = min(1, max(0, share)); return x * x * (3 - 2 * x) }
+        switch zoom {
+        case .off: return 1
+        case .punch: return near ? 1 + amount : 1
+        case .smooth:
+            let from = wasNear ? amount : 0, to = near ? amount : 0
+            return 1 + from + (to - from) * ease(at / 0.45)
+        case .push: return 1 + amount * min(1, max(0, at / max(length, 2.5)))
+        case .both: return (near ? 1 + amount : 1) * (1 + amount * 0.6 * min(1, max(0, at / max(length, 2.5))))
+        }
+    }
+}
+
+public struct Project: Codable, Identifiable, Equatable, Sendable {
+    public var id = UUID()
+    public var title: String
+    public var created = Date.now
+    public var clips: [Clip]
+    public var take: Take
+    public var edits = Edits()
+    public var look = CaptionLook()
+    public var overlays: [Overlay] = []
+    public var sounds: [Sound] = []
+    public var finish = Finish()
+    /// False when speech could not be read, so only pauses are marked.
+    public var hasTranscript: Bool
+    /// False on phones whose speech model leaves out "um" and "uh".
+    public var hearsFillers: Bool
+    /// When this version was last saved to Photos.
+    public var exported: Date?
+
+    public init(title: String, clip: Clip, take: Take, hasTranscript: Bool, hearsFillers: Bool) {
+        self.title = title; clips = [clip]; self.take = take; self.hasTranscript = hasTranscript; self.hearsFillers = hearsFillers
+    }
+
+    private enum OldKeys: String, CodingKey { case file, info }
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(UUID.self, forKey: .id)
+        title = try box.decode(String.self, forKey: .title)
+        created = try box.decode(Date.self, forKey: .created)
+        take = try box.decode(Take.self, forKey: .take)
+        if let clips = try box.decodeIfPresent([Clip].self, forKey: .clips) { self.clips = clips } else {
+            // Version 0.1 held a single video.
+            let old = try decoder.container(keyedBy: OldKeys.self)
+            clips = [Clip(file: try old.decode(String.self, forKey: .file), info: try old.decode(SourceInfo.self, forKey: .info))]
+        }
+        edits = try box.decodeIfPresent(Edits.self, forKey: .edits) ?? Edits()
+        look = try box.decodeIfPresent(CaptionLook.self, forKey: .look) ?? CaptionLook()
+        overlays = try box.decodeIfPresent([Overlay].self, forKey: .overlays) ?? []
+        sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
+        finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
+        hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
+        hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
+        exported = try box.decodeIfPresent(Date.self, forKey: .exported)
+    }
+
+    public var plan: CutPlan { take.plan(edits, clips: clips, speed: finish.speed) }
+    public var original: CutPlan { CutPlan(pieces: clips.enumerated().map { Piece(clip: $0, span: Span($1.start, $1.end)) }) }
+    public var scenes: [Scene] { take.scenes(edits, clips: clips) }
+
+    /// The first words that play, as a name.
+    public var openingWords: String? {
+        let kept = take.kept(edits)
+        let words = take.words.indices.filter { kept[$0] && take.words[$0].kind == .word }.prefix(6).map { edits.text(take.words[$0]) }
+        guard words.count >= 2 else { return nil }
+        return words.joined(separator: " ").trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",.!?")))
+    }
+
+    /// Rewrites one caption. Words map one to one; extra words join the last, and missing ones go blank. The cut stays the same.
+    public mutating func rewrite(_ ids: [Int], as line: String) {
+        let new = line.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !ids.isEmpty, !new.isEmpty else { return }
+        for (index, id) in ids.enumerated() {
+            guard let word = take.words.first(where: { $0.id == id }) else { continue }
+            let text = index == ids.count - 1 ? new.dropFirst(index).joined(separator: " ") : index < new.count ? new[index] : ""
+            edits.fixed[id] = text == word.text ? nil : text
+        }
+    }
+
+    public mutating func add(_ clip: Clip, _ other: Take) {
+        let start = clips.last?.end ?? 0
+        // The next clip begins exactly where the last one ends, whatever rounding the audio length had.
+        take.duration = start
+        let count = take.words.count
+        take.append(other)
+        var clip = clip
+        clip.start = start
+        clips.append(clip)
+        if edits.scenes != nil {
+            let added = Set(take.words[count...].map(\.id))
+            edits.scenes! += take.filmedScenes(clips: clips).filter { added.contains($0.first) }
+        }
+    }
+
+    // MARK: Scenes
+
+    public mutating func moveScenes(_ from: IndexSet, to: Int) {
+        var list = scenes
+        let moved = from.map { list[$0] }
+        let target = to - from.filter { $0 < to }.count
+        for index in from.reversed() { list.remove(at: index) }
+        list.insert(contentsOf: moved, at: target)
+        edits.scenes = list
+    }
+
+    /// Starts a new scene at this word.
+    public mutating func split(at word: Int) {
+        var list = scenes
+        guard let index = list.firstIndex(where: { word > $0.first && word <= $0.last }) else { return }
+        var tail = Scene(word, list[index].last)
+        tail.trimEnd = list[index].trimEnd
+        list[index].last = word - 1
+        list[index].trimEnd = 0
+        list.insert(tail, at: index + 1)
+        edits.scenes = list
+    }
+
+    public mutating func trim(_ scene: Int, start: Double = 0, end: Double = 0) {
+        var list = scenes
+        guard let index = list.firstIndex(where: { $0.id == scene }) else { return }
+        list[index].trimStart = ((list[index].trimStart + start) * 100).rounded() / 100
+        list[index].trimEnd = ((list[index].trimEnd + end) * 100).rounded() / 100
+        edits.scenes = list
+    }
+
+    public mutating func keep(_ scene: Scene, _ kept: Bool) {
+        for word in take.words(in: scene) where !edits.locked.contains(word.id) { edits.keep[word.id] = kept ? nil : false }
+        // Bringing back a scene the machine cut has to win over its marks.
+        if kept, !take.words(in: scene).contains(where: { $0.kind != .pause && !edits.dropsByItself($0) }) {
+            for word in take.words(in: scene) where word.kind != .pause && word.auto != .filler { edits.keep[word.id] = true }
+        }
+    }
+}

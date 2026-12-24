@@ -1,0 +1,236 @@
+import Foundation
+import Testing
+@testable import KeelCore
+
+/// One word every 0.3s. "|" is a one-second pause.
+func say(_ line: String) -> Take {
+    var at = 0.0
+    var timed: [WordTimes.Timed] = []
+    for text in line.split(separator: " ") {
+        if text != "|" { timed.append(.init(text: String(text), start: at, end: at + 0.3)) }
+        at += text == "|" ? 1 : 0.3
+    }
+    return Take(words: WordTimes.words(timed, duration: at), duration: at)
+}
+func marked(_ line: String, _ reason: Reason) -> String {
+    say(line).words.filter { $0.auto == reason && $0.kind == .word }.map(\.text).joined(separator: " ")
+}
+
+@Test func fillersComeFromTheClosedList() {
+    #expect(marked("Um, so I like, you know, uh hmm it", .filler) == "Um, uh hmm")
+}
+
+@Test(arguments: [
+    ("this bottle keeps water cold all day long", ""),
+    ("very very good and very very cold", ""),
+    ("It's really light. | its really light so I take it", "It's really light."),
+    ("it does not leak at all | it does not leak", "it does not leak at all"),
+    ("the first thing I love is that it keeps | the first thing I love is that it keeps water cold", "the first thing I love is that it keeps"),
+    ("it keeps water it keeps water it keeps water cold", "it keeps water it keeps water"),
+    ("the lid um wait let me start again | the lid seals tight", "the lid wait let me start again"),
+    ("wait until you see the lid", ""),
+    ("the first tip is to use light near a window. The second tip is to hold steady", ""),
+    ("I want one for home then we drove to work and I want one there", ""),
+    ("I want one for home then we drove to work. | I want one for home and more", "I want one for home"),
+]) func retakes(line: String, expected: String) { #expect(marked(line, .retake) == expected) }
+
+func project(_ line: String) -> Project { project(say(line)) }
+func project(_ take: Take) -> Project {
+    // 1000 fps keeps frame rounding out of the way.
+    Project(title: "t", clip: Clip(file: "a.mov", info: SourceInfo(duration: take.duration, width: 1080, height: 1920, fps: 1000)), take: take, hasTranscript: true, hearsFillers: true)
+}
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.0021 }
+func captionWords(_ project: Project) -> [String] { project.captions(project.plan).flatMap(\.parts).map(\.text) }
+
+@Test func pausesAreShortenedNotRemoved() {
+    let it = project("look | here"), pieces = it.plan.pieces, pause = it.take.words[1]
+    #expect(pieces.count == 2)
+    #expect(near(pieces[0].span.end, pause.start + 0.1) && near(pieces[1].span.start, pause.end - 0.1))
+}
+
+@Test func lockAndTightnessAndTaps() {
+    let take = say("look | um here")
+    var edits = Edits()
+    let pause = take.words[1], um = take.words[2]
+    edits.toggle(um, kept: edits.keeps(um))
+    #expect(edits.keeps(um))
+    edits.tightness = .tight
+    #expect(edits.keeps(um)) // a person's choice survives a new tightness
+    edits.toggle(um, kept: edits.keeps(um))
+    #expect(edits.keep.isEmpty)
+    edits.locked.insert(pause.id)
+    edits.toggle(pause, kept: true)
+    for level in Tightness.allCases { edits.tightness = level; #expect(edits.keeps(pause)) }
+}
+
+@Test func fixingAWordChangesTextOnly() {
+    var it = project("this is keal | it cuts")
+    let before = it.plan
+    it.edits.fixed[2] = "Keel"
+    #expect(it.plan == before)
+    #expect(captionWords(it) == ["this", "is", "Keel", "it", "cuts"])
+}
+
+@Test func droppedWordsNeverReachCaptions() {
+    let it = project("um the lid | the lid seals tight today for real friends")
+    let plan = it.plan, captions = it.captions(plan)
+    #expect(!captionWords(it).contains("um"))
+    #expect(captions.allSatisfy { $0.parts.count <= 5 && $0.end <= plan.length + 1e-6 })
+    #expect(zip(captions, captions.dropFirst()).allSatisfy { $0.end <= $1.start + 1e-9 })
+}
+
+@Test func clocksRoundTrip() {
+    let plan = CutPlan(pieces: [Piece(clip: 0, span: Span(4, 6)), Piece(clip: 0, span: Span(1, 2))])
+    #expect(plan.output(at: 5) == 1 && plan.output(at: 1.5) == 2.5 && plan.output(at: 3) == 0)
+    #expect(plan.source(at: 0.5) == 4.5 && plan.source(at: 2.5) == 1.5)
+    for hair in [-0.0001, 0, 0.0001] { #expect(near(plan.output(at: plan.source(at: 2 + hair)), 2)) } // stays put at a join
+    let fast = CutPlan(pieces: plan.pieces, speed: 2)
+    #expect(fast.length == 1.5 && fast.output(at: 5) == 0.5 && fast.source(at: 0.5) == 5)
+}
+
+@Test func aShortPauseGoesWithTheWordsAroundIt() {
+    let timed: [WordTimes.Timed] = [.init(text: "um", start: 0, end: 0.3), .init(text: "um", start: 0.7, end: 1), .init(text: "look", start: 1, end: 1.5)]
+    var it = project(Take(words: WordTimes.words(timed, duration: 1.5), duration: 1.5))
+    #expect(it.plan.pieces.map(\.span) == [Span(1, 1.5)])
+    let pause = it.take.words[1]
+    it.edits.toggle(pause, kept: it.take.kept(it.edits)[1])
+    #expect(it.take.kept(it.edits) == [false, true, false, true])
+}
+
+@Test func scenesMoveSplitAndTrim() {
+    var it = project("one two | three four | five six")
+    let length = it.plan.length
+    #expect(it.scenes.count == 3)
+    it.moveScenes(IndexSet(integer: 2), to: 0)
+    #expect(captionWords(it) == ["five", "six", "one", "two", "three", "four"])
+    #expect(near(it.plan.length, length))
+    it.split(at: it.take.words.first { $0.text == "two" }!.id)
+    #expect(it.scenes.count == 4 && near(it.plan.length, length))
+    it.moveScenes(IndexSet(integer: 2), to: 4)
+    #expect(captionWords(it) == ["five", "six", "one", "three", "four", "two"])
+    it.trim(it.scenes[0].id, start: 0.1)
+    #expect(near(it.plan.length, length - 0.1))
+}
+
+@Test func aSceneCanGoAndComeBack() {
+    var it = project("one two | three four"); let full = it.plan
+    it.keep(it.scenes[0], false)
+    #expect(captionWords(it) == ["three", "four"])
+    it.keep(it.scenes[0], true)
+    #expect(it.plan == full)
+    var bad = project("the first thing I love is that it keeps | the first thing I love is that it keeps water cold")
+    bad.keep(bad.scenes[0], true)
+    #expect(captionWords(bad).filter { $0 == "love" }.count == 2)
+}
+
+@Test func anotherClipJoinsTheEnd() {
+    var it = project("one two | three"); let first = it.plan.length
+    it.moveScenes(IndexSet(integer: 1), to: 0)
+    let more = say("four | five")
+    it.add(Clip(file: "b.mov", info: SourceInfo(duration: more.duration, width: 1920, height: 1080, fps: 1000)), more)
+    #expect(captionWords(it) == ["three", "one", "two", "four", "five"])
+    #expect(it.plan.pieces.map(\.clip) == [0, 0, 1, 1])
+    #expect(near(it.plan.length, first + project(more).plan.length))
+    #expect(Set(it.take.words.map(\.id)).count == it.take.words.count)
+}
+
+@Test func shorteningKeepsTheHookAndLocks() {
+    var it = project("Stop scrolling now. | this lid is very nice. | my bag stays nice again. | the link is below.")
+    let lines = it.take.sentences(it.edits, clips: it.clips)
+    #expect(lines.count == 4)
+    let texts = lines.map { $0.map(\.text).joined(separator: " ") }
+    it.edits.locked.insert(lines[2].first!.id)
+    it.edits = Shortener.choose(it, lines: lines, order: Shortener.guess(texts), target: it.plan.length - 0.5)
+    let said = captionWords(it).joined(separator: " ")
+    #expect(said.contains("Stop scrolling") && said.contains("link is below") && said.contains("nice again") && !said.contains("very nice"))
+}
+
+@Test func aShotIsWhatTalkingIsNot() {
+    let talk = [Sight.Seen](repeating: .init(face: true, hand: false), count: 4)
+    #expect(Sight.isShot([.init(face: true, hand: true), .init(face: true, hand: true), .init(face: true, hand: false)], usual: talk))
+    #expect(Sight.isShot([.init(face: false, hand: false), .init(face: false, hand: false)], usual: talk))
+    #expect(!Sight.isShot(talk, usual: talk))
+    #expect(!Sight.isShot([.init(face: false, hand: false), .init(face: false, hand: false)], usual: []))
+}
+
+@Test func projectsFromTheFirstVersionStillOpen() throws {
+    let old = """
+    {"id":"6F1C4E0E-7C0B-4E0E-9A55-0D7F2E1B0C11","title":"Take","created":0,"file":"source.mov","info":{"duration":1,"width":1080,"height":1920,"fps":30},
+     "take":{"duration":1,"words":[{"id":0,"text":"hi","start":0,"end":1,"kind":"word"}]},"edits":{"tightness":"tight","keep":{"0":true},"locked":[0],"fixed":{"0":"Hi"}},
+     "look":{"style":"pop","place":"top","size":"large"},"hasTranscript":true,"hearsFillers":true}
+    """
+    let it = try JSONDecoder().decode(Project.self, from: Data(old.utf8))
+    #expect(it.clips.first?.file == "source.mov" && it.edits.tightness == .tight && it.edits.text(it.take.words[0]) == "Hi" && it.look.style == .pop)
+    #expect(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(it)) == it)
+}
+
+func tones(noise: Float) -> [Float] {
+    var seed: UInt64 = 1
+    return (0..<64000).map { index in
+        seed = seed * 16807 % 2147483647
+        let at = Float(index) / 16000
+        let hiss = (Float(seed) / 2147483648 - 0.5) * noise
+        return hiss + ((at > 0.5 && at < 1.5) || (at > 2.5 && at < 3.5) ? 0.3 * sinf(at * 2 * .pi * 400) : 0)
+    }
+}
+
+@Test(arguments: [0, 0.01, 0.03] as [Float]) func roomToneDoesNotHideAPause(noise: Float) {
+    let sounds = WordTimes.findSounds(tones(noise: noise), rate: 16000)
+    #expect(sounds.count == 2)
+    #expect(abs(sounds[0].end - 1.5) < 0.03 && abs(sounds[1].start - 2.5) < 0.03)
+}
+
+@Test func strayWordsGoAndUnheardSoundsShow() {
+    let placed = WordTimes.place([RawWord("a", 1), RawWord("b", 1.5), RawWord("c", 4.1), RawWord("ghost", 7)],
+                                 on: [Span(1, 2), Span(4, 5), Span(9, 9.5)])
+    #expect(placed.map(\.text) == ["a", "b", "c", ""])
+    #expect(placed.map(\.start) == [1, 1.5, 4, 9])
+}
+
+@Test func emptyAudioIsSafe() {
+    #expect(WordTimes.take(raw: [], pcm: [], rate: 16000).words.isEmpty)
+    #expect(!WordTimes.take(raw: [], pcm: [Float](repeating: 0, count: 32000), rate: 16000).hasWords)
+}
+
+@Test func aVideoWithoutTalkingIsNotCutToNothing() {
+    // A real 71 second screen recording came out 0:00 long.
+    for blips in [[], [WordTimes.Timed(text: "", start: 30, end: 30.2)]] as [[WordTimes.Timed]] {
+        var it = project(Take(words: WordTimes.words(blips, duration: 71), duration: 71))
+        #expect(near(it.plan.length, 71))
+        it.edits.toggle(it.take.words[0], kept: true)
+        #expect(it.plan.length < 71)
+    }
+    #expect(project("look | here").plan.length < project("look | here").original.length)
+}
+
+@Test func aCaptionCanBeRewritten() {
+    var it = project("welcome to the store"); let before = it.plan, ids = it.captions(before)[0].parts.map(\.id)
+    it.rewrite(ids, as: "welcome to our big store")
+    #expect(captionWords(it) == ["welcome", "to", "our", "big store"] && it.plan == before)
+    it.rewrite(ids, as: "hello")
+    #expect(captionWords(it) == ["hello"] && it.plan == before)
+    #expect(project("um hey friends this is it now ok").openingWords == "hey friends this is it now")
+}
+
+@Test func zoomsMoveAsNamed() {
+    var look = Finish()
+    #expect(look.scale(near: true, wasNear: false, at: 1, length: 2) == 1)
+    look.zoom = .punch; #expect(look.scale(near: true, wasNear: false, at: 0, length: 2) == 1.1)
+    look.zoom = .smooth; #expect(look.scale(near: true, wasNear: false, at: 0, length: 2) == 1 && look.scale(near: true, wasNear: false, at: 1, length: 2) == 1.1)
+    look.zoom = .push; #expect(look.scale(near: false, wasNear: false, at: 0, length: 4) == 1 && look.scale(near: false, wasNear: false, at: 4, length: 4) == 1.1)
+}
+
+@Test func versionTwoLooksStillOpen() throws {
+    let it = try JSONDecoder().decode(Finish.self, from: Data(#"{"zoom":"strong","shape":"1:1","whole":false,"mirror":true,"speed":1.5,"brightness":0,"contrast":1,"saturation":1}"#.utf8))
+    #expect(it.zoom == .punch && it.strongZoom && it.mirror && it.speed == 1.5)
+    let text = try JSONDecoder().decode(Overlay.self, from: Data(#"{"id":"6F1C4E0E-7C0B-4E0E-9A55-0D7F2E1B0C11","kind":"text","text":"hi","x":0.5,"y":0.2,"size":0.1,"start":1,"length":3}"#.utf8))
+    #expect(text.back == .shadow && text.motion == .none)
+}
+
+@Test func effectsAreShortAndNeverClip() {
+    for effect in Effect.allCases {
+        let sound = effect.samples()
+        #expect(sound.count > 1000 && sound.count < 48000 * 2 && sound.allSatisfy { abs($0) <= 1 } && sound.contains { abs($0) > 0.3 })
+        #expect(abs(sound.last!) < 0.02)
+    }
+}

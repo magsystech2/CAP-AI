@@ -1,0 +1,339 @@
+import AVFoundation
+import KeelCore
+import SwiftUI
+
+struct EditorView: View {
+    @State private var model: EditorModel
+    @State private var fixing: Word?
+    @State private var fixedText = ""
+    @State private var tool: Tool?
+    @State private var showsExport = false
+    @State private var fullScreen = false
+    @State private var rereading: Task<Void, Never>?
+
+    init(project: Project, library: Library) { _model = State(initialValue: EditorModel(project: project, library: library)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            player
+            controls
+            transcript
+        }
+        .background(Color.paper)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Version", selection: $model.showsCut) {
+                    Text("Cut").tag(true)
+                    Text("Original").tag(false)
+                }
+                .pickerStyle(.segmented).frame(width: 190)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Export", systemImage: "square.and.arrow.up") { model.pause(); showsExport = true }
+            }
+        }
+        .onAppear { model.open() }
+        .onDisappear { model.close(); rereading?.cancel() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { tools }
+        .sheet(item: $tool, onDismiss: { model.placing = nil }) { tool in
+            Group {
+                switch tool {
+                case .scenes: SceneSheet(model: model)
+                case .length: LengthSheet(model: model)
+                case .captions: CaptionSheet(model: model)
+                case .text: OverlaySheet(model: model)
+                case .sound: SoundSheet(model: model)
+                case .look: LookSheet(model: model)
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+        .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
+        .sheet(isPresented: $showsExport, onDismiss: { if case .working = model.export { model.cancelExport() } }) { ExportSheet(model: model) }
+        .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
+            TextField("Word", text: $fixedText)
+            Button("Save") {
+                let text = fixedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                model.change { $0.fixed[word.id] = text.isEmpty || text == word.text ? nil : text }
+                fixing = nil
+            }
+            Button("Cancel", role: .cancel) { fixing = nil }
+        } message: { _ in Text("This changes the caption only. The cut stays the same.") }
+    }
+
+    enum Tool: String, CaseIterable, Identifiable {
+        case scenes, length, captions, text, sound, look
+        var id: Self { self }
+        var icon: String {
+            switch self {
+            case .scenes: "rectangle.stack"; case .length: "timer"; case .captions: "captions.bubble"
+            case .text: "textformat"; case .sound: "music.note"; case .look: "slider.horizontal.3"
+            }
+        }
+    }
+
+    private var tools: some View {
+        HStack(spacing: 0) {
+            ForEach(Tool.allCases) { item in
+                Button { tool = item } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.icon).font(.body).frame(height: 22)
+                        Text(item.rawValue.capitalized).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .padding(.horizontal, 8).padding(.top, 6)
+        .background(Color.surface)
+        .overlay(alignment: .top) { Color.hairline.frame(height: 1) }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var player: some View {
+        Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.36 }.overlay { screen }.padding(.vertical, 4)
+    }
+
+    private var screen: some View {
+        ZStack {
+            PlayerLayer(player: model.player)
+            if let problem = model.problem {
+                Text(problem).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding(24)
+            }
+        }
+        .overlay { placer }
+        .aspectRatio(model.frame.width / model.frame.height, contentMode: .fit)
+        .clipShape(.rect(cornerRadius: 16))
+        .contentShape(.rect)
+        .onTapGesture { model.toggle() }
+        .accessibilityElement()
+        .accessibilityLabel("Video preview")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// A handle over the text or sticker being placed. Dragging anywhere on the picture moves it.
+    @ViewBuilder private var placer: some View {
+        if let id = model.placing, let overlay = model.project.overlays.first(where: { $0.id == id }) {
+            GeometryReader { box in
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.footnote.weight(.bold)).foregroundStyle(Color.ink)
+                    .padding(7).background(.white.opacity(0.85), in: .circle)
+                    .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(.rect)
+                    .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+                        model.update("place") { project in
+                            guard let index = project.overlays.firstIndex(where: { $0.id == id }) else { return }
+                            project.overlays[index].x = min(0.95, max(0.05, drag.location.x / box.size.width))
+                            project.overlays[index].y = min(0.95, max(0.05, drag.location.y / box.size.height))
+                        }
+                    })
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                icon(model.isPlaying ? "Pause" : "Play", model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
+                Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
+                Spacer(minLength: 0)
+                icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                icon("Split here", "square.split.2x1") { model.split() }.disabled(!model.canSplit)
+                Menu {
+                    Picker("Tightness", selection: Binding(get: { model.edits.tightness }, set: { level in model.change { $0.tightness = level } })) {
+                        Text("Loose, keeps more air").tag(Tightness.loose)
+                        Text("Standard").tag(Tightness.standard)
+                        Text("Tight, shortest pauses").tag(Tightness.tight)
+                    }
+                } label: { Image(systemName: "scissors").frame(width: 44, height: 44).contentShape(.rect) }
+                .accessibilityLabel("Tightness, \(model.edits.tightness.rawValue)")
+                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+            }
+            .padding(.horizontal, 8)
+            Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound })
+        }
+        .padding(.bottom, 8)
+        // Bigger than this and the controls push the transcript off the screen. The words still grow fully.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func icon(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(name, systemImage: symbol, action: action).labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.rect)
+    }
+
+    private var transcript: some View {
+        let kept = model.kept
+        return ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    Text(cutLine(model.rawLength, model.cutLength))
+                        .font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
+                        .contentTransition(.numericText())
+                    if !model.removed.isEmpty { Text("Removed \(model.removed)").font(.subheadline).foregroundStyle(Color.muted) }
+                    if let note { notice(note) }
+                    Text("Tap a word to cut it or put it back. Hold a word to split or lock.")
+                        .font(.footnote).foregroundStyle(Color.muted)
+                    ForEach(model.lines) { line in
+                        FlowLayout {
+                            ForEach(line.words) { chip($0, kept: kept.contains($0.id)) }
+                        }
+                        .id(line.id)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Color.surface)
+            .clipShape(.rect(topLeadingRadius: 20, topTrailingRadius: 20))
+            .onChange(of: currentLine) { _, line in
+                guard model.isPlaying || model.scrubbing, let line else { return }
+                withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
+            }
+        }
+    }
+
+    private var currentLine: Int? {
+        guard let current = model.current else { return nil }
+        return model.lines.first { $0.words.contains { $0.id == current } }?.id
+    }
+
+    private var note: String? {
+        if model.project.take.isQuiet { return "No talking in this video, so Keel left it whole. You can still tap a quiet part to cut it." }
+        if !model.project.hasTranscript { return "Pauses only. Keel couldn't read the words in this video." }
+        if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
+        if model.project.take.soundsUnclear {
+            return "This doesn't sound like one person talking clearly. Some words may be wrong, so check them before you export."
+        }
+        if !model.project.hearsFillers { return "This iPhone's speech model skips \u{201C}um\u{201D} and \u{201C}uh\u{201D}, so Keel can't mark them here." }
+        return nil
+    }
+
+    private func notice(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(text, systemImage: "exclamationmark.bubble").font(.subheadline)
+            if !model.project.hasTranscript {
+                Button(rereading == nil ? "Try reading again" : "Reading…") {
+                    rereading = Task { await model.readAgain(); rereading = nil }
+                }
+                .disabled(rereading != nil)
+                .fontWeight(.medium).foregroundStyle(Color.brass)
+                .frame(minHeight: 44)
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.brassSoft, in: .rect(cornerRadius: 14))
+    }
+
+    private func chip(_ word: Word, kept: Bool) -> some View {
+        WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept, locked: model.edits.locked.contains(word.id),
+                 playing: model.current == word.id) {
+            model.change { $0.toggle(word, kept: kept) }
+        }
+        .contextMenu {
+            Button("Play from here", systemImage: "play") { model.play(from: word) }
+            if !model.lines.contains(where: { $0.id == word.id }) {
+                Button("Start a new scene here", systemImage: "square.split.2x1") { model.update { $0.split(at: word.id) } }
+            }
+            if word.kind == .word {
+                Button("Fix word", systemImage: "pencil") { fixedText = model.edits.text(word); fixing = word }
+            }
+            if model.edits.locked.contains(word.id) {
+                Button("Unlock", systemImage: "lock.open") { model.change { $0.locked.remove(word.id) } }
+            } else {
+                Button(word.kind == .word ? "Lock, never cut" : "Lock this shot", systemImage: "lock") { model.change { $0.locked.insert(word.id) } }
+            }
+        }
+    }
+}
+
+struct WordChip: View {
+    let word: Word
+    let text: String
+    let kept: Bool
+    let locked: Bool
+    let playing: Bool
+    let tap: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            HStack(spacing: 3) {
+                if locked { Image(systemName: "lock.fill").font(.caption2) }
+                Text(shown)
+                    .font(word.kind == .word ? .body : .footnote.monospacedDigit())
+                    .strikethrough(!kept, color: .brass)
+            }
+            .foregroundStyle(playing ? Color.surface : kept ? Color.ink : Color.muted)
+            .padding(.horizontal, word.kind == .word ? 4 : 8)
+            .padding(.vertical, 4)
+            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.paper, in: .rect(cornerRadius: 7))
+            .frame(minWidth: 30, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+        .accessibilityValue((kept ? "Kept" : "Cut") + (locked ? ", locked" : ""))
+        .accessibilityHint(locked ? "Hold to unlock" : kept ? "Cuts it" : "Puts it back")
+    }
+
+    private var shown: String {
+        switch word.kind {
+        case .word: text
+        case .pause: String(format: word.auto == .shot ? "shot %.1fs" : "%.1fs", word.length)
+        case .sound: String(format: "sound %.1fs", word.length)
+        }
+    }
+
+    private var spoken: String {
+        switch word.kind {
+        case .word: text + (word.auto == .filler ? ", filler" : word.auto == .retake ? ", retake" : "")
+        case .pause: String(format: word.auto == .shot ? "Product shot, %.1f seconds" : "Pause, %.1f seconds", word.length)
+        case .sound: String(format: "Sound without words, %.1f seconds", word.length)
+        }
+    }
+}
+
+struct FlowLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: place(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let spots = place(subviews, width: bounds.width).spots
+        for (view, spot) in zip(subviews, spots) {
+            view.place(at: CGPoint(x: bounds.minX + spot.x, y: bounds.minY + spot.y), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+
+    private func place(_ views: Subviews, width: CGFloat) -> (spots: [CGPoint], height: CGFloat) {
+        var spots: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        for view in views {
+            let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width { x = 0; y += row; row = 0 }
+            spots.append(CGPoint(x: x, y: y))
+            x += size.width + 1
+            row = max(row, size.height)
+        }
+        return (spots, y + row)
+    }
+}
+
+struct PlayerLayer: UIViewRepresentable {
+    let player: AVPlayer
+    final class Host: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
+    func makeUIView(context: Context) -> Host {
+        let view = Host()
+        view.backgroundColor = .black
+        (view.layer as? AVPlayerLayer)?.player = player
+        return view
+    }
+    func updateUIView(_ view: Host, context: Context) {}
+}
