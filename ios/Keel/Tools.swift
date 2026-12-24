@@ -248,7 +248,7 @@ struct OverlaySheet: View {
                     Section("In this video") {
                         ForEach(model.project.overlays) { overlay in
                             Button { show(overlay) } label: {
-                                LabeledContent(overlay.kind == .photo ? "Photo" : overlay.text, value: "at \(clock(model.plan.output(at: overlay.start)))")
+                                LabeledContent(overlay.kind == .photo ? "Photo" : overlay.text, value: model.project.shown(overlay, in: model.plan).map { "at \(clock($0.start))" } ?? "Picture removed")
                             }
                             .tint(Color.ink)
                         }
@@ -282,7 +282,7 @@ struct OverlaySheet: View {
 
     private func show(_ overlay: Overlay) {
         model.pause()
-        model.seek(model.plan.output(at: overlay.start))
+        model.seek(model.project.shown(overlay, in: model.plan)?.start ?? 0)
         model.placing = overlay.id
     }
 
@@ -308,8 +308,8 @@ struct OverlaySheet: View {
             pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion } }
             Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.2 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
             Dial(title: "Height", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))%") { y in set(overlay.id, "height") { $0.y = 1 - y } }
-            Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { $0.length = length } }), in: 0.5...600, step: 0.5)
-            Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { $0.start = now } }
+            Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { ($0.length, $0.hold) = (length, nil) } }), in: 0.5...600, step: 0.5)
+            Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { ($0.start, $0.hold) = (now, nil) } }
         } footer: { Text("Drag on the preview to move it.") }
         Section {
             Button("Back to the list") { model.placing = nil }
@@ -337,6 +337,9 @@ struct SoundSheet: View {
                 }
                 .tint(recorder == nil ? Color.brass : .red)
             } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. Only use music you have the rights to post.") }
+            if model.project.template != nil {
+                Section { Toggle("Play the sound of your videos", isOn: Binding(get: { model.project.mutesClips != true }, set: { on in model.update { $0.mutesClips = !on } })) }
+            }
             Section {
                 Toggle("Lower music while you talk", isOn: Binding(get: { model.project.finish.duckMusic == true }, set: { on in model.update { $0.finish.duckMusic = on } }))
                 Toggle("Quieter room noise in gaps", isOn: Binding(get: { model.project.finish.quietPauses == true }, set: { on in model.update { $0.finish.quietPauses = on } }))

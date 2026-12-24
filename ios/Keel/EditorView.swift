@@ -29,10 +29,10 @@ struct EditorView: View {
         case .speed, .background: _tool = State(initialValue: .look)
         case .cover: _showsCover = State(initialValue: true)
         case .check: _reviewCut = State(initialValue: true)
-        case nil: break
+        case .play, nil: break
         }
         // With nothing cut and nothing to read, the timeline is the better place to start.
-        _byHand = State(initialValue: project.removed.isEmpty)
+        _byHand = State(initialValue: project.removed.isEmpty || project.template != nil)
         _model = State(initialValue: EditorModel(project: project, library: library))
     }
 
@@ -57,7 +57,11 @@ struct EditorView: View {
                     .buttonStyle(.borderedProminent)
             }
         }
-        .onAppear { model.open() }
+        .onAppear {
+            model.open()
+            // A new template shows itself straight away.
+            if start == .play { start = nil; model.toggle() }
+        }
         .onDisappear { model.close(); rereading?.cancel() }
         .safeAreaInset(edge: .bottom, spacing: 0) { tools }
         .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil }) { tool in
@@ -209,7 +213,7 @@ struct EditorView: View {
     }
 
     private var handHint: some View {
-        Text("Split before and after a part, then remove it. Tap a number on the film to put that cut back.")
+        Text(model.project.template != nil ? "Tap Text to change the words, or Scenes to reorder the pictures." : "Split before and after a part, then remove it. Tap a number on the film to put that cut back.")
             .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -278,7 +282,7 @@ struct EditorView: View {
         let removed = model.project.removed
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(cutLine(model.rawLength, model.cutLength)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
+                Text(cutLine(model.project)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
                 if !removed.isEmpty {
                     Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
@@ -304,6 +308,7 @@ struct EditorView: View {
     }
 
     private var note: String? {
+        if model.project.template != nil { return "Made from a template. Tap Text to change the words." }
         if model.project.take.isQuiet { return "No talking in this video. Use Timeline to cut it by hand." }
         if !model.project.hasTranscript { return "Pauses only. CapAI couldn't read the words in this video." }
         if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
@@ -317,7 +322,7 @@ struct EditorView: View {
     private func notice(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
-            if !model.project.hasTranscript, !model.project.take.isQuiet {
+            if !model.project.hasTranscript, !model.project.take.isQuiet, model.project.template == nil {
                 Button(rereading == nil ? "Try reading again" : "Reading…") {
                     rereading = Task { await model.readAgain(); rereading = nil }
                 }

@@ -1,0 +1,184 @@
+import CoreText
+import Foundation
+
+/// How a template shows one clip, and how that clip comes in.
+public struct Dressing: Codable, Equatable, Sendable {
+    /// Filling the frame, as a printed photo, or as a small pile of them.
+    public enum Layout: String, Codable, Sendable { case full, card, stack }
+    public enum Entrance: String, Codable, Sendable { case cut, fade, slide, rise, zoom, flash, spin }
+    public var layout: Layout
+    public var entrance: Entrance
+    /// Degrees.
+    public var tilt = 0.0
+    /// How much darker, so words stand out.
+    public var dim = 0.0
+    public init(_ layout: Layout, _ entrance: Entrance, tilt: Double = 0, dim: Double = 0) { (self.layout, self.entrance, self.tilt, self.dim) = (layout, entrance, tilt, dim) }
+}
+
+/// A ready-made edit: a set of timed places for photos and videos, with words, a background and moves of its own.
+public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
+    case photoDump, recap, birthday, holiday, bigWords, product
+    public var id: Self { self }
+
+    /// Behind the printed photos. The blur is made from the photo itself.
+    enum Paper: Sendable { case blur, colors((Double, Double, Double), (Double, Double, Double)) }
+    enum Decor: Sendable { case none, confetti, snow, glow }
+
+    public struct Slot: Equatable, Sendable { public var length: Double; public var dressing: Dressing }
+
+    /// Words the person can change.
+    public struct Line: Sendable {
+        public var prompt: String
+        public var text: String
+        /// The first place it shows on, and how many it stays for.
+        var from: Int, places: Int
+        var y: Double, size: Double
+        var face: Face, color: Tint, back: Back, motion: Motion
+        var tall = 0.24
+    }
+
+    public struct Media: Sendable {
+        public var file: String, info: SourceInfo, focus: CGPoint?
+        public init(file: String, info: SourceInfo, focus: CGPoint? = nil) { (self.file, self.info, self.focus) = (file, info, focus) }
+    }
+
+    public var title: String {
+        switch self {
+        case .photoDump: "Photo dump"; case .recap: "Recap"; case .birthday: "Birthday"; case .holiday: "Holiday"; case .bigWords: "Big words"; case .product: "Product"
+        }
+    }
+    public var detail: String {
+        switch self {
+        case .photoDump: "Quick cuts and piles of prints."
+        case .recap: "A calm look back at a year, a trip or a day."
+        case .birthday: "Prints and confetti for someone you love."
+        case .holiday: "Prints and falling snow."
+        case .bigWords: "Your sentence, one huge word at a time."
+        case .product: "Show a product, two reasons and a price."
+        }
+    }
+
+    var paper: Paper {
+        switch self {
+        case .photoDump, .recap, .bigWords: .blur
+        case .birthday: .colors((1, 0.62, 0.72), (0.99, 0.82, 0.55))
+        case .holiday: .colors((0.05, 0.3, 0.22), (0.02, 0.13, 0.12))
+        case .product: .colors((0.99, 0.95, 0.88), (0.95, 0.85, 0.74))
+        }
+    }
+    var decor: Decor {
+        switch self { case .birthday: .confetti; case .holiday: .snow; case .recap: .glow; default: .none }
+    }
+
+    public var lines: [Line] {
+        let year = Calendar.current.component(.year, from: .now)
+        return switch self {
+        case .photoDump: [Line(prompt: "Title", text: "photo dump", from: 0, places: 1, y: 0.15, size: 0.15, face: .rounded, color: .white, back: .shadow, motion: .pop)]
+        case .recap: [
+            Line(prompt: "Title", text: "My \(year)", from: 0, places: 1, y: 0.48, size: 0.2, face: .serif, color: .white, back: .shadow, motion: .fade),
+            Line(prompt: "Ending", text: "See you in \(year + 1)", from: -1, places: 1, y: 0.48, size: 0.13, face: .serif, color: .white, back: .shadow, motion: .fade)]
+        case .birthday: [
+            Line(prompt: "Title", text: "Happy birthday", from: 0, places: 99, y: 0.115, size: 0.125, face: .rounded, color: .white, back: .shadow, motion: .pop, tall: 0.17),
+            Line(prompt: "Name or message", text: "to my favorite person", from: 0, places: 99, y: 0.87, size: 0.075, face: .rounded, color: .white, back: .shadow, motion: .rise, tall: 0.12)]
+        case .holiday: [
+            Line(prompt: "Title", text: "Happy holidays", from: 0, places: 99, y: 0.115, size: 0.125, face: .serif, color: .yellow, back: .shadow, motion: .fade, tall: 0.17),
+            Line(prompt: "Message", text: "from our home to yours", from: 0, places: 99, y: 0.87, size: 0.07, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.12)]
+        case .bigWords: [Line(prompt: "Your sentence, up to 10 words", text: "Keep going you are so close", from: 0, places: 1, y: 0.5, size: 0.42, face: .poster, color: .white, back: .plain, motion: .pop, tall: 0.34)]
+        case .product: [
+            Line(prompt: "Product name", text: "Your product", from: 0, places: 1, y: 0.115, size: 0.14, face: .poster, color: .black, back: .plain, motion: .rise, tall: 0.17),
+            Line(prompt: "First reason", text: "Why people love it", from: 1, places: 1, y: 0.78, size: 0.09, face: .clean, color: .black, back: .light, motion: .rise),
+            Line(prompt: "Second reason", text: "One more good reason", from: 2, places: 1, y: 0.78, size: 0.09, face: .clean, color: .black, back: .light, motion: .rise),
+            Line(prompt: "Price", text: "$25", from: -1, places: 1, y: 0.13, size: 0.22, face: .poster, color: .red, back: .plain, motion: .pop),
+            Line(prompt: "What to do next", text: "Link in bio", from: -1, places: 1, y: 0.87, size: 0.09, face: .clean, color: .white, back: .dark, motion: .rise, tall: 0.12)]
+        }
+    }
+
+    private static func words(_ text: String) -> [String] { text.split(whereSeparator: \.isWhitespace).prefix(10).map(String.init) }
+
+    /// The places to fill. Big words has one for each word.
+    public func slots(_ texts: [String]) -> [Slot] {
+        func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim)) }
+        switch self {
+        case .photoDump: return [slot(1.6, .stack, .cut, -3), slot(0.5, .full, .flash), slot(0.5, .full, .cut), slot(0.5, .full, .cut), slot(0.9, .card, .spin, 5), slot(0.5, .full, .flash),
+                                 slot(0.5, .full, .cut), slot(0.9, .card, .slide, -4), slot(0.5, .full, .flash), slot(1.6, .stack, .zoom, 3)]
+        case .recap: return [slot(2.2, .full, .cut, dim: 0.35), slot(1.6, .full, .fade), slot(1.6, .full, .slide), slot(1.6, .full, .zoom), slot(1.6, .full, .rise), slot(1.6, .full, .fade), slot(2.4, .full, .fade, dim: 0.4)]
+        case .birthday: return [slot(2, .card, .cut, -4), slot(1.6, .card, .spin, 5), slot(1.6, .card, .slide, -3), slot(1.6, .stack, .rise, 3), slot(1.6, .card, .spin, -5), slot(2.2, .card, .zoom, 2)]
+        case .holiday: return [slot(2.2, .card, .cut, 3), slot(1.8, .card, .fade, -4), slot(1.8, .card, .slide, 4), slot(1.8, .stack, .fade, -2), slot(1.8, .card, .rise, 3), slot(2.4, .card, .fade, -2)]
+        case .bigWords:
+            let count = max(1, texts.first.map { Self.words($0).count } ?? 1)
+            return (0..<count).map { slot($0 + 1 == count ? 1.6 : 0.8, .full, $0 == 0 ? .cut : $0 % 3 == 0 ? .zoom : $0 % 3 == 1 ? .cut : .flash, dim: 0.35) }
+        case .product: return [slot(2.2, .card, .cut, -2), slot(2, .full, .slide), slot(2, .full, .slide), slot(1.6, .stack, .zoom, 2), slot(2.6, .card, .rise, 2)]
+        }
+    }
+
+    /// A normal project with everything in place. There is one clip for each place, in order.
+    public func make(_ texts: [String], media: [Media], sound: Bool) -> Project? {
+        let slots = slots(texts)
+        guard media.count == slots.count, !media.isEmpty else { return nil }
+        /// The part of a clip that plays: from its middle, or all of a shorter one.
+        func part(_ at: Int) -> Span {
+            let room = media[at].info.duration - slots[at].length
+            guard room > 0.1 else { return Span(0, media[at].info.duration) }
+            let fps = media[at].info.fps, from = (room / 2 * fps).rounded(.down) / fps
+            return Span(from, from + slots[at].length)
+        }
+        func clip(_ at: Int) -> Clip {
+            var clip = Clip(file: media[at].file, info: media[at].info)
+            if let focus = media[at].focus { (clip.focusX, clip.focusY) = (focus.x, focus.y) } else { clip.focusY = 0.5 }
+            clip.dressing = slots[at].dressing
+            return clip
+        }
+        func take(_ at: Int) -> Take {
+            let part = part(at), whole = media[at].info.duration
+            let edges = [0, part.start, part.end, whole]
+            let words = zip(edges, edges.dropFirst()).filter { $1 - $0 > 0.02 }.enumerated().map { Word(id: $0.offset, text: "", start: $0.element.0, end: $0.element.1, auto: .pause, kind: .pause) }
+            return Take(words: words, duration: whole)
+        }
+        var project = Project(title: title, clip: clip(0), take: take(0), hasTranscript: false, hearsFillers: false)
+        for at in media.indices.dropFirst() { project.add(clip(at), take(at)) }
+
+        // The rest of each clip is only put away: trimming a scene can bring it back.
+        var scenes: [Scene] = [], shown: [Span] = []
+        for (at, clip) in project.clips.enumerated() {
+            let part = part(at), here = Span(clip.start + part.start, clip.start + part.end)
+            let words = project.take.words.filter { $0.start >= clip.start - 0.001 && $0.end <= clip.end + 0.001 }
+            for word in words { project.edits.keep[word.id] = (word.start + word.end) / 2 > here.start && (word.start + word.end) / 2 < here.end }
+            if let first = words.first, let last = words.last { scenes.append(Scene(first.id, last.id)) }
+            shown.append(here)
+        }
+        project.edits.scenes = scenes
+        project.template = self
+        project.mutesClips = !sound
+        project.look.style = .off
+        project.finish.shape = .tall
+
+        func add(_ line: Line, _ text: String, from: Int, places: Int) {
+            let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, shown.indices.contains(from) else { return }
+            var overlay = Overlay(kind: .text, text: text, size: Self.fit(text, line), start: shown[from].start)
+            (overlay.y, overlay.face, overlay.color, overlay.back, overlay.motion) = (line.y, line.face, line.color, line.back, line.motion)
+            overlay.length = shown[from..<min(shown.count, from + places)].reduce(0) { $0 + $1.length }
+            overlay.hold = places == 1 ? .clip : .all
+            project.overlays.append(overlay)
+        }
+        for (at, line) in lines.enumerated() {
+            let text = texts.indices.contains(at) ? texts[at] : line.text
+            if self == .bigWords { for (place, word) in Self.words(text).enumerated() { add(line, word.uppercased(), from: place, places: 1) } }
+            else { add(line, text, from: line.from < 0 ? shown.count + line.from : line.from, places: line.places) }
+        }
+        return project
+    }
+
+    /// The largest size, up to the design's own, at which no word breaks and the text keeps to its place.
+    static func fit(_ text: String, _ line: Line) -> Double {
+        func measure(_ text: String, _ points: Double, _ room: Double) -> CGSize {
+            let text = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): CaptionPainter.font(points, line.face)])
+            return CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterCreateWithAttributedString(text), CFRange(), nil, CGSize(width: room, height: 1e5), nil)
+        }
+        let longest = text.split(whereSeparator: \.isWhitespace).map(String.init).max { measure($0, 100, 1e5).width < measure($1, 100, 1e5).width } ?? text
+        var size = line.size
+        // Shares of a picture 1000 wide and 1778 tall.
+        while size > 0.03, measure(longest, size * 1000, 1e5).width > 860 || measure(text, size * 1000, 900).height > line.tall * 1778 { size *= 0.94 }
+        return size
+    }
+}

@@ -18,6 +18,9 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
     public var color = Tint.white
     public var back = Back.shadow
     public var motion = Motion.none
+    /// A template's words stay for one clip, or for the whole video, whatever happens to the cut. Setting a time by hand ends that.
+    public enum Hold: String, Codable, Sendable { case clip, all }
+    public var hold: Hold?
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -34,6 +37,7 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
         color = try box.decodeIfPresent(Tint.self, forKey: .color) ?? .white
         back = try box.decodeIfPresent(Back.self, forKey: .back) ?? .shadow
         motion = try box.decodeIfPresent(Motion.self, forKey: .motion) ?? .none
+        hold = try? box.decodeIfPresent(Hold.self, forKey: .hold)
     }
 
     public init(kind: Kind, text: String = "", file: String? = nil, size: Double, start: Double) {
@@ -58,7 +62,7 @@ public enum Tint: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum Back: String, Codable, CaseIterable, Identifiable, Sendable {
-    case shadow, outline, dark, light
+    case shadow, outline, dark, light, plain
     public var id: Self { self }
 }
 
@@ -164,6 +168,10 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     /// When this version was last saved to Photos.
     public var exported: Date?
     public var cover: Cover?
+    /// The template this was made with. It draws the clips.
+    public var template: Template?
+    /// Plays the clips without their own sound.
+    public var mutesClips: Bool?
 
     public init(title: String, clip: Clip, take: Take, hasTranscript: Bool, hearsFillers: Bool) {
         self.title = title; clips = [clip]; self.take = take; self.hasTranscript = hasTranscript; self.hearsFillers = hearsFillers
@@ -193,6 +201,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)
         cover = try box.decodeIfPresent(Cover.self, forKey: .cover)
+        template = try? box.decodeIfPresent(Template.self, forKey: .template)
+        mutesClips = try box.decodeIfPresent(Bool.self, forKey: .mutesClips)
     }
 
     public var plan: CutPlan { take.plan(edits, clips: clips, speed: finish.speed) }
@@ -317,6 +327,26 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         // Bringing back a scene the machine cut has to win over its marks.
         if kept, !take.words(in: scene).contains(where: { $0.kind != .pause && !edits.dropsByItself($0) }) {
             for word in take.words(in: scene) where word.kind != .pause && word.auto != .filler { edits.keep[word.id] = true }
+        }
+    }
+}
+
+extension Project {
+    /// When an overlay shows in the cut. Nothing when the clip it belongs to is gone.
+    public func shown(_ overlay: Overlay, in plan: CutPlan) -> Span? {
+        switch overlay.hold {
+        case .all: return Span(0, plan.length)
+        case .clip:
+            guard let clip = clips.firstIndex(where: { overlay.start >= $0.start - 0.001 && overlay.start < $0.end - 0.001 }) else { return nil }
+            var at = 0.0, span: Span?
+            for piece in plan.pieces {
+                if piece.clip == clip { span = Span(span?.start ?? at, at + piece.span.length) } else if span != nil { break }
+                at += piece.span.length
+            }
+            return span.map { Span($0.start / plan.speed, $0.end / plan.speed) }
+        case nil:
+            let start = min(plan.output(at: overlay.start), max(0, plan.length - 0.5))
+            return Span(start, start + overlay.length)
         }
     }
 }

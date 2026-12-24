@@ -18,6 +18,8 @@ public struct Clip: Codable, Equatable, Sendable {
     /// Where the face is, from the top left. Zooms and crops stay on it.
     public var focusX = 0.5
     public var focusY = 0.4
+    /// How a template shows this clip.
+    public var dressing: Dressing?
     public var end: Double { start + info.duration }
     public init(file: String, info: SourceInfo, start: Double = 0) { self.file = file; self.info = info; self.start = start }
 }

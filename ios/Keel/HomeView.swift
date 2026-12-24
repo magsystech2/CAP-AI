@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var choosing: AppTool?
     @State private var afterTools: (() -> Void)?
     @State private var prompting = false
+    @State private var templates: TemplateChoice?
     @State private var sizes: [UUID: Int64] = [:]
     @AppStorage("projects.sort") private var sort = "newest"
     @AppStorage("projects.filter") private var filter = "all"
@@ -130,6 +131,9 @@ struct HomeView: View {
         .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
             AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
         }
+        .sheet(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
+            TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
+        }
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
             AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
         }
@@ -173,6 +177,7 @@ struct HomeView: View {
         switch tool {
         case .teleprompter: film(script: true)
         case .camera: film()
+        case .templates: templates = TemplateChoice()
         case .auto: add(.auto)
         case .manual: add(.manual)
         case .describe: add(.describe)
@@ -210,6 +215,19 @@ struct HomeView: View {
         }
     }
 
+    private func make(_ order: TemplateOrder) {
+        importing = Task {
+            do {
+                let project = try await library.make(order)
+                (importing, opening, pending) = (nil, .play, nil)
+                path = [project.id]
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = Library.explain(error)
+            }
+        }
+    }
+
     // MARK: Home
 
     private var home: some View {
@@ -222,6 +240,7 @@ struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     describeCard
                     shortcuts
+                    templateRow
                     jobs
                     if !library.projects.isEmpty { recent }
                     Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted).padding(.top, 6)
@@ -308,6 +327,34 @@ struct HomeView: View {
             Button { showsTools = true } label: { AppToolTile(title: "All tools", symbol: "square.grid.2x2.fill", strong: true) }
         }
         .buttonStyle(.plain).padding(.vertical, 4)
+    }
+
+    private var templateRow: some View {
+        let wide: CGFloat = textSize.isAccessibilitySize ? 190 : 104
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Templates").font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("See all") { templates = TemplateChoice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("See all templates")
+            }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(Template.allCases) { template in
+                        Button { templates = TemplateChoice(template: template) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Color.ink.frame(width: wide, height: wide * 16 / 9)
+                                    .overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+                                    .clipShape(.rect(cornerRadius: 14)).accessibilityHidden(true)
+                                Text(template.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6).frame(width: wide, alignment: .leading)
+                            }
+                            .contentShape(.rect)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain).scrollIndicators(.hidden).scrollClipDisabled()
+            .disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
+        }
     }
 
     private var recent: some View {
@@ -439,7 +486,7 @@ struct HomeView: View {
                 Text(project.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
                 Text(project.created.formatted(.relative(presentation: .named))).font(.footnote).foregroundStyle(Color.muted)
                 HStack(spacing: 10) {
-                    Text(cutLine(project.original.length, project.plan.length))
+                    Text(cutLine(project))
                     if project.exported != nil { Text("Exported").fontWeight(.semibold).foregroundStyle(Color.brass) }
                     else if let size = sizes[project.id], !textSize.isAccessibilitySize { Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
                 }
@@ -526,7 +573,7 @@ struct HomeView: View {
                 .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(picked == true ? Color.brass : Color.hairline, lineWidth: picked == true ? 3 : 1) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
-                Text(cutLine(project.original.length, project.plan.length)).font(.footnote).foregroundStyle(Color.muted)
+                Text(cutLine(project)).font(.footnote).foregroundStyle(Color.muted)
             }
         }
         .contentShape(.rect)
@@ -581,7 +628,7 @@ struct HomeView: View {
     }
 
     private var savedTime: Double {
-        library.projects.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
+        library.projects.filter { $0.template == nil }.reduce(0) { $0 + max(0, $1.original.length - $1.plan.length * $1.finish.speed) }
     }
 
     private var manyButtons: some View {
@@ -624,6 +671,11 @@ struct HomeView: View {
 
 }
 
+/// Nothing was cut to make a template, so it only says how long it is.
+func cutLine(_ project: Project) -> String {
+    project.template == nil ? cutLine(project.original.length, project.plan.length) : "\(clock(project.plan.length)), template"
+}
+
 struct WorkingView: View {
     let stage: Library.Stage
     let problem: String?
@@ -633,7 +685,7 @@ struct WorkingView: View {
         VStack(spacing: 16) {
             Spacer()
             if problem == nil { WaveMark(height: 90, loops: true).padding(.bottom, 12) }
-            Text(problem == nil ? stage.title : "That video didn't open").font(.title2.weight(.semibold)) .fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(problem == nil ? stage.title : "That didn't open").font(.title2.weight(.semibold)) .fontDesign(.rounded).foregroundStyle(Color.ink)
             Text(problem ?? stage.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Spacer()
             Button(problem == nil ? "Cancel" : "Go back", action: cancel).buttonStyle(.bordered).controlSize(.large)

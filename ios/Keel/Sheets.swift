@@ -120,7 +120,7 @@ struct ExportSheet: View {
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
-                      inPhotos ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))."
+                      inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
                                : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent).controlSize(.large)

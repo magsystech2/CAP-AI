@@ -51,10 +51,7 @@ public final class CaptionPainter: @unchecked Sendable {
     public init(_ project: Project, plan: CutPlan, folder: URL) {
         look = project.look
         captions = look.style == .off ? [] : project.captions(plan)
-        layers = project.overlays.map { overlay in
-            let start = min(plan.output(at: overlay.start), max(0, plan.length - 0.5))
-            return Layer(overlay: overlay, start: start, end: start + overlay.length)
-        }
+        layers = project.overlays.compactMap { overlay in project.shown(overlay, in: plan).map { Layer(overlay: overlay, start: $0.start, end: $0.end) } }
         self.folder = folder
     }
 
@@ -127,7 +124,7 @@ public final class CaptionPainter: @unchecked Sendable {
         }
     }
 
-    private static func font(_ points: Double, _ face: Face) -> CTFont {
+    static func font(_ points: Double, _ face: Face) -> CTFont {
         switch face {
         case .clean: break
         case .rounded: return CTFontCreateWithName("ArialRoundedMTBold" as CFString, points, nil)

@@ -137,7 +137,9 @@ struct Timeline: View {
                 tag(sound.title, "waveform", at: model.plan.output(at: sound.start), length: 0.8, left: left, action: openSound).offset(y: sounds)
             }
             ForEach(model.project.overlays) { overlay in
-                tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: model.plan.output(at: overlay.start), length: overlay.length, left: left) { openOverlay(overlay.id) }.offset(y: texts)
+                if let span = model.project.shown(overlay, in: model.plan) {
+                    tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: span.start, length: span.length, left: left) { openOverlay(overlay.id) }.offset(y: texts)
+                }
             }
         }
         .frame(width: width, height: step * 2, alignment: .topLeading)
