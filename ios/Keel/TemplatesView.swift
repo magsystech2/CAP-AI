@@ -231,8 +231,18 @@ private struct TemplateViewer: View {
                 // The one shown, and its neighbors waiting on the side the finger moves along.
                 ForEach(all.enumerated().filter { abs($0.offset - (place - 1)) < 2 }, id: \.element) { index, template in
                     let steps = CGFloat(index - (place - 1))
-                    TemplatePreview(template: template, plays: template == now, corner: 0)
-                        .frame(width: max(size.width, size.height * 9 / 16), height: size.height)
+                    let large = max(size.width, size.height * 9 / 16)
+                    ZStack(alignment: .top) {
+                        TemplatePreview(template: template, plays: template == now && !template.fillsPage, corner: 0)
+                            .frame(width: large, height: size.height).blur(radius: template.fillsPage ? 40 : 0)
+                        // Its words sit at the edges, so it is shown whole, between the counter and the buttons.
+                        if template.fillsPage {
+                            TemplatePreview(template: template, plays: template == now, corner: 0)
+                                .frame(width: size.width, height: size.width * 16 / 9)
+                                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05), .init(color: .black, location: 0.95), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                                .offset(y: size.height * 0.062)
+                        }
+                    }
                         .frame(width: size.width, height: size.height).clipped()
                         .offset(x: upright ? 0 : steps * size.width + pull, y: upright ? steps * size.height + pull : 0)
                 }
@@ -327,6 +337,7 @@ struct SavedTemplates {
 }
 
 private extension Template {
+    var fillsPage: Bool { [.birthday, .holiday, .product].contains(self) }
     var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
     func matches(_ search: String) -> Bool {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
