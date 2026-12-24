@@ -20,6 +20,26 @@ struct HomeView: View {
     @State private var deletingMany = false
 
     var body: some View {
+        // The notice takes its own room, so it never covers the buttons of the screen below it.
+        VStack(spacing: 0) {
+            if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
+            else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
+            screen
+        }
+        .background(Color.paper)
+    }
+
+    private func notice(_ text: String, _ title: String, _ act: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(text).frame(maxWidth: .infinity, alignment: .leading)
+            Button(title, action: act).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44)
+        }
+        .font(.subheadline).foregroundStyle(Color.ink)
+        .padding(.horizontal, 20).padding(.vertical, 8)
+        .background(Color.brassSoft, ignoresSafeAreaEdges: .top)
+    }
+
+    private var screen: some View {
         NavigationStack(path: $path) {
             Group {
                 if library.projects.isEmpty && library.queue.isEmpty { empty } else { list }
