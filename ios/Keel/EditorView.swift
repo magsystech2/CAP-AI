@@ -275,7 +275,8 @@ struct EditorView: View {
                     }
                     ForEach(model.lines) { line in
                         FlowLayout {
-                            ForEach(line.words) { chip($0, kept: kept.contains($0.id)) }
+                            // A sliver left where a cut fell inside a word is too short to work with.
+                            ForEach(line.words.filter { $0.kind != .sound || $0.length >= 0.1 }) { chip($0, kept: kept.contains($0.id)) }
                         }
                         .id(line.id)
                     }
@@ -533,8 +534,20 @@ private struct CutComparison: View {
         .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
     }
 
+    /// False when each pause was kept or cut by hand, as in a manual edit. Those choices win in every version.
+    private var changesPauses: Bool {
+        abs(CutVersion.natural.make(from: model.project).plan.length - CutVersion.quick.make(from: model.project).plan.length) > 0.01
+    }
+
     private var detail: String {
-        switch version {
+        guard changesPauses else {
+            switch version {
+            case .natural: return "Your pauses stay as they are. No zoom."
+            case .balanced: return "Your pauses stay as they are. Smooth zoom."
+            case .quick: return "Your pauses stay as they are. Punch zoom, and captions that pop."
+            }
+        }
+        return switch version {
         case .natural: "Longer pauses and no zoom."
         case .balanced: "Standard pauses and smooth zoom."
         case .quick: "Shorter pauses and punch zoom. Spoken captions pop when enabled."
