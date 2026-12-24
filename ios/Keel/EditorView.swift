@@ -40,7 +40,7 @@ struct EditorView: View {
         VStack(spacing: 0) {
             player
             controls
-            if byHand { handHint; Spacer(minLength: 0) } else { transcript }
+            if byHand { handHint } else { transcript }
         }
         .background(Color.paper)
         .navigationBarTitleDisplayMode(.inline)
@@ -146,7 +146,10 @@ struct EditorView: View {
     }
 
     private var player: some View {
-        Color.clear.containerRelativeFrame(.vertical) { height, _ in height * (byHand ? 0.46 : 0.32) }.overlay { screen }.padding(.vertical, 4)
+        Group {
+            if byHand { Color.clear.frame(maxHeight: .infinity) }
+            else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.32 } }
+        }.overlay { screen }.padding(.vertical, 4)
     }
 
     private var screen: some View {

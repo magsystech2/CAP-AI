@@ -83,10 +83,12 @@ struct AllToolsSheet: View {
     @State private var path: [AppTool] = []
     /// The tool, and the video to use it on. Without a video, a new one is needed.
     let run: (AppTool, Project?) -> Void
+    private let preview: ((Template) -> Void)?
     private let only: AppTool?
 
     /// With a tool, only the video has to be chosen.
-    init(tool: AppTool? = nil, run: @escaping (AppTool, Project?) -> Void) {
+    init(tool: AppTool? = nil, preview: ((Template) -> Void)? = nil, run: @escaping (AppTool, Project?) -> Void) {
+        self.preview = preview
         only = tool
         self.run = run
     }
@@ -100,15 +102,47 @@ struct AllToolsSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    @State private var search = ""
+
+    private var matches: [AppTool] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AppTool.allCases.filter { tool in
+            query.isEmpty || tool.title.localizedCaseInsensitiveContains(query)
+                || tool.detail.localizedCaseInsensitiveContains(query)
+        }
+    }
+
     private var grid: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                let results = matches
+                let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
+                if results.isEmpty && found.isEmpty { ContentUnavailableView.search(text: search) }
                 ForEach(AppTool.groups, id: \.name) { group in
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 16) {
-                            ForEach(group.tools) { tool in
-                                Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
+                    let items = group.tools.filter { results.contains($0) }
+                    if !items.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 16) {
+                                ForEach(items) { tool in
+                                    Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let preview, !found.isEmpty {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        Text("Templates").font(.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(found, id: \.self) { template in
+                            Button { preview(template) } label: {
+                                HStack {
+                                    Label(template.title, systemImage: "play.rectangle")
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(Color.muted)
+                                }
+                                .frame(minHeight: 44).contentShape(.rect)
                             }
                         }
                     }
@@ -119,6 +153,7 @@ struct AllToolsSheet: View {
         }
         .background(Color.paper)
         .navigationTitle("All tools")
+        .searchable(text: $search, prompt: "Find a tool or template")
     }
 
     private func videos(for tool: AppTool) -> some View {

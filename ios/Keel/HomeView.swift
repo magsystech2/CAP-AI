@@ -126,7 +126,10 @@ struct HomeView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
         .sheet(isPresented: $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
-            AllToolsSheet { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
+            AllToolsSheet(preview: { template in
+                afterTools = { templates = TemplateChoice(template: template) }
+                showsTools = false
+            }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
         }
         .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
             AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
