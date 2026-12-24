@@ -130,9 +130,11 @@ struct BatchStudio: View {
             }
         }
         Section {
-            Button("Export all · \(total) MP4") {
+            Button {
                 jobs = outputs
                 start(outputs)
+            } label: {
+                Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.paper : Color.muted)
             }.buttonStyle(.borderedProminent).disabled(!valid)
         } footer: {
             Text("Keep CapAI open. Preview and save your files after rendering.")
@@ -162,7 +164,7 @@ struct BatchStudio: View {
                 if !ready.isEmpty {
                     ShareLink(items: ready, preview: { url in
                         SharePreview(url.lastPathComponent, image: Image(systemName: "film"))
-                    }) { Label("Share or save \(ready.count) files", systemImage: "square.and.arrow.up") }
+                    }) { Label(ready.count == 1 ? "Share or save 1 file" : "Share or save \(ready.count) files", systemImage: "square.and.arrow.up") }
                     Text("Tap a file to preview it. Save to Files before closing.").font(.footnote)
                 } else {
                     Button("Change settings") { jobs = []; errors = [:] }

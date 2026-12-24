@@ -59,6 +59,17 @@ public final class ProjectStore {
         return files.allSatisfy { $0 == "poster.jpg" || $0.hasPrefix(".") }
     }
 
+    private var unfinished: URL { folder.appending(path: ".unfinished") }
+
+    /// Joining several videos takes minutes. If CapAI closes meanwhile, the copies would stay behind without a project.
+    public func markUnfinished() { try? Data().write(to: unfinished) }
+    public func markFinished() { try? FileManager.default.removeItem(at: unfinished) }
+    /// Only while nothing was saved: a project that has a manifest is never thrown away.
+    public var isUnfinished: Bool {
+        FileManager.default.fileExists(atPath: unfinished.path)
+            && !Self.manifests.contains { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
+    }
+
     /// A folder that is already gone counts as deleted.
     public func delete() throws {
         do { try FileManager.default.removeItem(at: folder) }

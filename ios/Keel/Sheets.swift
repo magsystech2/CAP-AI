@@ -92,7 +92,7 @@ struct ExportSheet: View {
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Save video").foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
                 title("Saving your video", "Keep CapAI open until this finishes.")
@@ -103,13 +103,13 @@ struct ExportSheet: View {
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))."
                                : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 34) }
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button("Try again") { start() }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(Color.paper) }.buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }

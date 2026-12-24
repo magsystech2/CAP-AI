@@ -112,7 +112,7 @@ struct Timeline: View {
 
     private func cut(_ gap: Span) -> some View {
         Button { model.restore(gap) } label: {
-            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.paper)
                 .padding(.horizontal, 5).padding(.vertical, 3).background(Color.brass, in: .capsule)
                 .overlay { Capsule().stroke(.white, lineWidth: 1) }
                 .frame(minWidth: 36, minHeight: 56).contentShape(.rect)

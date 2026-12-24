@@ -303,7 +303,7 @@ struct HomeView: View {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.paper)
             }
             .buttonStyle(.borderedProminent)
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }

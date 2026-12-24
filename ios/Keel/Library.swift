@@ -75,6 +75,7 @@ final class Library {
             var recovered = 0, unavailable = 0
             for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
                 let store = ProjectStore(folder: folder)
+                if store.isUnfinished { try? FileManager.default.removeItem(at: folder); continue }
                 do {
                     let result = try store.load()
                     projects.append(result.project)
@@ -144,6 +145,8 @@ final class Library {
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
         // Keep the project private until every clip has been copied and analyzed.
         var committed = false
+        let store = ProjectStore(folder: folder(project))
+        if !joining.isEmpty { store.markUnfinished() }
         defer { if !committed { try? FileManager.default.removeItem(at: folder(project)) } }
         let generator = AVAssetImageGenerator(asset: Self.asset(url))
         generator.appliesPreferredTrackTransform = true
@@ -156,13 +159,14 @@ final class Library {
         for (index, next) in joining.enumerated() {
             try Task.checkCancellation()
             joiningIndex = index + 2
-            let item = try await read(next, for: project)
+            let item = try await self.read(next, for: project)
             guard (project.clips.last?.end ?? 0) + item.clip.info.duration <= Media.limit else { throw MediaError.tooLong }
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
         committed = true
         save(project)
+        store.markFinished()
         return project
     }
 
@@ -345,7 +349,7 @@ final class Library {
                 queue.removeAll { $0.id == job.id }
             } catch {
                 if let i = queue.firstIndex(where: { $0.id == job.id }) {
-                    queue[i].problem = Self.explain(error)
+                    queue[i].problem = (job.loads.count > 1 ? "Clip \(joiningIndex): " : "") + Self.explain(error)
                 }
             }
         }
