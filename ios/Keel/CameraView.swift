@@ -21,10 +21,11 @@ struct CameraView: View {
     @AppStorage("cameraFPS") private var fps = 30
     @AppStorage("cameraSteady") private var steady = true
     @AppStorage("cameraMic") private var mic = ""
-    @AppStorage("cameraDuo") private var wantsDuo = true
-    @AppStorage("cameraDuoFront") private var duoFront = false
+    /// The camera always opens with the face in the small picture. Turning it off or swapping counts for one visit.
+    @State private var wantsDuo = true
+    @State private var duoFront = false
+    @State private var framing = Framing.medium
     @AppStorage("cameraFollow") private var follows = true
-    @AppStorage("cameraFraming") private var framing = Framing.wide
     @AppStorage("cameraSmallX") private var smallX = Inset.usual.x
     @AppStorage("cameraSmallY") private var smallY = Inset.usual.y
     @AppStorage("cameraSmallWidth") private var smallWidth = Inset.usual.width
