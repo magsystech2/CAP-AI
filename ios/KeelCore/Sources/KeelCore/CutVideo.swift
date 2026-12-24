@@ -10,7 +10,7 @@ public struct CutVideo: @unchecked Sendable {
     public let duration: Double
     public let size: CGSize
 
-    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double, includeCutaway: Bool = true) async throws -> CutVideo {
+    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double, includeCutaway: Bool = true, styled: Bool = true) async throws -> CutVideo {
         guard let main = project.clips.first else { throw MediaError.unreadable }
         let composition = AVMutableComposition()
         let clock: CMTimeScale = 48000
@@ -32,7 +32,9 @@ public struct CutVideo: @unchecked Sendable {
 
         // The frame everything is drawn into.
         let ratio = finish.shape.ratio ?? main.info.width / main.info.height
-        let short = min(shortSide, min(main.info.width, main.info.height))
+        let template = styled ? project.template : nil
+        // A template draws its own words and shapes, so a small first photo must not make them small.
+        let short = template != nil ? shortSide : min(shortSide, min(main.info.width, main.info.height))
         func even(_ value: Double) -> Double { (value / 2).rounded() * 2 }
         let size = ratio < 1 ? CGSize(width: even(short), height: even(short / ratio)) : CGSize(width: even(short * ratio), height: even(short))
 
@@ -45,6 +47,7 @@ public struct CutVideo: @unchecked Sendable {
             spoken.append(Span(start, start + length))
         }
 
+        let stage = template.map { Stage($0, size: size) }
         struct Layer {
             let id: CMPersistentTrackID
             let range: CMTimeRange
@@ -81,6 +84,7 @@ public struct CutVideo: @unchecked Sendable {
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
         var zoomed = false, lastLength = 0.0
+        var before: (shot: Stage.Shot, clip: Int, seen: CMTimeRange)?
         let fade = time(0.01)
         for (index, piece) in plan.pieces.enumerated() {
             guard let source = sources[piece.clip] else { continue }
@@ -104,7 +108,7 @@ public struct CutVideo: @unchecked Sendable {
             }
             let audible = range.intersection(source.heard)
             let target = end - cursor
-            if let original = source.sound, !audible.isEmpty {
+            if let original = source.sound, !audible.isEmpty, !(styled && project.mutesClips == true) {
                 // Sound that starts late keeps its place, so a speed change moves it exactly as far as the picture.
                 let at = cursor + time((audible.start - range.start).seconds / plan.speed)
                 try source.audioOut.insertTimeRange(audible, of: original, at: at)
@@ -141,12 +145,33 @@ public struct CutVideo: @unchecked Sendable {
             let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
             let interval = CMTimeRange(start: cursor, end: end)
             let visibleLayers = layers.filter { !interval.intersection($0.range).isEmpty }
-            instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id }, range: interval) { frame, extras, now in
-                var placed = placed
-                placed.zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
-                let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
-                var image = finish.portraitBlur == true || finish.replaceBackground == true
-                    ? portraitBackground(base, replace: finish.replaceBackground == true) : base
+            // While one shot gives way to the next, the first holds its last frame on its own track.
+            var dressing = clip.dressing ?? Dressing(.full, .cut)
+            if before?.clip == piece.clip { dressing.entrance = .cut }
+            var held: (track: CMPersistentTrackID, shot: Stage.Shot)?
+            if stage != nil, Stage.showsBefore(dressing.entrance), let last = before, let old = sources[last.clip], !last.seen.isEmpty {
+                let one = min(last.seen.duration, time(1 / max(1, project.clips[last.clip].info.fps)))
+                try old.videoOut.insertTimeRange(CMTimeRange(start: last.seen.end - one, duration: one), of: old.picture, at: cursor)
+                old.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: one), toDuration: time(Stage.entry(dressing, length: shot) + 0.05))
+                held = (old.videoOut.trackID, last.shot)
+            }
+            let scene = Stage.Shot(dressing: dressing, placed: placed, index: index, length: shot)
+            before = (scene, piece.clip, visible)
+            let behind = finish.portraitBlur == true || finish.replaceBackground == true
+            instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id } + (held.map { [$0.track] } ?? []), range: interval) { [held] frame, extras, now in
+                let zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
+                var image: CIImage
+                if let stage {
+                    var scene = scene
+                    scene.placed.zoom = zoom
+                    let old = held.flatMap { held in extras[held.track].map { (held.shot, $0) } }
+                    image = stage.draw(scene, behind ? portraitBackground(frame, replace: finish.replaceBackground == true) : frame, at: now - began, now: now, before: old)
+                } else {
+                    var placed = placed
+                    placed.zoom = zoom
+                    let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
+                    image = behind ? portraitBackground(base, replace: finish.replaceBackground == true) : base
+                }
                 for layer in visibleLayers where now >= layer.range.start.seconds - 0.001 && now < layer.range.end.seconds - 0.001 {
                     guard let extra = extras[layer.id] else { continue }
                     let inset = layer.placement.place(extra)
@@ -213,7 +238,7 @@ public struct CutVideo: @unchecked Sendable {
         video.customVideoCompositorClass = FrameCompositor.self
         video.instructions = instructions
         video.renderSize = size
-        video.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((main.info.fps * 1000).rounded()))
+        video.frameDuration = CMTime(value: 1000, timescale: CMTimeScale(((template != nil ? 30 : main.info.fps) * 1000).rounded()))
         // iPhone HDR comes out as ordinary color, which looks the same in every app.
         video.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         video.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
@@ -283,11 +308,27 @@ struct Placing: Sendable {
     var focus: CGPoint
     var finish: Finish
 
-    func place(_ raw: CIImage) -> CIImage {
+    /// Turned the right way up and colored, in its own shape.
+    func upright(_ raw: CIImage) -> CIImage {
+        let image = straight(raw)
+        return colored(finish.mirror ? image.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: image.extent.width, ty: 0)) : image)
+    }
+
+    private func straight(_ raw: CIImage) -> CIImage {
         // A track's turn is written for pictures that grow downward; Core Image grows upward.
         let flip = CGAffineTransform(scaleX: 1, y: -1)
         var image = raw.transformed(by: flip.concatenating(turn).concatenating(flip))
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+        return image
+    }
+
+    private func colored(_ image: CIImage) -> CIImage {
+        guard finish.brightness != 0 || finish.contrast != 1 || finish.saturation != 1 else { return image }
+        return image.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: finish.brightness, kCIInputContrastKey: finish.contrast, kCIInputSaturationKey: finish.saturation])
+    }
+
+    func place(_ raw: CIImage) -> CIImage {
+        var image = straight(raw)
         let width = image.extent.width, height = image.extent.height
         let base = finish.whole ? min(size.width / width, size.height / height) : max(size.width / width, size.height / height)
         func offset(_ length: Double, _ room: Double, _ point: Double) -> Double {
@@ -301,10 +342,7 @@ struct Placing: Sendable {
         let x = offset(width, size.width, focus.x), y = offset(height, size.height, 1 - focus.y)
         image = image.transformed(by: CGAffineTransform(scaleX: base * zoom, y: base * zoom).concatenating(CGAffineTransform(translationX: x, y: y)))
         if finish.mirror { image = image.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: size.width, ty: 0)) }
-        if finish.brightness != 0 || finish.contrast != 1 || finish.saturation != 1 {
-            image = image.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: finish.brightness, kCIInputContrastKey: finish.contrast, kCIInputSaturationKey: finish.saturation])
-        }
-        return image.composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)))
+        return colored(image).composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)))
     }
 }
 

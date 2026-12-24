@@ -1,0 +1,543 @@
+import AVFoundation
+import KeelCore
+import PhotosUI
+import SwiftUI
+
+/// A photo handed over by Photos.
+struct PickedPhoto: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(received.file.pathExtension)")
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedPhoto(url: copy)
+        }
+    }
+}
+
+/// One photo or video chosen for a template, copied and ready.
+struct TemplateItem: Identifiable, Sendable {
+    let id = UUID()
+    var url: URL
+    let isPhoto: Bool
+    var picture: UIImage
+    var length = 0.0
+    /// The untouched photo, once something has been done to it.
+    var original: URL?
+    var fixes: Set<PhotoFix> = []
+    var canColorize = false
+
+    func remove() { for file in [url, original].compactMap({ $0 }) { try? FileManager.default.removeItem(at: file) } }
+
+    /// The same photo with exactly these fixes, always made from the untouched one.
+    func fixed(_ fixes: Set<PhotoFix>) async throws -> TemplateItem {
+        let source = original ?? url
+        var out = self
+        (out.fixes, out.original, out.url) = (fixes, fixes.isEmpty ? nil : source, source)
+        guard let whole = await Task.detached(operation: { Still.picture(source) }).value else { throw MediaError.unreadable }
+        var shown = whole
+        if !fixes.isEmpty {
+            shown = try await PhotoFix.apply(fixes, to: whole)
+            let place = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+            guard let data = UIImage(cgImage: shown).jpegData(compressionQuality: 0.95) else { throw MediaError.unreadable }
+            try data.write(to: place)
+            out.url = place
+        }
+        if let small = await UIImage(cgImage: shown).byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300 * CGFloat(shown.height) / CGFloat(shown.width))) { out.picture = small }
+        return out
+    }
+
+    static func load(_ item: PhotosPickerItem) async -> TemplateItem? {
+        // A Live Photo offers both, and counts as a photo.
+        if item.supportedContentTypes.contains(where: { $0.conforms(to: .image) || $0.conforms(to: .livePhoto) }) {
+            guard let photo = try? await item.loadTransferable(type: PickedPhoto.self) else { return nil }
+            guard let small = await UIImage(contentsOfFile: photo.url.path)?.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300)) else { try? FileManager.default.removeItem(at: photo.url); return nil }
+            var item = TemplateItem(url: photo.url, isPhoto: true, picture: small)
+            if let whole = await Task.detached(operation: { Still.picture(photo.url) }).value { item.canColorize = await PhotoFix.canColorize(whole) }
+            return item
+        }
+        guard let url = try? await PickedVideo.load(item)() else { return nil }
+        let asset = AVURLAsset(url: url), maker = AVAssetImageGenerator(asset: asset)
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 300, height: 300)
+        guard let info = try? await Media.info(asset), let frame = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image else { try? FileManager.default.removeItem(at: url); return nil }
+        return TemplateItem(url: url, isPhoto: false, picture: UIImage(cgImage: frame), length: info.duration)
+    }
+}
+
+/// Which template to open. None shows them all.
+struct TemplateChoice: Identifiable { let id = UUID(); var template: Template? }
+
+struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool }
+
+struct TemplatesSheet: View {
+    let make: (TemplateOrder) -> Void
+    private enum Step: Hashable { case look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
+    @State private var path: [Step]
+    @State private var group = Group.all
+    @State private var search = ""
+    private var saved = SavedTemplates()
+    private var found: [Template] { Template.allCases.filter { search.isEmpty ? (group == .saved ? saved.has($0) : group.holds($0)) : $0.matches(search) } }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    init(first: Template?, make: @escaping (TemplateOrder) -> Void) {
+        self.make = make
+        _path = State(initialValue: first.map { [.look($0, Template.allCases)] } ?? [])
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if search.isEmpty {
+                        if group == .all { hero(.recap) }
+                        pills
+                    }
+                    grid(found)
+                    if found.isEmpty {
+                        if search.isEmpty { ContentUnavailableView("Nothing saved yet", systemImage: "bookmark", description: Text("Open a template and tap the bookmark to keep it here.")) }
+                        else { ContentUnavailableView.search(text: search) }
+                    }
+                    Label("Free, no watermark, and made on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+                }
+                .padding(20)
+            }
+            .background(Color.paper)
+            .searchable(text: $search, prompt: "Birthday, recap, beat")
+            .navigationTitle("Templates")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .navigationDestination(for: Step.self) { step in
+                switch step {
+                case .look(let template, let all): TemplateViewer(first: template, all: all) { path.append(.fill($0, $1)) }
+                case .fill(let template, let picks): TemplatePage(template: template, first: picks, make: make)
+                }
+            }
+        }
+        // Nothing over a template but its own controls.
+        .statusBarHidden(isLooking)
+    }
+    private var isLooking: Bool { if case .look = path.last { true } else { false } }
+
+    /// The one to try first, large and playing.
+    private func hero(_ template: Template) -> some View {
+        NavigationLink(value: Step.look(template, Template.allCases)) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(template.title).font(.largeTitle.bold())
+                Text(template.detail).font(.subheadline).opacity(0.9).multilineTextAlignment(.leading)
+                Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
+                    .background(Color.accentColor, in: .capsule).padding(.top, 10)
+            }
+            .foregroundStyle(.white).padding(20)
+            .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
+            .background {
+                LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .background {
+                        GeometryReader { card in
+                            let width = max(card.size.width, card.size.height * 9 / 16)
+                            TemplatePreview(template: template, corner: 0).frame(width: width, height: width * 16 / 9)
+                                .position(x: card.size.width / 2, y: card.size.height / 2)
+                        }
+                    }
+            }
+            .clipShape(.rect(cornerRadius: 26)).contentShape(.rect(cornerRadius: 26))
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var pills: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(Group.allCases, id: \.self) { item in
+                    Button { withAnimation(.snappy) { group = item } } label: {
+                        Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
+                            .foregroundStyle(group == item ? .white : Color.ink)
+                            .background(group == item ? Color.accentColor : Color(.secondarySystemFill), in: .capsule).contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden).scrollClipDisabled().sensoryFeedback(.selection, trigger: group)
+    }
+
+    private func grid(_ templates: [Template]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 26) {
+            ForEach(templates) { template in
+                // Swiping then stays within what is listed here.
+                NavigationLink(value: Step.look(template, templates)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        TemplatePreview(template: template, corner: 0)
+                            .overlay(alignment: .bottom) {
+                                HStack {
+                                    Label(template.count, systemImage: "photo")
+                                    Spacer(minLength: 4)
+                                    Text("\(template.seconds)s").monospacedDigit()
+                                }
+                                .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).padding(12).padding(.top, 34)
+                                .background { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom) }
+                            }
+                            .clipShape(.rect(cornerRadius: 24)).shadow(color: .black.opacity(0.16), radius: 12, y: 6)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(template.title).font(.headline).foregroundStyle(Color.ink)
+                            Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                        }
+                    }
+                    .contentShape(.rect).accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private enum Group: String, CaseIterable {
+        case all = "All", photos = "Photo sets", words = "Words", one = "One photo", saved = "Saved"
+        func holds(_ template: Template) -> Bool {
+            switch self {
+            case .all, .saved: true
+            case .photos: [.photoDump, .filmCuts, .recap, .birthday, .holiday, .product].contains(template)
+            case .words: [.photoWords, .storyText, .quote, .bigWords].contains(template)
+            case .one: template.most == 1
+            }
+        }
+    }
+}
+
+/// One template at a time, as large as the screen allows. Swipe any way for the next, and one button to put your own photos in.
+private struct TemplateViewer: View {
+    let all: [Template]
+    let fill: (Template, [PhotosPickerItem]) -> Void
+    @State private var now: Template
+    @State private var picks: [PhotosPickerItem] = []
+    /// How far the finger has moved the picture, and whether that is up and down.
+    @State private var pull: CGFloat = 0
+    @State private var upright = false
+    @State private var dragging = false
+
+    init(first: Template, all: [Template], fill: @escaping (Template, [PhotosPickerItem]) -> Void) {
+        self.all = all
+        self.fill = fill
+        _now = State(initialValue: first)
+    }
+
+    private var saved = SavedTemplates()
+    private var place: Int { (all.firstIndex(of: now) ?? 0) + 1 }
+
+    var body: some View {
+        GeometryReader { screen in
+            let size = screen.size
+            ZStack(alignment: .top) {
+                // The one shown, and its neighbors waiting on the side the finger moves along.
+                ForEach(all.enumerated().filter { abs($0.offset - (place - 1)) < 2 }, id: \.element) { index, template in
+                    let steps = CGFloat(index - (place - 1))
+                    let large = max(size.width, size.height * 9 / 16)
+                    ZStack(alignment: .top) {
+                        TemplatePreview(template: template, plays: template == now && !template.fillsPage, corner: 0)
+                            .frame(width: large, height: size.height).blur(radius: template.fillsPage ? 40 : 0)
+                        // Its words sit at the edges, so it is shown whole, between the counter and the buttons.
+                        if template.fillsPage {
+                            TemplatePreview(template: template, plays: template == now, corner: 0)
+                                .frame(width: size.width, height: size.width * 16 / 9)
+                                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05), .init(color: .black, location: 0.95), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                                .offset(y: size.height * 0.062)
+                        }
+                    }
+                        .frame(width: size.width, height: size.height).clipped()
+                        .offset(x: upright ? 0 : steps * size.width + pull, y: upright ? steps * size.height + pull : 0)
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .clipped().contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 12)
+                .onChanged { drag in
+                    if !dragging { (dragging, upright) = (true, abs(drag.translation.height) > abs(drag.translation.width)) }
+                    let along = upright ? drag.translation.height : drag.translation.width
+                    // Past the first or last there is only a little give.
+                    pull = (place == 1 && along > 0) || (place == all.count && along < 0) ? along / 4 : along
+                }
+                .onEnded { drag in
+                    let along = upright ? drag.translation.height : drag.translation.width
+                    let thrown = upright ? drag.predictedEndTranslation.height : drag.predictedEndTranslation.width
+                    let length = upright ? size.height : size.width, at = place - 1 + (thrown < 0 ? 1 : -1)
+                    if abs(thrown) > length * 0.35, along * thrown > 0, all.indices.contains(at) {
+                        // The next one takes over where it is, then slides the rest of the way.
+                        now = all[at]
+                        pull += thrown < 0 ? length : -length
+                    }
+                    dragging = false
+                    withAnimation(.snappy(duration: 0.3)) { pull = 0 }
+                })
+        }
+        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
+        .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150).ignoresSafeArea().allowsHitTesting(false) }
+        .overlay(alignment: .bottom) { controls }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).shadow(radius: 3) } }
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .sensoryFeedback(.selection, trigger: now)
+        .onChange(of: picks) { _, chosen in
+            guard !chosen.isEmpty else { return }
+            fill(now, chosen)
+            picks = []
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(now.title).font(.title2.bold())
+                Text(now.detail).font(.subheadline)
+                HStack(spacing: 14) {
+                    Label("\(now.seconds) sec", systemImage: "clock")
+                    Label(now.count, systemImage: "photo.stack")
+                }
+                .font(.footnote.weight(.semibold)).opacity(0.85).padding(.top, 2)
+            }
+            .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Swipe up or down for another template")
+            .accessibilityAdjustableAction { way in
+                let at = place - 1 + (way == .increment ? 1 : -1)
+                if all.indices.contains(at) { now = all[at] }
+            }
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $picks, maxSelectionCount: now.most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                    Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 54).background(Color.accentColor, in: .capsule)
+                }
+                Button { saved.toggle(now) } label: {
+                    Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 54, height: 54).background(.white.opacity(0.22), in: .circle)
+                }
+                .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")
+                .sensoryFeedback(.selection, trigger: saved.has(now))
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 70).padding(.bottom, 8)
+        .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
+    }
+}
+
+private extension PhotoFix {
+    var symbol: String {
+        switch self { case .restore: "wand.and.stars"; case .colorize: "paintpalette"; case .blackAndWhite: "circle.lefthalf.filled"; case .oldPhoto: "photo.artframe" }
+    }
+}
+
+/// Templates kept for later, by name.
+struct SavedTemplates {
+    @AppStorage("savedTemplates") private var names = ""
+    private var list: [String] { names.split(separator: ",").map(String.init) }
+    func has(_ template: Template) -> Bool { list.contains(template.rawValue) }
+    func toggle(_ template: Template) { names = (has(template) ? list.filter { $0 != template.rawValue } : list + [template.rawValue]).joined(separator: ",") }
+}
+
+private extension Template {
+    var fillsPage: Bool { [.birthday, .holiday, .product].contains(self) }
+    var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
+    func matches(_ search: String) -> Bool {
+        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
+        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .product ? "shop sell ad" : "")".lowercased()
+        return words.allSatisfy { text.contains($0) }
+    }
+    /// The most pictures to offer. Big words can grow with its sentence.
+    var most: Int { self == .bigWords ? 10 : room(lines.map(\.text)) }
+    var seconds: Int { Int(slots(lines.map(\.text)).reduce(0) { $0 + $1.length }.rounded()) }
+}
+
+/// The sample, playing in a loop. With Reduce Motion it is a still.
+struct TemplatePreview: View {
+    let template: Template
+    var plays = true
+    var corner: CGFloat = 18
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Color.ink.aspectRatio(9 / 16, contentMode: .fit)
+            .overlay { if let image = Self.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+            .overlay { if !still, let url = Bundle.main.url(forResource: "template-\(template.rawValue)", withExtension: "mp4") { Loop(url: url, plays: plays) } }
+            .clipShape(.rect(cornerRadius: corner)).accessibilityHidden(true)
+    }
+    static func picture(_ template: Template) -> UIImage? { UIImage(named: "template-\(template.rawValue).jpg") }
+
+    private struct Loop: UIViewRepresentable {
+        let url: URL
+        let plays: Bool
+        final class Screen: UIView {
+            override class var layerClass: AnyClass { AVPlayerLayer.self }
+            let player = AVQueuePlayer()
+            var looper: AVPlayerLooper?
+            var plays = true { didSet { if plays != oldValue { if plays { player.seek(to: .zero) }; update() } } }
+            func update() { if window != nil, plays { player.play() } else { player.pause() } }
+            override func didMoveToWindow() { update() }
+        }
+        func makeUIView(context: Context) -> Screen {
+            let screen = Screen()
+            screen.plays = plays
+            screen.player.isMuted = true
+            screen.player.preventsDisplaySleepDuringVideoPlayback = false
+            screen.looper = AVPlayerLooper(player: screen.player, templateItem: AVPlayerItem(url: url))
+            (screen.layer as? AVPlayerLayer)?.player = screen.player
+            (screen.layer as? AVPlayerLayer)?.videoGravity = .resizeAspectFill
+            return screen
+        }
+        func updateUIView(_ screen: Screen, context: Context) { screen.plays = plays }
+        static func dismantleUIView(_ screen: Screen, coordinator: ()) { screen.player.pause(); screen.looper?.disableLooping() }
+    }
+}
+
+private struct TemplatePage: View {
+    let template: Template
+    let make: (TemplateOrder) -> Void
+    @State private var texts: [String]
+    /// Chosen before this page opened, and loaded once.
+    @State private var first: [PhotosPickerItem]
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var items: [TemplateItem] = []
+    @State private var loading: Task<Void, Never>?
+    @State private var missing = 0
+    @State private var sound = false
+    @State private var handedOver = false
+    /// The photo being worked on, if any.
+    @State private var fixing: UUID?
+    @State private var fixFailed = false
+
+    init(template: Template, first: [PhotosPickerItem], make: @escaping (TemplateOrder) -> Void) {
+        self.template = template
+        self.make = make
+        _first = State(initialValue: first)
+        _texts = State(initialValue: template.lines.map(\.text))
+    }
+
+    private var spots: Int { template.room(texts) }
+
+    var body: some View {
+        Form {
+            Section {
+                if !items.isEmpty { strip }
+                PhotosPicker(selection: $picks, maxSelectionCount: template == .bigWords ? 10 : spots, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                    HStack {
+                        Label(items.isEmpty ? "Choose photos and videos" : "Choose again", systemImage: "photo.on.rectangle.angled")
+                        if loading != nil { Spacer(); ProgressView() }
+                    }
+                    .frame(minHeight: 32)
+                }
+                .disabled(loading != nil || fixing != nil)
+            } header: { Text("Photos and videos") } footer: { Text(count) }
+            Section {
+                ForEach(template.lines.indices, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(template.lines[index].prompt).font(.caption).foregroundStyle(Color.muted)
+                        TextField(template.lines[index].prompt, text: $texts[index]).submitLabel(.done)
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+            } header: { Text("Words") } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.") }
+            if items.contains(where: { !$0.isPhoto }) {
+                Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Color.paper)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                handedOver = true
+                make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
+            } label: { Text("Make video").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
+                .buttonStyle(.borderedProminent).disabled(items.isEmpty || loading != nil || fixing != nil)
+                .padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom)
+        }
+        .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
+        .onAppear { if !first.isEmpty { load(first); first = [] } }
+        .alert("Couldn't change this photo", isPresented: $fixFailed) { Button("OK", role: .cancel) {} } message: { Text("The photo is as it was. Try again, or use another photo.") }
+        .onDisappear {
+            if !handedOver { loading?.cancel(); clear() }
+            Task { await PhotoFix.finish() }
+        }
+    }
+
+    private var count: String {
+        var text = spots == 1 ? "Uses one." : "Uses up to \(spots)."
+        if !items.isEmpty, items.count < spots { text = "\(items.count) of \(spots) chosen. They repeat to fill the rest." }
+        if items.count > spots { text = spots == 1 ? "Only the first one is used." : "Only the first \(spots) fit." }
+        if items.contains(where: \.isPhoto) { text += " Tap a photo to restore it, change its look or move it." } else if items.count > 1 { text += " Tap a video to move or remove it." }
+        if missing > 0 { text += " \(missing) couldn't be opened." }
+        return text
+    }
+
+    private var strip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    Menu {
+                        if item.isPhoto {
+                            Section("Photo") {
+                                ForEach(PhotoFix.allCases.filter { $0 != .colorize || item.canColorize }, id: \.self) { fix in
+                                    Toggle(fix.title, systemImage: fix.symbol, isOn: Binding { item.fixes.contains(fix) } set: { change(item, fix, $0) })
+                                }
+                            }
+                        }
+                        if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
+                        if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }
+                        Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }
+                    } label: {
+                        Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
+                            .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
+                            .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4) } }
+                            .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
+                            .opacity(index < spots ? 1 : 0.35)
+                    }
+                    .disabled(fixing != nil || loading != nil)
+                    .accessibilityValue(fixing == item.id ? "Working" : item.fixes.map(\.title).sorted().joined(separator: ", "))
+                    .accessibilityLabel("\(item.isPhoto ? "Photo" : "Video") \(index + 1) of \(items.count)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func change(_ item: TemplateItem, _ fix: PhotoFix, _ on: Bool) {
+        var fixes = item.fixes
+        if on {
+            // Color and a black and white look undo each other.
+            if fix == .colorize { fixes.subtract([.blackAndWhite, .oldPhoto]) } else if fix != .restore { fixes.subtract([.colorize, .blackAndWhite, .oldPhoto]) }
+            fixes.insert(fix)
+        } else { fixes.remove(fix) }
+        fixing = item.id
+        Task {
+            defer { fixing = nil }
+            do {
+                let made = try await item.fixed(fixes)
+                // The page may have closed or the photo gone in the meantime.
+                guard let at = items.firstIndex(where: { $0.id == item.id }) else { if made.original != nil { try? FileManager.default.removeItem(at: made.url) }; return }
+                items[at] = made
+                if item.original != nil { try? FileManager.default.removeItem(at: item.url) }
+            } catch { fixFailed = true }
+        }
+    }
+
+    private func load(_ picks: [PhotosPickerItem]) {
+        clear()
+        missing = 0
+        loading = Task {
+            for pick in picks {
+                guard !Task.isCancelled else { break }
+                let item = await TemplateItem.load(pick)
+                // The page can close while a large video is still being copied.
+                if Task.isCancelled { if let item { try? FileManager.default.removeItem(at: item.url) }; break }
+                if let item { items.append(item) } else { missing += 1 }
+            }
+            loading = nil
+            self.picks = []
+        }
+    }
+
+    private func clear() {
+        for item in items { item.remove() }
+        items = []
+    }
+}

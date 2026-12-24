@@ -39,7 +39,7 @@ func copyIn(_ url: URL, to folder: URL) throws -> URL {
 @MainActor @Observable
 final class Library {
     enum Stage: Equatable {
-        case copying, listening, downloading(Double), reading, looking, part(Int, Int)
+        case copying, listening, downloading(Double), reading, looking, part(Int, Int), making(Int, Int)
         var title: String {
             switch self {
             case .copying: "Copying your video"
@@ -48,12 +48,13 @@ final class Library {
             case .reading: "Reading the words"
             case .part(let i, let n): "Reading section \(i) of \(n)"
             case .looking: "Looking for product shots"
+            case .making(let i, let n): "Placing \(i) of \(n)"
             }
         }
         var detail: String {
             switch self {
             case .copying: "The original in Photos stays as it is."
-            case .listening, .reading, .looking, .part: "This happens on your iPhone. Nothing is uploaded."
+            case .listening, .reading, .looking, .part, .making: "This happens on your iPhone. Nothing is uploaded."
             case .downloading(let done): "\(Int(done * 100))%. This is only needed once."
             }
         }
@@ -181,6 +182,53 @@ final class Library {
         let destination = folder(project)
         do { try CreatorDefaults.apply(to: &project, folder: destination) }
         catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
+        committed = true
+        save(project)
+        store.markFinished()
+        return project
+    }
+
+    /// Fills a template with photos and videos. The result is a project like any other.
+    func make(_ order: TemplateOrder) async throws -> Project {
+        stage = .copying
+        defer { stage = nil; for item in order.items { item.remove() } }
+        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots)), id = UUID()
+        guard !items.isEmpty else { throw MediaError.unreadable }
+        let home = root.appending(path: id.uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        var committed = false
+        let store = ProjectStore(folder: home)
+        store.markUnfinished()
+        defer { if !committed { try? FileManager.default.removeItem(at: home) } }
+        var ready: [Template.Media] = []
+        for (index, item) in items.enumerated() {
+            try Task.checkCancellation()
+            stage = .making(index + 1, items.count)
+            let file = "clip-\(UUID().uuidString).\(item.isPhoto ? "mp4" : item.url.pathExtension)", place = home.appending(path: file)
+            if item.isPhoto {
+                ready.append(try await Task.detached {
+                    guard let picture = Still.picture(item.url) else { throw MediaError.unreadable }
+                    return Template.Media(file: file, info: try await Still.film(picture, to: place, length: length), focus: Still.faces(picture))
+                }.value)
+            } else {
+                try FileManager.default.moveItem(at: item.url, to: place)
+                let asset = Self.asset(place), maker = AVAssetImageGenerator(asset: asset)
+                let info = try await Media.info(asset)
+                maker.appliesPreferredTrackTransform = true
+                maker.maximumSize = CGSize(width: 480, height: 480)
+                let middle = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image
+                ready.append(Template.Media(file: file, info: info, focus: middle.flatMap(Still.faces)))
+            }
+        }
+        // Fewer than the design has places for: they come round again.
+        guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
+        project.id = id
+        let plan = project.plan
+        if let video = try? await CutVideo.build(project, plan: plan, folder: home, painter: CaptionPainter(project, plan: plan, folder: home), finish: project.finish, shortSide: 360),
+           let image = try? await video.frame(at: 0.7, within: 0.1) {
+            try? UIImage(cgImage: image).jpegData(compressionQuality: 0.8)?.write(to: poster(project))
+        }
+        try Task.checkCancellation()
         committed = true
         save(project)
         store.markFinished()

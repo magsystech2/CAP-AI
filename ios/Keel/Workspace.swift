@@ -199,6 +199,7 @@ struct PreferencesView: View {
                 if library.projects.isEmpty { Text("No projects yet") }
             }
             .listRowBackground(Color.surface)
+            Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.paper)
         .task(id: library.projects.map(\.id)) {
@@ -208,5 +209,27 @@ struct PreferencesView: View {
         .confirmationDialog("Delete project and its local media?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { project in
             Button("Delete " + project.title, role: .destructive) { library.delete(project) }
         } message: { _ in Text("Recordings made in CapAI may have no other copy.") }
+    }
+}
+
+/// The model that colors black and white photos, with its license and notice.
+private struct AcknowledgementsView: View {
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("DDColor").font(.headline)
+                    Text("Colorize runs DDColor-tiny on this iPhone. Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Section("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
+            Section("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
+        }
+        .navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private static func text(_ name: String) -> String {
+        Bundle.main.url(forResource: name, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "This text is missing from the app."
     }
 }

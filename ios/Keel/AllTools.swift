@@ -2,15 +2,15 @@ import KeelCore
 import SwiftUI
 
 /// Where the editor opens when someone came for one thing.
-enum EditorStart: Equatable { case tool(EditorView.Tool), describe, shorts, background, speed, cover, check }
+enum EditorStart: Equatable { case tool(EditorView.Tool), describe, shorts, background, speed, cover, check, play }
 
 /// Everything CapAI can do, by the name people look for.
 enum AppTool: String, CaseIterable, Identifiable {
-    case teleprompter, camera, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
+    case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
     var id: Self { self }
 
     static let groups: [(name: String, tools: [AppTool])] = [
-        ("Film", [.teleprompter, .camera]),
+        ("Start", [.teleprompter, .camera, .templates]),
         ("Cut", [.auto, .manual, .describe, .bulk, .shorts, .length]),
         ("Words and cover", [.captions, .titles, .cover]),
         ("Picture and sound", [.speed, .background, .zoom, .music, .voiceover, .check]),
@@ -18,14 +18,14 @@ enum AppTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
+        case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .templates: "Templates"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
         case .bulk: "Bulk"; case .captions: "Captions"; case .titles: "Text"; case .cover: "Cover"; case .shorts: "Shorts"; case .length: "Fit length"
         case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .music: "Music"; case .voiceover: "Voiceover"; case .check: "Check"
         }
     }
     var symbol: String {
         switch self {
-        case .teleprompter: "text.viewfinder"; case .camera: "video"; case .auto: "scissors"; case .manual: "hand.draw"; case .describe: "sparkles"
+        case .teleprompter: "text.viewfinder"; case .camera: "video"; case .templates: "rectangle.on.rectangle.angled"; case .auto: "scissors"; case .manual: "hand.draw"; case .describe: "sparkles"
         case .bulk: "square.stack.3d.up"; case .captions: "captions.bubble"; case .titles: "textformat"; case .cover: "photo.badge.plus"; case .shorts: "iphone"
         case .length: "timer"; case .speed: "gauge.with.dots.needle.67percent"; case .background: "person.crop.rectangle"; case .zoom: "slider.horizontal.3"
         case .music: "music.note"; case .voiceover: "mic"; case .check: "checkmark.seal"
@@ -51,7 +51,7 @@ enum AppTool: String, CaseIterable, Identifiable {
     /// The place in the editor, for tools that work on a video.
     var start: EditorStart? {
         switch self {
-        case .teleprompter, .camera, .auto, .manual, .describe, .bulk: nil
+        case .teleprompter, .camera, .templates, .auto, .manual, .describe, .bulk: nil
         case .captions: .tool(.captions); case .titles: .tool(.text); case .length: .tool(.length); case .zoom: .tool(.look)
         case .music, .voiceover: .tool(.sound)
         case .cover: .cover; case .shorts: .shorts; case .speed: .speed; case .background: .background; case .check: .check
