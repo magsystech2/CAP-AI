@@ -1,3 +1,4 @@
+import StoreKit
 import AVFoundation
 import KeelCore
 import PhotosUI
@@ -459,5 +460,177 @@ struct LookSheet: View {
 
     private func bind<Value>(_ path: WritableKeyPath<Finish, Value>) -> Binding<Value> {
         Binding(get: { model.project.finish[keyPath: path] }, set: { value in model.update { $0.finish[keyPath: path] = value } })
+    }
+}
+
+
+struct StudioSheet: View {
+    let model: EditorModel
+    @AppStorage("creatorStyle.v1") private var style = Data()
+    @State private var prompt = ""
+    @State private var proposal: [StudioAction] = []
+    @State private var busy = false
+    @State private var message = ""
+    @State private var picked: PhotosPickerItem?
+    @State private var seconds = 30.0
+    @State private var groups: [[Word]] = []
+    @State private var ranking: [Int] = []
+    @State private var snapshot: Project?
+    @State private var subtitleURL: URL?
+    @State private var layerLength = 5.0
+
+    var body: some View {
+        ToolSheet(title: "Studio") {
+            if !message.isEmpty { Text(message) }
+            if model.canUndo { Button("Undo last edit") { model.undo() } }
+            Section("Magic Edit") {
+                ForEach([StudioAction.reel, .tutorial, .review], id: \.rawValue) { action in
+                    Button(action.rawValue) { apply([action]) }
+                }
+                Toggle("Lower music during speech", isOn: Binding(get: { model.project.finish.duckMusic == true },
+                    set: { value in model.update { $0.finish.duckMusic = value } }))
+                Toggle("Reduce room tone in speech gaps", isOn: Binding(get: { model.project.finish.quietPauses == true },
+                    set: { value in model.update { $0.finish.quietPauses = value } }))
+                Toggle("Replace background with black", isOn: Binding(get: { model.project.finish.replaceBackground == true },
+                    set: { value in model.update { $0.finish.replaceBackground = value; if value { $0.finish.portraitBlur = false } } }))
+                Toggle("Blur background behind people", isOn: Binding(get: { model.project.finish.portraitBlur == true },
+                    set: { value in model.update { $0.finish.portraitBlur = value; if value { $0.finish.replaceBackground = false } } }))
+            }
+            assistant
+            if model.project.take.hasWords {
+                Section("Subtitles") {
+                    Button("Prepare SRT from this cut") {
+                        do {
+                            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).srt")
+                            try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
+                            subtitleURL = url
+                        } catch { message = "Couldn’t save subtitles." }
+                    }
+                    if let subtitleURL { ShareLink("Share subtitles", item: subtitleURL) }
+                }
+            }
+            Section("My style") {
+                Button(style.isEmpty ? "Save captions, look and pacing" : "Replace saved style") {
+                    do { style = try JSONEncoder().encode(CreatorStyle(model.project)); message = "Style saved on this device." }
+                    catch { message = "Couldn’t save style." }
+                }
+                if let saved = try? JSONDecoder().decode(CreatorStyle.self, from: style) {
+                    Button("Apply saved style") { model.update { saved.apply(to: &$0) } }
+                }
+            }
+            selections
+            layer
+            #if DEBUG
+            if let group = Bundle.main.object(forInfoDictionaryKey: "CapAISandboxGroup") as? String, !group.isEmpty {
+                NavigationLink("Subscription preview") {
+                    SubscriptionStoreView(groupID: group).storeButton(.visible, for: .restorePurchases)
+                }
+            }
+            #endif
+        }
+        .onAppear { model.pause(); model.showsCut = true }
+        .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil; subtitleURL = nil }
+    }
+
+    private var assistant: some View {
+        Section("On-device assistant") {
+            TextField("Try “Make a vertical reel with captions”", text: $prompt, axis: .vertical)
+                .onChange(of: prompt) { _, _ in proposal = [] }
+                .disabled(busy)
+            Button(busy ? "Choosing edits…" : "Suggest edits") {
+                busy = true
+                proposal = []
+                message = ""
+                Task {
+                    defer { busy = false }
+                    do {
+                        proposal = try await StudioAction.suggest(prompt)
+                        if proposal.isEmpty { message = "No matching edit. Try a preset or a crop." }
+                    } catch { message = "On-device suggestions unavailable. Choose a preset instead." }
+                }
+            }.disabled(busy || prompt.isEmpty)
+            if !proposal.isEmpty {
+                ForEach(proposal, id: \.rawValue) { action in Text(action.rawValue) }
+                Button("Apply listed edits") { apply(proposal); proposal = [] }
+            }
+        }
+    }
+
+    private func apply(_ actions: [StudioAction]) {
+        model.update { project in
+            for action in actions { action.apply(to: &project) }
+        }
+        message = "Applied to this cut. Review the preview or undo."
+    }
+
+    @ViewBuilder private var selections: some View {
+        Section {
+            Picker("Target seconds", selection: $seconds) {
+                ForEach([15, 30, 60], id: \.self) { Text("\($0)").tag(Double($0)) }
+            }.onChange(of: seconds) { _, _ in groups = [] }
+            Button("Find short sections") {
+                snapshot = model.project
+                groups = model.project.shortGroups(seconds: seconds)
+                message = groups.isEmpty ? "No spoken sections found." : ""
+            }
+            ForEach(groups.indices, id: \.self) { i in
+                Button("Use \(i + 1) · " + groups[i].prefix(8).map(\.text).joined(separator: " ")) {
+                    select(groups[i], vertical: true)
+                }
+            }
+        } header: { Text("Shorts") } footer: {
+            Text("Choose one section to replace the current cut. Lengths are approximate. Duplicate first to keep multiple versions. Review your brief after selection.")
+        }
+        if model.project.clips.count > 1 {
+            Section("Compare takes by brief matches, then fewer fillers and restarts") {
+                Button("Rank recorded clips") { snapshot = model.project; ranking = model.project.rankedTakes() }
+                ForEach(ranking, id: \.self) { i in
+                    Button("Use clip \(i + 1)") {
+                        guard let project = snapshot, project.clips.indices.contains(i) else { return }
+                        let clip = project.clips[i]
+                        select(project.take.words.filter { $0.start >= clip.start && $0.start < clip.end && model.kept.contains($0.id) }, vertical: false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func select(_ words: [Word], vertical: Bool) {
+        guard snapshot == model.project, let edits = model.project.isolate(Set(words.map(\.id))) else {
+            message = "No playable selection, a locked word is outside it, or the cut changed."
+            return
+        }
+        model.update {
+            $0.edits = edits
+            if vertical { $0.finish.shape = .tall }
+        }
+        message = "Selection applied. Check overlays, sound and required lines."
+    }
+
+    private var layer: some View {
+        Section("B-roll over original audio") {
+            Stepper("Duration \(Int(layerLength)) seconds", value: $layerLength, in: 1...60)
+            PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
+                Text(model.project.cutaway == nil ? "Add video at playhead" : "Replace video at playhead")
+            }
+            .task(id: picked) {
+                guard let item = picked else { return }
+                let start = model.time, length = layerLength
+                do {
+                    let url = try await PickedVideo.load(item)()
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    _ = try await Media.info(AVURLAsset(url: url))
+                    try Task.checkCancellation()
+                    let name = "broll-\(UUID().uuidString).\(url.pathExtension)"
+                    try FileManager.default.moveItem(at: url, to: model.file(name))
+                    model.update { $0.cutaway = Cutaway(file: name, start: start, length: length) }
+                    message = "B-roll added at \(clock(start))."
+                } catch { if !Task.isCancelled { message = Library.explain(error) } }
+            }
+            if let layer = model.project.cutaway {
+                Text("Starts at \(clock(layer.start)) on the edited timeline.")
+                Button("Remove B-roll") { model.update { $0.cutaway = nil } }
+            }
+        }
     }
 }

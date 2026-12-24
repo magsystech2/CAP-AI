@@ -7,7 +7,7 @@ public enum MediaError: LocalizedError {
         switch self {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
-        case .tooLong: "CapAI cuts videos up to 10 minutes. Trim this one in Photos and try again."
+        case .tooLong: "CapAI cuts videos up to 60 minutes. Trim this one in Photos and try again."
         case .unreadable: "CapAI couldn't read this video. Try saving it to Photos again first."
         case .exportFailed(let why): "The video couldn't be saved. \(why)"
         }
@@ -23,11 +23,10 @@ public struct SourceInfo: Codable, Equatable, Sendable {
 
 public enum Media {
     public static let rate = 16000.0
-    public static let limit = 600.0
+    public static let limit = 3600.0
 
     public static func info(_ asset: AVURLAsset) async throws -> SourceInfo {
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw MediaError.noVideo }
-        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw MediaError.noSound }
         let (size, turn, fps, range) = try await video.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange)
         let duration = min(try await asset.load(.duration).seconds, range.end.seconds)
         guard duration.isFinite, duration > 0 else { throw MediaError.unreadable }
@@ -38,9 +37,11 @@ public enum Media {
     }
 
     /// 16 kHz mono on the video's own clock: a late sound track is padded with silence.
-    public static func pcm(_ asset: AVURLAsset, duration: Double) async throws -> [Float] {
+    public static func pcm(_ asset: AVURLAsset, duration: Double, offset: Double = 0) async throws -> [Float] {
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw MediaError.noSound }
         let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: offset, preferredTimescale: 16000),
+                                       duration: CMTime(seconds: duration, preferredTimescale: 16000))
         let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
@@ -52,14 +53,15 @@ public enum Media {
         out.reserveCapacity(Int(duration * rate))
         while let buffer = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
-            let at = Int((buffer.presentationTimeStamp.seconds * rate).rounded())
+            let at = Int(((buffer.presentationTimeStamp.seconds - offset) * rate).rounded())
+            guard at <= Int(duration * rate) else { continue }
             if at > out.count { out.append(contentsOf: repeatElement(0, count: at - out.count)) }
             guard let block = buffer.dataBuffer else { continue }
             var chunk = [Float](repeating: 0, count: block.dataLength / 4)
             try chunk.withUnsafeMutableBytes { try block.copyDataBytes(to: $0) }
-            out.append(contentsOf: chunk)
+            out.append(contentsOf: chunk.dropFirst(max(0, out.count - at)))
         }
-        guard reader.status == .completed, !out.isEmpty else { throw MediaError.unreadable }
+        guard reader.status == .completed else { throw MediaError.unreadable }
         let total = Int(duration * rate)
         if out.count > total { out.removeLast(out.count - total) }
         else { out.append(contentsOf: repeatElement(0, count: total - out.count)) }
@@ -75,13 +77,13 @@ public struct Heard: Sendable {
 
 public enum Transcriber {
     /// Words from Apple's on-device models. Nil when this device has none, so the cut falls back to pauses.
-    public static func words(_ pcm: [Float], onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Heard? {
-        let english = Locale(identifier: "en-US")
-        if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: english) {
+    public static func words(_ pcm: [Float], language: String = "en-US", onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Heard? {
+        let requested = Locale(identifier: language)
+        if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) {
             let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
             return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: true)
         }
-        if let locale = await DictationTranscriber.supportedLocale(equivalentTo: english) {
+        if let locale = await DictationTranscriber.supportedLocale(equivalentTo: requested) {
             let module = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [.audioTimeRange])
             return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: false)
         }
@@ -114,6 +116,7 @@ public enum Transcriber {
             // The analyzer loses most of a long take when it arrives as one buffer, so it gets five seconds at a time.
             let piece = Int(Media.rate) * 5
             for start in stride(from: 0, to: pcm.count, by: piece) {
+                try Task.checkCancellation()
                 feed.yield(AnalyzerInput(buffer: try convert(Array(pcm[start..<min(pcm.count, start + piece)]), to: format)))
             }
             feed.finish()
@@ -159,5 +162,24 @@ public enum Transcriber {
         }
         if let failure { throw failure }
         return out
+    }
+}
+
+extension Media {
+    public static func section(_ asset: AVURLAsset, offset: Double, duration: Double, language: String,
+                               progress: @Sendable @escaping (Double) -> Void) async throws -> (take: Take, recognized: Bool, fillers: Bool) {
+        let samples = try await pcm(asset, duration: duration, offset: offset)
+        try Task.checkCancellation()
+        let heard = try? await Transcriber.words(samples, language: language, onDownload: progress)
+        try Task.checkCancellation()
+        var take = WordTimes.take(raw: heard?.words ?? [], pcm: samples, rate: rate)
+        take.duration = duration
+        if take.words.isEmpty || take.words.allSatisfy({ $0.kind == .pause }) { take = .silent(duration) }
+        if !language.hasPrefix("en") {
+            for i in take.words.indices where take.words[i].auto == .filler || take.words[i].auto == .retake {
+                take.words[i].auto = nil
+            }
+        }
+        return (take, heard != nil, heard?.hearsFillers == true && language.hasPrefix("en"))
     }
 }

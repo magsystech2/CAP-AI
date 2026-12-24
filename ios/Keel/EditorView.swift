@@ -39,6 +39,7 @@ struct EditorView: View {
         .sheet(item: $tool, onDismiss: { model.placing = nil }) { tool in
             Group {
                 switch tool {
+                case .studio: StudioSheet(model: model)
                 case .scenes: SceneSheet(model: model)
                 case .brief: BriefSheet(model: model)
                 case .length: LengthSheet(model: model)
@@ -65,10 +66,11 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
-        case scenes, brief, length, captions, text, sound, look
+        case studio, scenes, brief, length, captions, text, sound, look
         var id: Self { self }
         var icon: String {
             switch self {
+            case .studio: "sparkles"
             case .scenes: "rectangle.stack"; case .brief: "checklist"; case .length: "timer"; case .captions: "captions.bubble"
             case .text: "textformat"; case .sound: "music.note"; case .look: "slider.horizontal.3"
             }
@@ -76,17 +78,19 @@ struct EditorView: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 0) {
-            ForEach(Tool.allCases) { item in
-                Button { tool = item } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: item.icon).font(.body).frame(height: 22)
-                        Text(item.rawValue.capitalized).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(Tool.allCases) { item in
+                    Button { tool = item } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: item.icon).font(.body).frame(height: 22)
+                            Text(item.rawValue.capitalized).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(minWidth: 60, minHeight: 48)
+                        .contentShape(.rect)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(.rect)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .foregroundStyle(Color.ink)
@@ -230,7 +234,7 @@ struct EditorView: View {
         if model.project.take.soundsUnclear {
             return "This doesn't sound like one person talking clearly. Some words may be wrong, so check them before you export."
         }
-        if !model.project.hearsFillers { return "This iPhone's speech model skips \u{201C}um\u{201D} and \u{201C}uh\u{201D}, so CapAI can't mark them here." }
+        if !model.project.hearsFillers { return "Filler detection is unavailable for this language or speech model." }
         return nil
     }
 

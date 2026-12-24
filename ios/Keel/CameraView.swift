@@ -49,7 +49,7 @@ final class Camera: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked S
     func record(_ done: @escaping @Sendable (URL?) -> Void) {
         queue.async { [self] in
             finished = done
-            output.maxRecordedDuration = CMTime(seconds: 595, preferredTimescale: 600) // imports stop at 10 minutes
+            output.maxRecordedDuration = CMTime(seconds: 3595, preferredTimescale: 600)
             output.startRecording(to: .temporaryDirectory.appending(path: "\(UUID().uuidString).mov"), recordingDelegate: self)
         }
     }

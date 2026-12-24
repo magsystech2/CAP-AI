@@ -101,7 +101,13 @@ extension Take {
     }
 
     public func scenes(_ edits: Edits, clips: [Clip]) -> [Scene] { edits.scenes ?? filmedScenes(clips: clips) }
-    public func words(in scene: Scene) -> [Word] { words.filter { $0.id >= scene.first && $0.id <= scene.last } }
+    public func words(in scene: Scene) -> [Word] {
+        if scene.first >= 0, scene.first <= scene.last, scene.last < words.count,
+           words[scene.first].id == scene.first, words[scene.last].id == scene.last {
+            return Array(words[scene.first...scene.last])
+        }
+        return words.filter { $0.id >= scene.first && $0.id <= scene.last }
+    }
 
     public func plan(_ edits: Edits, clips: [Clip], speed: Double = 1) -> CutPlan {
         let kept = kept(edits), scenes = scenes(edits, clips: clips)

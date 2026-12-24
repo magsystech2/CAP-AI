@@ -39,20 +39,21 @@ func copyIn(_ url: URL, to folder: URL) throws -> URL {
 @MainActor @Observable
 final class Library {
     enum Stage: Equatable {
-        case copying, listening, downloading(Double), reading, looking
+        case copying, listening, downloading(Double), reading, looking, part(Int, Int)
         var title: String {
             switch self {
             case .copying: "Copying your video"
             case .listening: "Finding the pauses"
             case .downloading: "Getting Apple's speech model"
             case .reading: "Reading the words"
+            case .part(let i, let n): "Reading section \(i) of \(n)"
             case .looking: "Looking for product shots"
             }
         }
         var detail: String {
             switch self {
             case .copying: "The original in Photos stays as it is."
-            case .listening, .reading, .looking: "This happens on your iPhone. Nothing is uploaded."
+            case .listening, .reading, .looking, .part: "This happens on your iPhone. Nothing is uploaded."
             case .downloading(let done): "\(Int(done * 100))%. This is only needed once."
             }
         }
@@ -136,7 +137,7 @@ final class Library {
         let title = "Take, " + Date.now.formatted(.dateTime.month().day().hour().minute())
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
-        var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard?.hearsFillers ?? false)
+        var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
         project.brief = brief
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
@@ -174,11 +175,12 @@ final class Library {
             var fresh = read.clip
             fresh.file = clip.file
             if index == 0 {
-                next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard?.hearsFillers ?? false)
+                next = Project(title: project.title, clip: fresh, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
             } else { next.add(fresh, read.take) }
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
         (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
+        next.cutaway = project.cutaway
         return next
     }
 
@@ -214,6 +216,11 @@ final class Library {
 
     func export(_ project: Project, shortSide: Double, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
         let folder = folder(project), plan = project.plan
+        // Only a lower bound. Final size depends on the encoder and the footage.
+        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: folder.path)
+        if let free = attrs?[.systemFreeSize] as? NSNumber, free.int64Value < 32 * 1024 * 1024 {
+            throw MediaError.exportFailed("Less than 32 MB free. Free up storage and try again.")
+        }
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
         try Task.checkCancellation()
@@ -321,32 +328,34 @@ final class Library {
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
 
-    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Heard?) {
+    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         let asset = Self.asset(url)
         stage = .listening
-        let pcm = try await Media.pcm(asset, duration: info.duration)
-        stage = .reading
-        var heard: Heard?
-        do {
-            heard = try await Transcriber.words(pcm) { done in
+        var clip = Clip(file: "", info: info)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        if audio.isEmpty { return (clip, Take.silent(info.duration), nil) }
+        let language = UserDefaults.standard.string(forKey: "speechLanguage") ?? "en-US"
+        let count = Int(ceil(info.duration / 300))
+        var take = Take(words: [], duration: 0)
+        var available = true, fillers = true
+        for index in 0..<count {
+            try Task.checkCancellation()
+            let offset = Double(index) * 300
+            let duration = min(300, info.duration - offset)
+            stage = count > 1 ? .part(index + 1, count) : .reading
+            let section = try await Media.section(asset, offset: offset, duration: duration, language: language) { done in
                 Task { @MainActor in
                     guard self.stage != nil else { return }
-                    self.stage = done < 1 ? .downloading(done) : .reading
+                    self.stage = done < 1 ? .downloading(done) : .part(index + 1, count)
                 }
             }
-        } catch is CancellationError { throw CancellationError() } catch {
-            print("Transcription failed, keeping pauses only: \(error)")
+            take.append(section.take)
+            available = available && section.recognized
+            fillers = fillers && section.fillers
         }
-        try Task.checkCancellation()
-        let words = heard?.words ?? []
         stage = .looking
-        let (clip, take) = await Task.detached {
-            var clip = Clip(file: "", info: info)
-            var take = WordTimes.take(raw: words, pcm: pcm, rate: Media.rate)
-            await Sight.look(asset, clip: &clip, take: &take)
-            return (clip, take)
-        }.value
+        await Sight.look(asset, clip: &clip, take: &take)
         try Task.checkCancellation()
-        return (clip, take, heard)
+        return (clip, take, available ? fillers : nil)
     }
 }

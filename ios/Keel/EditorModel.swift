@@ -237,7 +237,7 @@ final class EditorModel {
                 let folder = library.folder(project)
                 let video = try await CutVideo.build(project, plan: next, folder: folder,
                                                      painter: showsCut ? CaptionPainter(project, plan: next, folder: folder) : CaptionPainter(),
-                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720)
+                                                     finish: showsCut ? project.finish : Finish(), sounds: showsCut ? project.sounds : [], shortSide: 720, includeCutaway: showsCut)
                 guard !Task.isCancelled else { return }
                 playing = next
                 frame = video.size
