@@ -11,8 +11,6 @@ struct EditorView: View {
     @State private var reviewCut = false
     @State private var showsExport = false
     @State private var fullScreen = false
-    @State private var rereading: Task<Void, Never>?
-
     @State private var afterExport: ExportSheet.Next?
     @AppStorage("hint.words") private var knowsWords = false
 
@@ -62,14 +60,14 @@ struct EditorView: View {
             // A new template shows itself straight away.
             if start == .play { start = nil; model.toggle() }
         }
-        .onDisappear { model.close(); rereading?.cancel() }
+        .onDisappear { model.close() }
         .confirmationDialog("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(useNewWords: false) } }), titleVisibility: .visible) {
             Button("Use the words") { model.answer(useNewWords: true) }
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
-        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
+        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
         .safeAreaInset(edge: .bottom, spacing: 0) { tools }
-        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil }) { tool in
+        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil; model.readingNote = nil }) { tool in
             Group {
                 switch tool {
                 case .studio: StudioSheet(model: model, focus: start)
@@ -130,7 +128,8 @@ struct EditorView: View {
                 if byHand {
                     Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
                     Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
-                    tightness { ToolTile(title: "Pauses", symbol: "scissors") }
+                    // Without the words there are no pauses to tighten yet.
+                    if model.project.unread != true { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
                 }
                 ForEach(Tool.allCases) { item in
                     Button { tool = item } label: {
@@ -260,7 +259,7 @@ struct EditorView: View {
         let kept = model.kept
         return ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                if model.project.unread == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
                     summary
                     if let note { notice(note) }
                     if !knowsWords {
@@ -274,7 +273,7 @@ struct EditorView: View {
                         .id(line.id)
                     }
                 }
-                .padding(16)
+                .padding(16) }
             }
             .background(Color.surface)
             .clipShape(.rect(topLeadingRadius: 20, topTrailingRadius: 20))
@@ -331,10 +330,8 @@ struct EditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
             if !model.project.hasTranscript, !model.project.take.isQuiet, model.project.template == nil {
-                Button(rereading == nil ? "Try reading again" : "Reading…") {
-                    rereading = Task { await model.readAgain(); rereading = nil }
-                }
-                .disabled(rereading != nil)
+                Button(model.isReading ? "Reading…" : "Try reading again") { model.startReading() }
+                .disabled(model.isReading)
                 .fontWeight(.medium).foregroundStyle(Color.brass)
                 .frame(minHeight: 44)
             }
@@ -365,6 +362,29 @@ struct EditorView: View {
                 Button(word.kind == .word ? "Lock, never cut" : "Lock this shot", systemImage: "lock") { model.change { $0.locked.insert(word.id) } }
             }
         }
+    }
+}
+
+/// Offers to read a video that was opened without its words. What needs them shows this first.
+struct ReadWords: View {
+    let model: EditorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("The words haven't been read yet").font(.headline).foregroundStyle(Color.ink)
+            Text("Captions and cutting by words need them. It happens on your iPhone, you can keep editing, and your cuts stay as they are.")
+                .font(.subheadline).foregroundStyle(Color.muted)
+            if let note = model.readingNote { Label(note, systemImage: "exclamationmark.bubble").font(.footnote).foregroundStyle(Color.ink) }
+            Button { model.startReading() } label: {
+                HStack(spacing: 8) {
+                    if model.isReading { ProgressView() }
+                    Text(model.isReading ? model.readingStep : "Read the words").fontWeight(.semibold)
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderless).foregroundStyle(Color.brass).disabled(model.isReading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

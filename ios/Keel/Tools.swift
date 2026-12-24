@@ -131,6 +131,7 @@ struct BriefSheet: View {
     var body: some View {
         let lines = model.project.briefLines
         ToolSheet(title: "Brief") {
+            if model.project.unread == true { Section { ReadWords(model: model) } }
             if !lines.isEmpty {
                 Section("\(lines.filter(\.isKept).count) of \(lines.count) kept") {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
@@ -173,6 +174,7 @@ struct LengthSheet: View {
 
     var body: some View {
         ToolSheet(title: "Length") {
+            if model.project.unread == true { Section { ReadWords(model: model) } }
             Section {
                 LabeledContent("Now", value: clock(model.cutLength))
                 ForEach([15.0, 30, 45, 60], id: \.self) { target in
@@ -340,6 +342,7 @@ struct SoundSheet: View {
             if model.project.template != nil {
                 Section { Toggle("Play the sound of your videos", isOn: Binding(get: { model.project.mutesClips != true }, set: { on in model.update { $0.mutesClips = !on } })) }
             }
+            if model.project.unread == true { Section { ReadWords(model: model) } }
             Section {
                 Toggle("Lower music while you talk", isOn: Binding(get: { model.project.finish.duckMusic == true }, set: { on in model.update { $0.finish.duckMusic = on } }))
                 Toggle("Quieter room noise in gaps", isOn: Binding(get: { model.project.finish.quietPauses == true }, set: { on in model.update { $0.finish.quietPauses = on } }))
@@ -527,6 +530,7 @@ struct StudioSheet: View {
 
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
+            if model.project.unread == true { Section { ReadWords(model: model) } }
             if focus == .shorts { selections }
             if focus == .describe { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
             Section {

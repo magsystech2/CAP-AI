@@ -91,6 +91,7 @@ final class EditorModel {
         building?.cancel()
         thumbing?.cancel()
         thumbing = nil
+        reading?.cancel()
         cancelExport()
     }
 
@@ -235,14 +236,30 @@ final class EditorModel {
     private(set) var newWords: [Library.Read]?
     var readingNote: String?
 
-    func readAgain() async {
+    private var reading: Task<Void, Never>?
+    var isReading: Bool { reading != nil }
+    var readingStep: String { library.stage?.title ?? "Reading the words" }
+
+    /// Goes on while the person edits, whichever sheet opens or closes.
+    func startReading() {
+        guard reading == nil else { return }
+        reading = Task {
+            let wasDisabled = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = wasDisabled; reading = nil }
+            await readAgain()
+        }
+    }
+
+    private func readAgain() async {
         readingNote = nil
+        let failed = project.unread == true ? "CapAI couldn't read any words in this video. Nothing was changed." : "CapAI still couldn't read the words. Nothing was changed."
         do {
             let reads = try await library.readAgain(project)
             guard isOpen else { return }
-            guard reads.contains(where: { $0.heard != nil }) else { readingNote = "CapAI still couldn't read the words. Nothing was changed."; return }
-            if project.hasOwnCuts { newWords = reads } else { use(reads) }
-        } catch { if isOpen, !Task.isCancelled { readingNote = "CapAI still couldn't read the words. Nothing was changed." } }
+            guard reads.contains(where: { $0.heard != nil }) else { readingNote = failed; return }
+            if project.hasOwnCuts, project.unread != true { newWords = reads } else { use(reads) }
+        } catch { if isOpen, !Task.isCancelled { readingNote = failed } }
     }
 
     func answer(useNewWords: Bool) {

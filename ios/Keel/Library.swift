@@ -166,12 +166,13 @@ final class Library {
         let url = try await load()
         defer { try? FileManager.default.removeItem(at: url) }
         let info = try await Media.info(Self.asset(url))
-        let read = try await analyze(url, info: info)
+        let read = plain ? await glance(url, info: info) : try await analyze(url, info: info)
         let title = "Take, " + Date.now.formatted(.dateTime.month().day().hour().minute())
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
         project.brief = brief
+        if plain { project.unread = true }
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
         // Keep the project private until every clip has been copied and analyzed.
@@ -194,7 +195,8 @@ final class Library {
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
-        if manual { project.keepEverything() }
+        // Nothing is marked in a video that was not read, so there is nothing to keep.
+        if manual, !plain { project.keepEverything() }
         // Manual edit starts plain. Every other way in uses the saved style.
         if !plain {
             let destination = folder(project)
@@ -262,7 +264,7 @@ final class Library {
         defer { try? FileManager.default.removeItem(at: url) }
         let info = try await Media.info(Self.asset(url))
         guard project.hasRoom(for: info) else { throw MediaError.tooLongTogether }
-        let read = try await analyze(url, info: info)
+        let read = project.unread == true ? await glance(url, info: info) : try await analyze(url, info: info)
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         try FileManager.default.moveItem(at: url, to: folder(project).appending(path: clip.file))
@@ -271,7 +273,7 @@ final class Library {
 
     typealias Read = (clip: Clip, take: Take, heard: Bool?)
 
-    /// Reads the words of every clip again after a failed first try. The project is left alone.
+    /// Reads the words of every clip, for the first time or again. The project is left alone.
     func readAgain(_ project: Project) async throws -> [Read] {
         defer { stage = nil }
         var reads: [Read] = []
@@ -460,6 +462,17 @@ final class Library {
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
+
+    /// Opens a video without listening to it. One look finds a face, so zooms and crops still land on it.
+    private func glance(_ url: URL, info: SourceInfo) async -> (clip: Clip, take: Take, heard: Bool?) {
+        let maker = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 480, height: 480)
+        var clip = Clip(file: "", info: info)
+        if let image = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image,
+           let face = await Task.detached(operation: { Still.faces(image) }).value { (clip.focusX, clip.focusY) = (face.x, face.y) }
+        return (clip, .silent(info.duration), nil)
+    }
 
     private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
         let asset = Self.asset(url)

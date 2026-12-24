@@ -8,6 +8,7 @@ struct CaptionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if model.project.unread == true { Section { ReadWords(model: model) } }
                 if model.project.look.style != .off {
                     Section { NavigationLink { CaptionList(model: model) } label: { Label("Read and correct captions", systemImage: "text.bubble") } }
                 }
