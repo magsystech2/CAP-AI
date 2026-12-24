@@ -106,7 +106,7 @@ struct IntroView: View {
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).background(Color.surface, in: .rect(cornerRadius: 20))
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button("Start editing", action: finish).buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(action: finish) { Text("Start editing").foregroundStyle(Color.paper) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }.padding(24)
             }.background(Color.paper)
             .toolbar { Button("Skip", action: finish) }

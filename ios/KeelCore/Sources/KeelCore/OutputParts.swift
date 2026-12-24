@@ -15,7 +15,7 @@ public enum OutputParts: Sendable {
             marks = (1..<count).map { duration * Double($0) / Double(count) }
         case .interval(let step):
             guard step.isFinite, step > 0, duration / step <= 120 else { return [] }
-            marks = (1..<120).map { Double($0) * step }.filter { $0 < duration }
+            marks = (1..<120).map { Double($0) * step }.filter { duration - $0 >= 0.1 } // a sliver joins the part before it
         case .chapters(let values):
             guard values.count < 120, values.allSatisfy({ $0.isFinite && $0 > 0 && $0 < duration }) else { return [] }
             marks = values.sorted()

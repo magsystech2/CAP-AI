@@ -103,3 +103,19 @@ import Testing
     #expect(OutputParts.interval(0).ranges(duration: 4).isEmpty)
     #expect(OutputParts.equal(2).ranges(duration: .infinity).isEmpty)
 }
+
+@Test func aSliverAtTheEndJoinsTheLastPart() {
+    #expect(OutputParts.interval(60).ranges(duration: 120.03) == [0.0..<60.0, 60.0..<120.03])
+}
+
+@Test func onlyAnImportWithoutAProjectIsUnfinished() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = ProjectStore(folder: folder)
+    #expect(!store.isUnfinished)
+    store.markUnfinished()
+    #expect(store.isUnfinished)
+    try Data("{}".utf8).write(to: folder.appending(path: "project.json"))
+    #expect(!store.isUnfinished)
+}

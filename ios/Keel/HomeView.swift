@@ -294,7 +294,7 @@ struct HomeView: View {
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, editing) = ([], .inactive) } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).foregroundStyle(chosen.isEmpty ? Color.muted : Color.paper).frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
