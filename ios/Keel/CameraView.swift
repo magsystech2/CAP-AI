@@ -79,6 +79,8 @@ struct CameraView: View {
     @AppStorage("script") private var script = ""
     @AppStorage("scriptSpeed") private var speed = 40.0
     @AppStorage("frontCamera") private var front = true
+    @AppStorage("cameraGrid") private var grid = false
+    @AppStorage("cameraDelay") private var delay = 3
     @State private var camera = Camera()
     @State private var state = Phase.starting
     @State private var countdown = 0
@@ -94,6 +96,19 @@ struct CameraView: View {
             Color.black.ignoresSafeArea()
             if case .problem(let text, let settings) = state { trouble(text, settings: settings) } else {
                 CameraPreview(session: camera.session).ignoresSafeArea().accessibilityHidden(true)
+                if grid {
+                    Canvas { context, size in
+                        var path = Path()
+                        for n in [1.0, 2.0] {
+                            let x = n * size.width / 3, y = n * size.height / 3
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: size.height))
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: size.width, y: y))
+                        }
+                        context.stroke(path, with: .color(.white.opacity(0.5)), lineWidth: 0.8)
+                    }.ignoresSafeArea().allowsHitTesting(false)
+                }
                 VStack(spacing: 0) {
                     top
                     if !script.isEmpty { prompter }
@@ -161,7 +176,15 @@ struct CameraView: View {
 
     private var bottom: some View {
         HStack {
-            Color.clear.frame(width: 48, height: 48)
+            Menu {
+                Toggle("Grid", isOn: $grid)
+                Picker("Timer", selection: $delay) {
+                    Text("Off").tag(0)
+                    Text("3 seconds").tag(3)
+                    Text("10 seconds").tag(10)
+                }
+            } label: { Label("Grid and timer", systemImage: "timer").labelStyle(CircleIcon()) }
+            .disabled(state != .ready)
             Spacer()
             Button { state == .recording ? stop() : record() } label: {
                 ZStack {
@@ -188,11 +211,12 @@ struct CameraView: View {
     private func record() {
         state = .counting
         counting = Task {
-            for number in [3, 2, 1] {
+            for number in stride(from: delay, through: 1, by: -1) {
                 countdown = number
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
             }
+            guard !Task.isCancelled else { return }
             began = .now
             state = .recording
             camera.record { url in

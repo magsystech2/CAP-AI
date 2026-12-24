@@ -20,12 +20,24 @@ struct HomeView: View {
     @State private var newName = ""
     @State private var deletingMany = false
 
+    @State private var tab = Workspace.home
+    @State private var batch: [ImportClip] = []
+    @State private var arranging = false
+    @AppStorage("intro.seen") private var introduced = false
+    @AppStorage("folders.v1") private var tags = Data()
+    @State private var folder = ""
+    @State private var moving: Project?
+    @State private var folderName = ""
+
     var body: some View {
         // The notice takes its own room, so it never covers the buttons of the screen below it.
         VStack(spacing: 0) {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
             screen
+            if path.isEmpty && !editing.isEditing {
+                WorkspaceBar(selection: $tab, busy: library.isWorking) { filming = true }
+            }
         }
         .background(Color.paper)
     }
@@ -43,13 +55,15 @@ struct HomeView: View {
     private var screen: some View {
         NavigationStack(path: $path) {
             Group {
-                if library.projects.isEmpty && library.queue.isEmpty { empty } else { list }
+                if tab == .profile {
+                    PreferencesView(replay: { introduced = false })
+                } else if library.projects.isEmpty && library.queue.isEmpty { empty } else { list }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.paper)
-            .navigationTitle("CapAI")
+            .navigationTitle(tab == .home ? "CapAI" : tab.rawValue)
             .toolbar {
-                if !library.projects.isEmpty {
+                if !library.projects.isEmpty && tab == .projects {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(editing.isEditing ? "Done" : "Select") { withAnimation { editing = editing.isEditing ? .inactive : .active }; chosen = [] }
                     }
@@ -68,19 +82,44 @@ struct HomeView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if editing.isEditing { manyButtons.padding(.horizontal, 20).padding(.bottom, 8) }
-                else if !(library.projects.isEmpty && library.queue.isEmpty) { buttons.padding(.horizontal, 20).padding(.bottom, 8) }
+                else if tab != .profile && !(library.projects.isEmpty && library.queue.isEmpty) { buttons.padding(.horizontal, 20).padding(.bottom, 8) }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let project = library.projects.first(where: { $0.id == id }) {
-                    EditorView(project: project, library: library).id(id)
+                    EditorView(project: project, library: library, studio: tab == .studio).id(id)
                 }
             }
         }
+        .onChange(of: library.projects.map(\.id)) { _, ids in
+            if ids.isEmpty { editing = .inactive; chosen = [] }
+            if !folder.isEmpty && !folders.contains(folder) { folder = "" }
+            let current = labels
+            let kept = current.filter { ids.contains($0.key) }
+            if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
+        }
+        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = [] }
+        .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
+            IntroView { introduced = true }
+        }
+        .sheet(isPresented: $arranging) {
+            ArrangeView(clips: $batch) { combine in
+                library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine)
+                arranging = false
+            }
+        }
+        .alert("Move to folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), presenting: moving) { project in
+            TextField("Folder name", text: $folderName)
+            Button("Move") { assign(project, to: folderName) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
-            let loads = items.map(PickedVideo.load)
-            if loads.count == 1 { start(loads[0]) } else { library.enqueue(loads) }
+            if items.count == 1 { start(PickedVideo.load(items[0])) }
+            else {
+                batch = items.enumerated().map { ImportClip(name: "Clip \($0.offset + 1)", item: $0.element) }
+                arranging = true
+            }
         }
         .fullScreenCover(isPresented: $filming, onDismiss: { if let filmed { self.filmed = nil; start(brief: filmed.script) { filmed.url } } }) {
             CameraView { filmed = ($0, $1) }
@@ -124,8 +163,8 @@ struct HomeView: View {
     }
 
     private var pickButton: some View {
-        PhotosPicker(selection: $picked, maxSelectionCount: 10, matching: .videos, preferredItemEncoding: .current) {
-            Label("Import", systemImage: "plus").font(.headline).lineLimit(1).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34)
+        PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
+            Label("Import", systemImage: "plus").font(.headline).lineLimit(1).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
@@ -149,8 +188,8 @@ struct HomeView: View {
     private var empty: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Film it messy.\nKeep the good take.")
-                    .font(.largeTitle.weight(.semibold)).fontDesign(.serif)
+                Text(tab == .studio ? "Start with a recording" : "Your first cut")
+                    .font(.largeTitle.weight(.semibold)) .fontDesign(.rounded)
                 Text("Film or pick a video of someone talking. You can pick up to 10 at once. CapAI takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
                     .foregroundStyle(Color.muted)
                 buttons
@@ -165,11 +204,34 @@ struct HomeView: View {
 
     private var list: some View {
         List(selection: editing.isEditing ? $chosen : nil) {
+            if !editing.isEditing && search.isEmpty {
+                if tab == .home {
+                    Section {
+                        Button { tab = .studio } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Label("AI Studio", systemImage: "sparkles").font(.title2.bold())
+                                Text("Choose a take, describe your edit and review the changes.").foregroundStyle(Color.ink)
+                                Text(total).font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
+                            }.padding(.vertical, 10)
+                        }
+                    }.listRowBackground(LinearGradient(colors: [.brassSoft, .surface], startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else if tab == .studio {
+                    Text("Choose a project to open Magic Edit, caption styles and on-device suggestions.").listRowBackground(Color.brassSoft)
+                } else {
+                    Picker("Folder", selection: $folder) {
+                        Text("All projects").tag("")
+                        ForEach(folders, id: \.self) { Text($0).tag($0) }
+                    }.listRowBackground(Color.surface)
+                }
+            }
             if !library.queue.isEmpty {
                 Section {
                     ForEach(library.queue) { job in jobRow(job) }
                 } footer: {
-                    if library.isWorking { Text("Keep CapAI open while it works through these.") }
+                    if library.isWorking {
+                        Text("Keep CapAI open while processing.")
+                        Button("Stop all", role: .destructive) { library.stopQueue() }
+                    }
                 }
                 .listRowBackground(Color.surface)
             }
@@ -177,6 +239,7 @@ struct HomeView: View {
             ForEach(found) { project in
                 NavigationLink(value: project.id) { row(project) }
                     .contextMenu {
+                        Button("Move to folder", systemImage: "folder") { folderName = labels[project.id] ?? ""; moving = project }
                         Button("Rename", systemImage: "pencil") { newName = project.title; renaming = project }
                         Button("Duplicate", systemImage: "plus.square.on.square") { library.duplicate(project) }
                         Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }
@@ -186,7 +249,11 @@ struct HomeView: View {
                     }
             }
             .listRowBackground(Color.surface)
-            } footer: { if search.isEmpty, !library.projects.isEmpty { Text(total) } }
+            } header: {
+                if tab == .home && search.isEmpty { Text("Recent projects") }
+            } footer: {
+                if tab == .home && search.isEmpty { Button("All projects") { tab = .projects } }
+            }
         }
         .scrollContentBackground(.hidden)
         .environment(\.editMode, $editing)
@@ -194,9 +261,29 @@ struct HomeView: View {
         .overlay { if !search.isEmpty, found.isEmpty { ContentUnavailableView.search(text: search) } }
     }
 
+    private var labels: [UUID: String] {
+        (try? JSONDecoder().decode([UUID: String].self, from: tags)) ?? [:]
+    }
+
+    private var folders: [String] {
+        let map = labels
+        return Set(library.projects.compactMap { map[$0.id] }).sorted()
+    }
+
+    private func assign(_ project: Project, to name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var map = labels
+        map[project.id] = title.isEmpty ? nil : title
+        if let data = try? JSONEncoder().encode(map) { tags = data }
+        folder = ""
+    }
+
     private var found: [Project] {
-        guard !search.isEmpty else { return library.projects }
-        return library.projects.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
+        let map = labels
+        let active = !folder.isEmpty && folders.contains(folder)
+        let all = library.projects.filter { !active || map[$0.id] == folder }
+        guard !search.isEmpty else { return tab == .home ? Array(all.prefix(5)) : all }
+        return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
     }
 
     private var total: String {
@@ -207,7 +294,7 @@ struct HomeView: View {
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, editing) = ([], .inactive) } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).foregroundStyle(chosen.isEmpty ? Color.muted : Color.paper).frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
@@ -218,21 +305,20 @@ struct HomeView: View {
     }
 
     private func jobRow(_ job: Library.Job) -> some View {
-        HStack(spacing: 14) {
-            if let problem = job.problem {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.brass).accessibilityHidden(true)
-                Text(problem).font(.subheadline)
-                Spacer(minLength: 0)
-                Button("Dismiss", systemImage: "xmark") { library.dismiss(job) }.labelStyle(.iconOnly).frame(width: 44, height: 44)
-            } else if library.currentJob == job.id {
-                ProgressView()
-                Text(library.stage?.title ?? "Starting").font(.subheadline)
-                Spacer(minLength: 0)
-                Button("Stop all") { library.stopQueue() }.font(.subheadline).frame(minHeight: 44)
-            } else {
-                Image(systemName: "clock").foregroundStyle(Color.muted).accessibilityHidden(true)
-                Text("Waiting").font(.subheadline).foregroundStyle(Color.muted)
-            }
+        HStack {
+            VStack(alignment: .leading) {
+                Text(job.name).bold()
+                if let problem = job.problem {
+                    Text(problem)
+                } else if library.currentJob == job.id {
+                    Text("Clip \(library.joiningIndex) of \(job.loads.count) · \(library.stage?.title ?? "Starting")")
+                    if case .downloading(let value) = library.stage { ProgressView(value: value) }
+                    else { ProgressView() }
+                } else { Text("Waiting") }
+            }.font(.subheadline)
+            Spacer()
+            if job.problem != nil { Button("Retry") { library.retry(job) } }
+            Button("Remove", systemImage: "xmark") { library.dismiss(job) }.labelStyle(.iconOnly).frame(width: 44, height: 44)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(Color.ink)
@@ -267,7 +353,7 @@ struct WorkingView: View {
         VStack(spacing: 16) {
             Spacer()
             if problem == nil { ProgressView().controlSize(.large).tint(.brass) }
-            Text(problem == nil ? stage.title : "That video didn't open").font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
+            Text(problem == nil ? stage.title : "That video didn't open").font(.title2.weight(.semibold)) .fontDesign(.rounded).foregroundStyle(Color.ink)
             Text(problem ?? stage.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Spacer()
             Button(problem == nil ? "Cancel" : "Go back", action: cancel).buttonStyle(.bordered).controlSize(.large)

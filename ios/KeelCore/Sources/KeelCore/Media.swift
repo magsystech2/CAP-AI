@@ -222,3 +222,22 @@ extension Media {
         return from + (best + wide / 2) * step
     }
 }
+
+extension Media {
+    /// Source audio envelope at 20 Hz. Decode in bounded windows off the UI actor.
+    public static func waveform(url: URL, duration: Double) async -> [Float] {
+        let asset = AVURLAsset(url: url)
+        var peaks: [Float] = []
+        let bins = Int(rate / 20)
+        for offset in stride(from: 0.0, to: duration, by: 30.0) {
+            guard !Task.isCancelled,
+                  let samples = try? await pcm(asset, duration: min(30, duration - offset), offset: offset) else { return [] }
+            for start in stride(from: 0, to: samples.count, by: bins) {
+                let window = samples[start..<min(start + bins, samples.count)]
+                let peak = window.reduce(Float(0)) { max($0, abs($1)) }
+                peaks.append(min(1, peak.squareRoot()))
+            }
+        }
+        return peaks
+    }
+}

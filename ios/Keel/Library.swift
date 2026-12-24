@@ -75,6 +75,7 @@ final class Library {
             var recovered = 0, unavailable = 0
             for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
                 let store = ProjectStore(folder: folder)
+                if store.isUnfinished { try? FileManager.default.removeItem(at: folder); continue }
                 do {
                     let result = try store.load()
                     projects.append(result.project)
@@ -128,7 +129,7 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
-    func add(_ load: @escaping Load, brief: String = "") async throws -> Project {
+    func add(_ load: @escaping Load, brief: String = "", joining: [Load] = []) async throws -> Project {
         stage = .copying
         defer { stage = nil }
         let url = try await load()
@@ -142,15 +143,30 @@ final class Library {
         project.brief = brief
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
+        // Keep the project private until every clip has been copied and analyzed.
+        var committed = false
+        let store = ProjectStore(folder: folder(project))
+        if !joining.isEmpty { store.markUnfinished() }
+        defer { if !committed { try? FileManager.default.removeItem(at: folder(project)) } }
         let generator = AVAssetImageGenerator(asset: Self.asset(url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 400, height: 400)
         if let image = try? await generator.image(at: CMTime(seconds: min(1, info.duration / 2), preferredTimescale: 600)).image {
             try? UIImage(cgImage: image).jpegData(compressionQuality: 0.8)?.write(to: poster(project))
         }
-        do { try FileManager.default.moveItem(at: url, to: source(project)) }
-        catch { try? FileManager.default.removeItem(at: folder(project)); throw error }
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: url, to: source(project))
+        for (index, next) in joining.enumerated() {
+            try Task.checkCancellation()
+            joiningIndex = index + 2
+            let item = try await self.read(next, for: project)
+            guard (project.clips.last?.end ?? 0) + item.clip.info.duration <= Media.limit else { throw MediaError.tooLong }
+            project.add(item.clip, item.take, heard: item.heard)
+        }
+        try Task.checkCancellation()
+        committed = true
         save(project)
+        store.markFinished()
         return project
     }
 
@@ -293,33 +309,63 @@ final class Library {
 
     // MARK: Several at once
 
-    struct Job: Identifiable { let id = UUID(); let load: Load; var problem: String? }
+    struct Job: Identifiable {
+        let id = UUID()
+        let name: String
+        let loads: [Load]
+        var problem: String?
+    }
     private(set) var queue: [Job] = []
     private var working: Task<Void, Never>?
+    private(set) var currentJob: UUID?
+    private(set) var joiningIndex = 1
     var isWorking: Bool { working != nil }
-    var currentJob: UUID? { isWorking ? queue.first { $0.problem == nil }?.id : nil }
 
-    func enqueue(_ loads: [Load]) {
-        queue += loads.map { Job(load: $0) }
-        guard working == nil else { return }
+    func enqueue(_ items: [(String, Load)], combine: Bool) {
+        guard !items.isEmpty else { return }
+        if combine {
+            queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }))
+        } else {
+            queue += items.map { Job(name: $0.0, loads: [$0.1]) }
+        }
+        advance()
+    }
+
+    private func advance() {
+        guard working == nil, let job = queue.first(where: { $0.problem == nil }) else { return }
+        currentJob = job.id
+        joiningIndex = 1
         working = Task {
+            let wasDisabled = UIApplication.shared.isIdleTimerDisabled
             UIApplication.shared.isIdleTimerDisabled = true
-            while let job = queue.first(where: { $0.problem == nil }), !Task.isCancelled {
-                do {
-                    _ = try await add(job.load)
-                    queue.removeAll { $0.id == job.id }
-                } catch {
-                    guard !Task.isCancelled, let index = queue.firstIndex(where: { $0.id == job.id }) else { break }
-                    queue[index].problem = Self.explain(error)
+            defer {
+                UIApplication.shared.isIdleTimerDisabled = wasDisabled
+                working = nil
+                currentJob = nil
+                advance()
+            }
+            do {
+                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()))
+                queue.removeAll { $0.id == job.id }
+            } catch {
+                if let i = queue.firstIndex(where: { $0.id == job.id }) {
+                    queue[i].problem = (job.loads.count > 1 ? "Clip \(joiningIndex): " : "") + Self.explain(error)
                 }
             }
-            UIApplication.shared.isIdleTimerDisabled = false
-            working = nil
         }
     }
 
+    func retry(_ job: Job) {
+        guard let i = queue.firstIndex(where: { $0.id == job.id }) else { return }
+        queue[i].problem = nil
+        advance()
+    }
+
     func stopQueue() { working?.cancel(); queue = [] }
-    func dismiss(_ job: Job) { queue.removeAll { $0.id == job.id && $0.problem != nil } }
+    func dismiss(_ job: Job) {
+        if currentJob == job.id { working?.cancel() }
+        queue.removeAll { $0.id == job.id }
+    }
 
     static func explain(_ error: Error) -> String {
         (error as? MediaError)?.errorDescription ?? "CapAI couldn't open this video. Check that it plays in Photos, then try again."

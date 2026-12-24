@@ -11,7 +11,9 @@ struct Timeline: View {
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
 
-    private struct Shot: Identifiable { var id: Int; var start: Double; var length: Double; var span: Span; var gap: Span? }
+    @State private var peaks: [String: [Float]] = [:]
+
+    private struct Shot: Identifiable { var id: Int; var clip: Int; var start: Double; var length: Double; var span: Span; var gap: Span? }
 
     private var shots: [Shot] {
         let plan = model.playing
@@ -20,7 +22,7 @@ struct Timeline: View {
             defer { at += piece.span.length / plan.speed }
             let next = index + 1 < plan.pieces.count ? plan.pieces[index + 1] : nil
             let gap = next.flatMap { $0.clip == piece.clip && $0.span.start - piece.span.end > 0.05 ? Span(piece.span.end, $0.span.start) : nil }
-            return Shot(id: index, start: at, length: piece.span.length / plan.speed, span: piece.span, gap: gap)
+            return Shot(id: index, clip: piece.clip, start: at, length: piece.span.length / plan.speed, span: piece.span, gap: gap)
         }
     }
 
@@ -53,6 +55,14 @@ struct Timeline: View {
             }.onEnded { _ in scaleBefore = nil })
         }
         .frame(height: model.showsCut ? 58 + 28 * Double(rows) : 58)
+        .task(id: model.project.clips.map(\.file)) {
+            for clip in model.project.clips where peaks[clip.file] == nil {
+                guard !Task.isCancelled else { return }
+                let data = await Media.waveform(url: model.file(clip.file), duration: clip.info.duration)
+                guard !Task.isCancelled else { return }
+                peaks[clip.file] = data
+            }
+        }
         .accessibilityRepresentation {
             Slider(value: Binding(get: { model.time }, set: { model.seek($0) }), in: 0...max(0.1, model.length)) { Text("Position") }
                 .accessibilityValue(clock(model.time))
@@ -62,6 +72,7 @@ struct Timeline: View {
     private func film(_ shots: [Shot], left: Double) -> some View {
         let thumbs = model.thumbs, speed = model.playing.speed
         let tile = min(100, max(30, 56 * model.frame.width / max(1, model.frame.height)))
+        let clips = model.project.clips, waveforms = peaks
         return Canvas { context, size in
             for shot in shots {
                 let x = left + shot.start * scale, width = max(2, shot.length * scale - 2)
@@ -80,13 +91,28 @@ struct Timeline: View {
                     cell.draw(image, in: CGRect(x: at + (tile - image.size.width * fit) / 2, y: (size.height - image.size.height * fit) / 2,
                                                 width: image.size.width * fit, height: image.size.height * fit))
                 }
+                guard clips.indices.contains(shot.clip) else { continue }
+                let clip = clips[shot.clip]
+                guard let data = waveforms[clip.file], !data.isEmpty else { continue }
+                let low = max(0, x), high = min(size.width, x + width)
+                inside.fill(Path(CGRect(x: low, y: 36, width: high - low, height: 20)), with: .color(.black.opacity(0.65)))
+                var trace = Path()
+                for at in stride(from: low, to: high, by: 2.0) {
+                    let source = shot.span.start - clip.start + (at - x) * speed / scale
+                    let sample = Int(source * 20)
+                    guard data.indices.contains(sample) else { continue }
+                    let level = 0.5 + 8 * Double(data[sample])
+                    trace.move(to: CGPoint(x: at, y: 46 - level))
+                    trace.addLine(to: CGPoint(x: at, y: 46 + level))
+                }
+                inside.stroke(trace, with: .color(Color.brass), lineWidth: 1.3)
             }
         }
     }
 
     private func cut(_ gap: Span) -> some View {
         Button { model.restore(gap) } label: {
-            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+            Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.paper)
                 .padding(.horizontal, 5).padding(.vertical, 3).background(Color.brass, in: .capsule)
                 .overlay { Capsule().stroke(.white, lineWidth: 1) }
                 .frame(minWidth: 36, minHeight: 56).contentShape(.rect)

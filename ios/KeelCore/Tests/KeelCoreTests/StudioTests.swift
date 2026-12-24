@@ -72,3 +72,50 @@ import Testing
     #expect(spans.count == 1)
     #expect(spans.first?.end == 1)
 }
+
+@Test func equalPartsCoverEditedDuration() {
+    let parts = OutputParts.equal(3).ranges(duration: 526)
+    #expect(parts.count == 3)
+    #expect(parts.first?.lowerBound == 0)
+    #expect(parts.last?.upperBound == 526)
+    for (left, right) in zip(parts, parts.dropFirst()) {
+        #expect(left.upperBound == right.lowerBound)
+        #expect(abs(left.upperBound - left.lowerBound - 526.0 / 3) < 0.00001)
+    }
+}
+
+@Test func fixedDurationKeepsRemainder() {
+    #expect(OutputParts.interval(60).ranges(duration: 125) == [0.0..<60.0, 60.0..<120.0, 120.0..<125.0])
+    #expect(OutputParts.interval(60).ranges(duration: 120).count == 2)
+}
+
+@Test func chaptersValidateAndSort() {
+    #expect(OutputParts.chapters([8, 3]).ranges(duration: 10) == [0.0..<3.0, 3.0..<8.0, 8.0..<10.0])
+    #expect(OutputParts.chapters([3, 3]).ranges(duration: 10).isEmpty)
+    #expect(OutputParts.chapters([11]).ranges(duration: 10).isEmpty)
+    #expect(OutputParts.chapters([.nan]).ranges(duration: 10).isEmpty)
+}
+
+@Test func rejectInvalidOrExcessiveOutput() {
+    #expect(OutputParts.equal(0).ranges(duration: 3).isEmpty)
+    #expect(OutputParts.equal(10).ranges(duration: 0.5).isEmpty)
+    #expect(OutputParts.interval(1).ranges(duration: 121).isEmpty)
+    #expect(OutputParts.interval(0).ranges(duration: 4).isEmpty)
+    #expect(OutputParts.equal(2).ranges(duration: .infinity).isEmpty)
+}
+
+@Test func aSliverAtTheEndJoinsTheLastPart() {
+    #expect(OutputParts.interval(60).ranges(duration: 120.03) == [0.0..<60.0, 60.0..<120.03])
+}
+
+@Test func onlyAnImportWithoutAProjectIsUnfinished() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = ProjectStore(folder: folder)
+    #expect(!store.isUnfinished)
+    store.markUnfinished()
+    #expect(store.isUnfinished)
+    try Data("{}".utf8).write(to: folder.appending(path: "project.json"))
+    #expect(!store.isUnfinished)
+}
