@@ -10,8 +10,12 @@ public struct CutVideo: @unchecked Sendable {
     public let duration: Double
     public let size: CGSize
 
-    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double, includeCutaway: Bool = true, styled: Bool = true) async throws -> CutVideo {
+    public static func build(_ project: Project, plan: CutPlan, folder: URL, painter: CaptionPainter, finish: Finish, sounds: [Sound] = [], shortSide: Double, includeCutaway: Bool = true, styled: Bool = true, strict: Bool = true) async throws -> CutVideo {
         guard let main = project.clips.first else { throw MediaError.unreadable }
+        // The preview carries on without a lost file. A finished video must never leave something out without saying so.
+        if strict, let lost = project.overlays.first(where: { item in item.file.map { !FileManager.default.fileExists(atPath: folder.appending(path: $0).path) } ?? false }) {
+            throw MediaError.exportFailed("A picture on this video is missing\(lost.text.isEmpty ? "" : " (\(lost.text))"). Remove it or add it again, then export.")
+        }
         let composition = AVMutableComposition()
         let clock: CMTimeScale = 48000
         func time(_ seconds: Double) -> CMTime { CMTime(value: CMTimeValue((seconds * Double(clock)).rounded()), timescale: clock) }
@@ -195,7 +199,11 @@ public struct CutVideo: @unchecked Sendable {
         for sound in sounds {
             let asset = AVURLAsset(url: folder.appending(path: sound.file))
             guard let track = try? await asset.loadTracks(withMediaType: .audio).first, let range = try? await track.load(.timeRange), range.duration > .zero,
-                  let out = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+                  let out = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                try Task.checkCancellation()
+                if strict { throw MediaError.exportFailed("The sound “\(sound.title)” is missing or can't be read. Remove it or add it again, then export.") }
+                continue
+            }
             let volume = AVMutableAudioMixInputParameters(track: out)
             volume.setVolume(Float(sound.volume), at: .zero)
             var at = sound.kind == .music ? CMTime.zero : time(plan.output(at: sound.start))

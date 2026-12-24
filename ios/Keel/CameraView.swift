@@ -5,10 +5,12 @@ import SwiftUI
 
 /// Films a take, in one go or in parts.
 struct CameraView: View {
-    /// The films, and the script they were read from.
     /// Opens the script first.
     var prompting = false
-    let done: ([URL], String) -> Void
+    /// Where each part goes the moment it is filmed, so nothing that happens later can lose it.
+    @State var recording: Recording
+    /// Gets the take, with the script it was read from.
+    let done: (Recording) -> Void
     let files: () -> Void
     let photos: ([PhotosPickerItem]) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -121,7 +123,7 @@ struct CameraView: View {
             Button("Throw away", role: .destructive) { discard(); dismiss() }
         } message: { Text("What you filmed isn't saved yet.") }
         .confirmationDialog("Delete the last part?", isPresented: $redoing, titleVisibility: .visible) {
-            Button("Delete last part", role: .destructive) { if let last = parts.popLast() { try? FileManager.default.removeItem(at: last.url) } }
+            Button("Delete last part", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
         } message: { Text("You can film it again right after.") }
         .alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
     }
@@ -551,7 +553,7 @@ struct CameraView: View {
         guard !closed else { if let url { try? FileManager.default.removeItem(at: url) }; return }
         state = .saving
         let length = if let url { (try? await AVURLAsset(url: url).load(.duration).seconds) ?? 0 } else { 0.0 }
-        if let url, length > 0.2 { parts.append(Part(url: url, length: length)) }
+        if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(Part(url: safe, length: length)) }
         else {
             if let url { try? FileManager.default.removeItem(at: url) }
             notice = parts.isEmpty ? "Check that your iPhone has free space, then try again." : "The parts before it are safe. Check that your iPhone has free space, then film it again."
@@ -561,19 +563,18 @@ struct CameraView: View {
 
     private func finish() {
         state = .saving
-        let urls = parts.map(\.url)
         Task {
-            // If the parts can't be made into one film, they still go in as separate clips.
-            let films = (try? await Media.join(urls, in: .temporaryDirectory)) ?? urls
+            var take = recording
+            await take.join(brief: script.trimmingCharacters(in: .whitespacesAndNewlines))
             closed = true
-            done(films, script.trimmingCharacters(in: .whitespacesAndNewlines))
+            done(take)
             dismiss()
         }
     }
 
     private func discard() {
         closed = true
-        for part in parts { try? FileManager.default.removeItem(at: part.url) }
+        try? FileManager.default.removeItem(at: recording.folder)
         parts = []
     }
 
