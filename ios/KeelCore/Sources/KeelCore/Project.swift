@@ -21,6 +21,8 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
     /// A template's words stay for one clip, or for the whole video, whatever happens to the cut. Setting a time by hand ends that.
     public enum Hold: String, Codable, Sendable { case clip, all }
     public var hold: Hold?
+    /// With one clip: how long into it the words come.
+    public var delay: Double?
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,6 +40,7 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
         back = try box.decodeIfPresent(Back.self, forKey: .back) ?? .shadow
         motion = try box.decodeIfPresent(Motion.self, forKey: .motion) ?? .none
         hold = try? box.decodeIfPresent(Hold.self, forKey: .hold)
+        delay = try box.decodeIfPresent(Double.self, forKey: .delay)
     }
 
     public init(kind: Kind, text: String = "", file: String? = nil, size: Double, start: Double) {
@@ -46,7 +49,7 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
 }
 
 public enum Face: String, Codable, CaseIterable, Identifiable, Sendable {
-    case clean, rounded, serif, poster, typed
+    case clean, rounded, serif, poster, typed, script
     public var id: Self { self }
 }
 
@@ -63,11 +66,15 @@ public enum Tint: String, Codable, CaseIterable, Identifiable, Sendable {
 
 public enum Back: String, Codable, CaseIterable, Identifiable, Sendable {
     case shadow, outline, dark, light, plain
+    /// Huge letters with the video showing through them, and black around them.
+    case photo
     public var id: Self { self }
 }
 
 public enum Motion: String, Codable, CaseIterable, Identifiable, Sendable {
     case none, fade, pop, rise
+    /// One word after another.
+    case words
     public var id: Self { self }
 }
 
@@ -343,7 +350,9 @@ extension Project {
                 if piece.clip == clip { span = Span(span?.start ?? at, at + piece.span.length) } else if span != nil { break }
                 at += piece.span.length
             }
-            return span.map { Span($0.start / plan.speed, $0.end / plan.speed) }
+            guard var span else { return nil }
+            if let delay = overlay.delay { span.start += min(delay, span.length / 2) }
+            return Span(span.start / plan.speed, span.end / plan.speed)
         case nil:
             let start = min(plan.output(at: overlay.start), max(0, plan.length - 0.5))
             return Span(start, start + overlay.length)

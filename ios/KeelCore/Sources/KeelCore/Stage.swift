@@ -19,6 +19,7 @@ struct Stage: @unchecked Sendable {
         case .none: (far, near, fall) = (nil, nil, 0)
         case .confetti: (far, near, fall) = (Self.sprites(size, 46, seed: 3, Self.confetti(0.011)), Self.sprites(size, 14, seed: 8, Self.confetti(0.017)), 0.14)
         case .snow: (far, near, fall) = (Self.sprites(size, 70, seed: 5, Self.dot(0.002...0.005, 0.7)), Self.sprites(size, 22, seed: 9, Self.dot(0.004...0.009, 0.85)), 0.09)
+        case .stars: (far, near, fall) = (Self.sprites(size, 34, seed: 6, Self.star(0.006...0.013)), Self.sprites(size, 9, seed: 11, Self.star(0.016...0.03)), 0.07)
         case .glow: (far, near, fall) = (nil, Self.sprites(size, 12, seed: 4, Self.dot(0.03...0.08, 0.1)), -0.03)
         }
     }
@@ -57,11 +58,22 @@ struct Stage: @unchecked Sendable {
 
     private func parts(_ shot: Shot, _ frame: CIImage, at: Double) -> (back: CIImage, front: CIImage?) {
         let share = min(1, max(0, at / max(0.1, shot.length)))
-        guard shot.dressing.layout != .full else {
+        func gray(_ image: CIImage, _ color: Double) -> CIImage { color >= 1 ? image : image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: max(0, color)]) }
+        switch shot.dressing.layout {
+        case .blur: return (dark(blurred(shot.placed.place(frame).cropped(to: whole)), shot.dressing.dim), nil)
+        case .inset:
+            let back = dark(gray(shot.placed.place(frame).cropped(to: whole), 0), 0.25)
+            return (back, put(print(shot.placed.upright(frame)), at: CGPoint(x: size.width / 2, y: size.height / 2), turn: 0, scale: 0.72 + 0.08 * share))
+        case .full, .develop, .card, .stack: break
+        }
+        guard shot.dressing.layout == .card || shot.dressing.layout == .stack else {
+            if let move = shot.dressing.move { return (dark(move.draw(shot.placed.place(frame), share: share, size: size), shot.dressing.dim), nil) }
             // Every picture drifts a little, in and out by turns, so photos don't look frozen.
             var placed = shot.placed
             placed.zoom *= shot.index % 2 == 0 ? 1 + 0.09 * share : 1.09 - 0.09 * share
-            return (dark(placed.place(frame).cropped(to: whole), shot.dressing.dim), nil)
+            // Black and white first, then the color comes.
+            let color = shot.dressing.layout == .develop ? (share - 0.35) / 0.3 : 1
+            return (dark(gray(placed.place(frame).cropped(to: whole), color), shot.dressing.dim), nil)
         }
         let print = print(shot.placed.upright(frame)), tilt = shot.dressing.tilt + (shot.index % 2 == 0 ? 1.5 : -1.5) * share
         let middle = CGPoint(x: size.width / 2, y: size.height * 0.485), grow = 1 + 0.04 * share
@@ -102,6 +114,23 @@ struct Stage: @unchecked Sendable {
         case .slide: return shift(new, (1 - ease) * 1.2, 0).composited(over: shift(old, -ease * 1.2, 0)).composited(over: loose ? CIImage.empty() : old)
         case .rise: return shift(new, 0, -(1 - ease)).composited(over: leaving)
         case .zoom: return clear(about(new, scale: 1 + 0.4 * (1 - ease)), ease).composited(over: loose ? leaving : about(old, scale: 1 + 0.3 * ease))
+        case .strips:
+            guard !loose else { return clear(new, ease).composited(over: leaving) }
+            var out = old
+            let count = 7, tall = size.height / Double(count)
+            for index in 0..<count {
+                // From left and right by turns, one a little after the other.
+                let on = min(1, max(0, ease * 1.6 - 0.6 * Double(index) / Double(count - 1)))
+                guard on > 0 else { continue }
+                let strip = new.cropped(to: CGRect(x: 0, y: (Double(index) * tall).rounded(), width: size.width, height: tall.rounded(.up)))
+                out = shift(strip, (index % 2 == 0 ? -1 : 1) * (1 - on), 0).composited(over: out)
+            }
+            return out
+        case .sweep:
+            guard !loose else { return clear(new, ease).composited(over: leaving) }
+            let edge = ease * size.width * 1.1, wide = size.width * 0.05
+            let light = CIImage(color: CIColor(red: 1, green: 0.96, blue: 0.88, alpha: 0.95)).cropped(to: CGRect(x: edge - wide, y: -wide * 4, width: wide, height: size.height + wide * 8)).applyingGaussianBlur(sigma: wide * 0.6)
+            return light.composited(over: new.cropped(to: CGRect(x: 0, y: 0, width: max(1, edge - wide / 2), height: size.height)).composited(over: old))
         case .spin: return clear(about(new, scale: 0.6 + 0.4 * ease, turn: -40 * (1 - ease)), min(1, ease * 2)).composited(over: leaving)
         }
     }
@@ -164,6 +193,20 @@ struct Stage: @unchecked Sendable {
             let r = (radius.lowerBound + random() * (radius.upperBound - radius.lowerBound)) * width
             guard let fade = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [CGColor(srgbRed: 1, green: 1, blue: 1, alpha: alpha), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0)] as CFArray, locations: [0.45, 1]) else { return }
             context.drawRadialGradient(fade, startCenter: at, startRadius: 0, endCenter: at, endRadius: r * 1.5, options: [])
+        }
+    }
+    /// Four soft points around a bright middle.
+    private static func star(_ radius: ClosedRange<Double>) -> (CGContext, CGPoint, Double, () -> Double) -> Void {
+        { context, at, width, random in
+            let r = (radius.lowerBound + random() * (radius.upperBound - radius.lowerBound)) * width, waist = r * 0.14
+            dot((r * 0.9 / width)...(r / width), 0.3)(context, at, width, random)
+            context.setFillColor(CGColor(srgbRed: 1, green: 0.97, blue: 0.86, alpha: 0.7 + 0.3 * random()))
+            for corner in 0..<8 {
+                let angle = Double(corner) * .pi / 4, reach = corner % 2 == 0 ? r : waist, point = CGPoint(x: at.x + cos(angle) * reach, y: at.y + sin(angle) * reach)
+                if corner == 0 { context.move(to: point) } else { context.addLine(to: point) }
+            }
+            context.closePath()
+            context.fillPath()
         }
     }
     private static func confetti(_ share: Double) -> (CGContext, CGPoint, Double, () -> Double) -> Void {

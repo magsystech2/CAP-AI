@@ -306,7 +306,7 @@ struct OverlaySheet: View {
                 pick("Background", overlay.back) { back in set(overlay.id, "back") { $0.back = back } }
             }
             pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion } }
-            Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.2 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
+            Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.5 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
             Dial(title: "Height", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))%") { y in set(overlay.id, "height") { $0.y = 1 - y } }
             Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { ($0.length, $0.hold) = (length, nil) } }), in: 0.5...600, step: 0.5)
             Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { ($0.start, $0.hold) = (now, nil) } }

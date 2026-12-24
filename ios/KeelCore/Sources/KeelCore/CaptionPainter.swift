@@ -61,10 +61,32 @@ public final class CaptionPainter: @unchecked Sendable {
     func paint(_ frame: CIImage, at time: Double, size: CGSize) -> CIImage {
         var out = frame
         for layer in layers where time >= layer.start - 0.001 && time < layer.end {
+            let overlay = layer.overlay
+            if overlay.kind == .text, overlay.back == .photo || overlay.motion == .words {
+                // The words share the first part of the time, so there is time left to read them all.
+                let count = overlay.text.split(whereSeparator: \.isWhitespace).count, each = min(0.35, (layer.end - layer.start) * 0.55 / Double(max(1, count)))
+                let place = (time - layer.start) / max(0.01, each), number = overlay.motion == .words ? min(count, Int(place) + 1) : count
+                guard number > 0, let now = image(overlay, words: number, size: size) else { continue }
+                let fresh = overlay.motion == .words && number == Int(place) + 1 ? min(1, (place - Double(number - 1)) * each / 0.12) : 1
+                let off = min(1, (layer.end - time) / 0.3)
+                var words = Self.clear(now, fresh)
+                if number > 1, fresh < 1, let old = image(overlay, words: number - 1, size: size) { words = words.composited(over: old) }
+                if overlay.back == .photo {
+                    let black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
+                    let cut = out.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: black, kCIInputMaskImageKey: words])
+                    // At the end the black goes and the whole picture is there.
+                    out = Self.clear(cut, off).composited(over: out).cropped(to: CGRect(origin: .zero, size: size))
+                } else { out = Self.clear(words, off).composited(over: out) }
+                continue
+            }
             if let image = image(layer.overlay, size: size) { out = Self.move(image, motion: layer.overlay.motion, start: layer.start, end: layer.end, at: time, size: size).composited(over: out) }
         }
         if let caption = caption(at: time, size: size) { out = caption.composited(over: out) }
         return out
+    }
+
+    private static func clear(_ image: CIImage, _ alpha: Double) -> CIImage {
+        alpha >= 1 ? image : image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: max(0, alpha))])
     }
 
     private static func move(_ image: CIImage, motion: Motion, start: Double, end: Double, at time: Double, size: CGSize) -> CIImage {
@@ -80,7 +102,7 @@ public final class CaptionPainter: @unchecked Sendable {
             let scale = on < 1 ? max(0.05, 1.12 * on) : 1 + 0.12 * max(0, 1 - (time - start - quick) / 0.12)
             out = out.transformed(by: CGAffineTransform(translationX: -x, y: -y).concatenating(CGAffineTransform(scaleX: scale, y: scale)).concatenating(CGAffineTransform(translationX: x, y: y)))
         case .rise: out = out.transformed(by: CGAffineTransform(translationX: 0, y: -(1 - on) * size.height * 0.05))
-        case .fade, .none: break
+        case .fade, .none, .words: break
         }
         let alpha = min(on, off)
         return alpha >= 1 ? out : out.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
@@ -106,7 +128,12 @@ public final class CaptionPainter: @unchecked Sendable {
     }
 
     func image(_ overlay: Overlay, size: CGSize) -> CIImage? {
-        cached("overlay \(overlay.id)") {
+        image(overlay, words: nil, size: size)
+    }
+
+    /// With a number, only that many words are drawn, each in its final place.
+    private func image(_ overlay: Overlay, words: Int?, size: CGSize) -> CIImage? {
+        cached("overlay \(overlay.id) \(words ?? -1)") {
             let short = min(size.width, size.height)
             let middle = CGPoint(x: overlay.x * size.width, y: (1 - overlay.y) * size.height)
             if overlay.kind == .photo {
@@ -115,12 +142,13 @@ public final class CaptionPainter: @unchecked Sendable {
                 let small = photo.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
                 return small.transformed(by: CGAffineTransform(translationX: middle.x - small.extent.midX, y: middle.y - small.extent.midY))
             }
+            if overlay.back == .photo, overlay.kind == .text { return Self.letters(overlay, words: words, size: size) }
             let points = overlay.size * short
             let line = NSMutableAttributedString(string: overlay.text, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): Self.font(points, overlay.face),
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(srgbRed: overlay.color.rgb.0, green: overlay.color.rgb.1, blue: overlay.color.rgb.2, alpha: 1),
             ])
-            return Self.render(line, points: points, back: overlay.kind == .sticker ? .shadow : overlay.back, widest: size.width * 0.9, middle: middle)
+            return Self.render(line, points: points, back: overlay.kind == .sticker ? .shadow : overlay.back, widest: size.width * 0.9, middle: middle, shown: words.flatMap { Self.end(of: $0, in: overlay.text) })
         }
     }
 
@@ -130,6 +158,7 @@ public final class CaptionPainter: @unchecked Sendable {
         case .rounded: return CTFontCreateWithName("ArialRoundedMTBold" as CFString, points, nil)
         case .serif: return CTFontCreateWithName("Georgia-Bold" as CFString, points, nil)
         case .poster: return CTFontCreateWithName("AvenirNextCondensed-Heavy" as CFString, points * 1.1, nil)
+        case .script: return CTFontCreateWithName("SnellRoundhand-Black" as CFString, points * 1.15, nil)
         case .typed: return CTFontCreateWithName("Courier-Bold" as CFString, points, nil)
         }
         return CTFontCreateUIFontForLanguage(.emphasizedSystem, points, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, points, nil)
@@ -152,8 +181,10 @@ public final class CaptionPainter: @unchecked Sendable {
         return Self.render(text, points: points, back: look.style == .block ? .dark : .shadow, widest: size.width * 0.78, middle: CGPoint(x: size.width / 2, y: middle))
     }
 
-    private static func render(_ text: NSMutableAttributedString, points: Double, back: Back, widest: Double, middle: CGPoint) -> CIImage? {
+    private static func render(_ text: NSMutableAttributedString, points: Double, back: Back, widest: Double, middle: CGPoint, shown: Int? = nil) -> CIImage? {
         guard text.length > 0 else { return nil }
+        let shown = NSRange(location: 0, length: min(text.length, shown ?? text.length)), hidden = NSRange(location: shown.length, length: text.length - shown.length)
+        if hidden.length > 0 { text.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: CGColor(gray: 0, alpha: 0), range: hidden) }
         var align = CTTextAlignment.center
         let paragraph = withUnsafePointer(to: &align) {
             CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: $0)], 1)
@@ -178,7 +209,7 @@ public final class CaptionPainter: @unchecked Sendable {
         let frame = CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: area, transform: nil), nil)
         if back == .outline {
             // The same letters drawn fat and black, then the real ones on top.
-            let edge = NSMutableAttributedString(attributedString: text), all = NSRange(location: 0, length: text.length)
+            let edge = NSMutableAttributedString(attributedString: text), all = shown
             edge.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: CGColor(gray: 0, alpha: 1), range: all)
             edge.addAttribute(NSAttributedString.Key(kCTStrokeColorAttributeName as String), value: CGColor(gray: 0, alpha: 1), range: all)
             edge.addAttribute(NSAttributedString.Key(kCTStrokeWidthAttributeName as String), value: -18, range: all)
@@ -190,5 +221,63 @@ public final class CaptionPainter: @unchecked Sendable {
         guard let image = context.makeImage() else { return nil }
         return CIImage(cgImage: image).transformed(by: CGAffineTransform(
             translationX: (middle.x - box.width / 2).rounded(), y: (middle.y - box.height / 2).rounded()))
+    }
+
+    /// Where a number of words ends, counted the way attributed strings count.
+    private static func end(of words: Int, in text: String) -> Int {
+        var left = words, at = text.startIndex, inside = false
+        while at < text.endIndex {
+            if text[at].isWhitespace { if inside { left -= 1; if left == 0 { return NSRange(text.startIndex..<at, in: text).length } }; inside = false } else { inside = true }
+            at = text.index(after: at)
+        }
+        return (text as NSString).length
+    }
+
+    /// Words stacked into a block, every row as wide as the block and stretched to fill its height.
+    private static func letters(_ overlay: Overlay, words shown: Int?, size: CGSize) -> CIImage? {
+        let words = overlay.text.uppercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return nil }
+        // Short words share a row, so no row turns into a giant.
+        let most = max(6, words.map(\.count).max() ?? 6)
+        var rows: [[Int]] = []
+        for (index, word) in words.enumerated() {
+            if let last = rows.last, last.reduce(0, { $0 + words[$1].count + 1 }) + word.count <= most, last.contains(where: { words[$0].count < 4 }) || word.count < 4 { rows[rows.count - 1].append(index) }
+            else { rows.append([index]) }
+        }
+        let font = font(200, overlay.face)
+        /// The outlines of some words on one line. Words not said yet keep their room.
+        func path(_ row: [Int], all: Bool) -> CGPath {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: row.map { words[$0] }.joined(separator: " "), attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+            var limit = 0
+            for (place, index) in row.enumerated() where all || index < shown ?? .max { limit += (words[index] as NSString).length + (place > 0 ? 1 : 0) }
+            let out = CGMutablePath()
+            for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+                let count = CTRunGetGlyphCount(run)
+                var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count), from = [CFIndex](repeating: 0, count: count)
+                CTRunGetGlyphs(run, CFRange(), &glyphs); CTRunGetPositions(run, CFRange(), &places); CTRunGetStringIndices(run, CFRange(), &from)
+                let used = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont
+                for at in 0..<count where from[at] < limit {
+                    if let glyph = CTFontCreatePathForGlyph(used, glyphs[at], nil) { out.addPath(glyph, transform: CGAffineTransform(translationX: places[at].x, y: places[at].y)) }
+                }
+            }
+            return out
+        }
+        let wide = min(0.94, overlay.size * 2) * size.width, gap = wide * 0.022
+        let boxes = rows.map { path($0, all: true).boundingBoxOfPath }
+        guard !boxes.contains(where: { $0.isEmpty || $0.isInfinite }) else { return nil }
+        let natural = boxes.reduce(0) { $0 + $1.height * wide / $1.width }, room = size.height * 0.8 - gap * Double(rows.count - 1)
+        let stretch = min(1.5, room / natural), tall = natural * stretch + gap * Double(rows.count - 1)
+        guard let context = CGContext(data: nil, width: Int(wide.rounded(.up)), height: Int(tall.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        var top = tall
+        for (row, box) in zip(rows, boxes) {
+            let x = wide / box.width, y = x * stretch
+            top -= box.height * y
+            var place = CGAffineTransform(a: x, b: 0, c: 0, d: y, tx: -box.minX * x, ty: top - box.minY * y)
+            if let moved = path(row, all: false).copy(using: &place) { context.addPath(moved); context.fillPath() }
+            top -= gap
+        }
+        return context.makeImage().map { CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: (overlay.x * size.width - wide / 2).rounded(), y: ((1 - overlay.y) * size.height - tall / 2).rounded())) }
     }
 }

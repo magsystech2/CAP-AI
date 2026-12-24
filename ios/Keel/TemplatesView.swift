@@ -59,19 +59,13 @@ struct TemplatesSheet: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 20) {
-                        ForEach(Template.allCases) { template in
-                            NavigationLink(value: template) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    TemplatePreview(template: template).padding(.bottom, 4)
-                                    Text(template.title).font(.headline).foregroundStyle(Color.ink)
-                                    Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
-                                }
-                                .contentShape(.rect).accessibilityElement(children: .combine)
-                            }
-                        }
+                    grid(Template.allCases.filter { $0.move == nil })
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("One photo, in motion").font(.title2.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                        Text("From TrendFrame").font(.subheadline).foregroundStyle(Color.muted)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 10)
+                    grid(Template.allCases.filter { $0.move != nil })
                     Label("Free, no watermark, and made on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
                 }
                 .padding(20)
@@ -82,6 +76,22 @@ struct TemplatesSheet: View {
             .navigationDestination(for: Template.self) { TemplatePage(template: $0, make: make) }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    private func grid(_ templates: [Template]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 20) {
+            ForEach(templates) { template in
+                NavigationLink(value: template) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TemplatePreview(template: template).padding(.bottom, 4)
+                        Text(template.title).font(.headline).foregroundStyle(Color.ink)
+                        Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                    }
+                    .contentShape(.rect).accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -136,7 +146,7 @@ private struct TemplatePage: View {
         _texts = State(initialValue: template.lines.map(\.text))
     }
 
-    private var spots: Int { template.slots(texts).count }
+    private var spots: Int { template.room(texts) }
 
     var body: some View {
         Form {
@@ -146,7 +156,7 @@ private struct TemplatePage: View {
             }
             Section {
                 if !items.isEmpty { strip }
-                PhotosPicker(selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                PhotosPicker(selection: $picks, maxSelectionCount: template == .bigWords ? 10 : spots, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
                         Label(items.isEmpty ? "Choose photos and videos" : "Choose again", systemImage: "photo.on.rectangle.angled")
                         if loading != nil { Spacer(); ProgressView() }
@@ -184,9 +194,9 @@ private struct TemplatePage: View {
     }
 
     private var count: String {
-        var text = "Uses up to \(spots)."
+        var text = spots == 1 ? "Uses one." : "Uses up to \(spots)."
         if !items.isEmpty, items.count < spots { text = "\(items.count) of \(spots) chosen. They repeat to fill the rest." }
-        if items.count > spots { text = "Only the first \(spots) fit." }
+        if items.count > spots { text = spots == 1 ? "Only the first one is used." : "Only the first \(spots) fit." }
         if items.count > 1 { text += " Tap a picture to move or remove it." }
         if missing > 0 { text += " \(missing) couldn't be opened." }
         return text

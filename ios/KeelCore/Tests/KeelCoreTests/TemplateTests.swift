@@ -33,12 +33,12 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     var media: [Template.Media] = []
     // Each sample starts with a picture of its own.
     let first = Template.allCases.firstIndex(of: template) ?? 0
-    for index in template.slots(texts).indices {
+    for index in 0..<template.room(texts) {
         let file = "\(template.rawValue)-\(index).mp4"
-        let info = try await Still.film(index % 4 == 3 ? scenery(index + first, 1440, 1080) : scenery(index + first), to: folder.appending(path: file))
+        let info = try await Still.film(index % 4 == 3 ? scenery(index + first, 1440, 1080) : scenery(index + first), to: folder.appending(path: file), length: template.filmLength(texts))
         media.append(Template.Media(file: file, info: info))
     }
-    return try #require(template.make(texts, media: media, sound: false))
+    return try #require(template.make(texts, media: template.pictures(texts).map { media[$0] }, sound: false))
 }
 
 @Test(arguments: Template.allCases) func everyTemplateMakesAnOrdinaryProject(_ template: Template) throws {
@@ -50,7 +50,7 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     let plan = made.plan
     #expect(plan.pieces.map(\.clip) == Array(slots.indices))
     for (piece, (slot, item)) in zip(plan.pieces, zip(slots, media)) { #expect(abs(piece.span.length - min(slot.length, item.info.duration)) < 0.07) }
-    #expect(made.overlays.count == (template == .bigWords ? slots.count : template.lines.count))
+    #expect(made.overlays.count == (template == .bigWords ? slots.count : template.lines.filter { !$0.text.isEmpty }.count))
     for overlay in made.overlays { #expect(plan.output(at: overlay.start) < plan.length && plan.output(at: overlay.start) + overlay.length < plan.length + 0.3) }
     #expect(made.take.isQuiet && !made.hasTranscript)
     #expect(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(made)) == made)
@@ -58,6 +58,7 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     var edited = made
     edited.moveScenes(IndexSet(integer: 0), to: slots.count)
     #expect(edited.plan.pieces.last?.clip == 0 && abs(edited.plan.length - plan.length) < 0.01)
+    guard slots.count > 1 else { return }
     edited.keep(edited.scenes[0], false)
     #expect(edited.plan.pieces.count == slots.count - 1)
     // Words go with their own picture, and a title over everything stays.
@@ -70,7 +71,8 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     // At another speed the words still end with their pictures.
     var fast = made
     fast.finish.speed = 1.5
-    if let last = fast.overlays.last { #expect(abs((fast.shown(last, in: fast.plan)?.end ?? 0) - (template == .photoDump ? 1.6 / 1.5 : fast.plan.length)) < 0.05) }
+    let endsEarly: [Template] = [.photoWords, .storyText, .filmCuts]
+    if let last = fast.overlays.last, !endsEarly.contains(template) { #expect(abs((fast.shown(last, in: fast.plan)?.end ?? 0) - (template == .photoDump ? 1.6 / 1.5 : fast.plan.length)) < 0.05) }
     #expect(template.make(texts, media: Array(media.dropLast()), sound: true) == nil)
 }
 
@@ -140,6 +142,39 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil)
     }
     let inside = light(270, 20)
     for (x, y) in [(0.0, 20.0), (539, 20), (270, 0), (270, 959), (539, 959)] { #expect(abs(light(x, y) - inside) < 6) }
+}
+
+@Test func lettersShowTheVideoAndWordsComeOneByOne() throws {
+    let size = CGSize(width: 360, height: 640), red = CIImage(color: .red).cropped(to: CGRect(origin: .zero, size: size))
+    let info = SourceInfo(duration: 4, width: 1080, height: 1440, fps: 30)
+    var it = try #require(Template.quote.make(["one two three four", ""], media: [.init(file: "a", info: info)], sound: false))
+    it.overlays[0].back = .photo
+    it.overlays[0].size = 0.46
+    let painter = CaptionPainter(it, plan: it.plan, folder: .temporaryDirectory), context = CIContext()
+    /// The share of the picture that is red.
+    func share(_ time: Double) -> Double {
+        var pixels = [UInt8](repeating: 0, count: 360 * 640 * 4)
+        context.render(painter.paint(red, at: time, size: size), toBitmap: &pixels, rowBytes: 360 * 4, bounds: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return Double(stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 128 }.count) / Double(360 * 640)
+    }
+    let first = share(0.25), second = share(0.6), all = share(2.5)
+    #expect(first > 0.02 && second > first && all > second && all > 0.25 && all < 0.8)
+    #expect(share(3.99) > 0.95)
+}
+
+@Test(arguments: PhotoMove.allCases) func movesNeverShowAnEdge(_ move: PhotoMove) {
+    let size = CGSize(width: 90, height: 160), context = CIContext()
+    let white = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: size))
+    for step in 0...60 {
+        let camera = move.camera(Double(step) / 60, aspect: 9 / 16)
+        #expect(camera.scale + 0.0001 >= PhotoMove.cover(camera, aspect: 9 / 16) && camera.scale < 2.5)
+    }
+    // An edge would leave a clear corner.
+    for step in 0...10 {
+        var pixels = [UInt8](repeating: 0, count: 90 * 160 * 4)
+        context.render(move.draw(white, share: Double(step) / 10, size: size), toBitmap: &pixels, rowBytes: 360, bounds: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        for corner in [0, 89, 159 * 90, 159 * 90 + 89] { #expect(pixels[corner * 4 + 3] > 250) }
+    }
 }
 
 /// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder swift test --filter makeSamples

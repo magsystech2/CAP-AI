@@ -17,7 +17,7 @@ public enum Still {
     }
 
     /// Writes the film and says how large it is.
-    public static func film(_ picture: CGImage, to url: URL) async throws -> SourceInfo {
+    public static func film(_ picture: CGImage, to url: URL, length: Double = length) async throws -> SourceInfo {
         // Very wide or tall pictures still need a size the encoder takes.
         func even(_ value: Int) -> Int { max(128, value / 2 * 2) }
         let width = even(picture.width), height = even(picture.height)

@@ -4,27 +4,39 @@ import Foundation
 /// How a template shows one clip, and how that clip comes in.
 public struct Dressing: Codable, Equatable, Sendable {
     /// Filling the frame, as a printed photo, or as a small pile of them.
-    public enum Layout: String, Codable, Sendable { case full, card, stack }
-    public enum Entrance: String, Codable, Sendable { case cut, fade, slide, rise, zoom, flash, spin }
+    /// Blur is a backdrop for words, inset puts color on black and white, and develop turns from one to the other.
+    public enum Layout: String, Codable, Sendable { case full, card, stack, blur, inset, develop }
+    public enum Entrance: String, Codable, Sendable { case cut, fade, slide, rise, zoom, flash, spin, strips, sweep }
     public var layout: Layout
     public var entrance: Entrance
     /// Degrees.
     public var tilt = 0.0
     /// How much darker, so words stand out.
     public var dim = 0.0
+    /// A camera move of its own, in place of the slow drift.
+    public var move: PhotoMove?
     public init(_ layout: Layout, _ entrance: Entrance, tilt: Double = 0, dim: Double = 0) { (self.layout, self.entrance, self.tilt, self.dim) = (layout, entrance, tilt, dim) }
 }
 
 /// A ready-made edit: a set of timed places for photos and videos, with words, a background and moves of its own.
 public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
-    case photoDump, recap, birthday, holiday, bigWords, product
+    case photoWords, storyText, photoDump, filmCuts, recap, quote, bigWords, birthday, holiday, product
+    /// One picture each, brought to life. From TrendFrame.
+    case reveal, glowUp, heartbeat, orbit, beatDrop, memory, starfall, spinDrop
     public var id: Self { self }
+
+    public var move: PhotoMove? { PhotoMove(rawValue: rawValue) }
 
     /// Behind the printed photos. The blur is made from the photo itself.
     enum Paper: Sendable { case blur, colors((Double, Double, Double), (Double, Double, Double)) }
-    enum Decor: Sendable { case none, confetti, snow, glow }
+    enum Decor: Sendable { case none, confetti, snow, glow, stars }
 
-    public struct Slot: Equatable, Sendable { public var length: Double; public var dressing: Dressing }
+    public struct Slot: Equatable, Sendable {
+        public var length: Double
+        public var dressing: Dressing
+        /// Shows the picture of the place before it again.
+        var again = false
+    }
 
     /// Words the person can change.
     public struct Line: Sendable {
@@ -35,6 +47,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         var y: Double, size: Double
         var face: Face, color: Tint, back: Back, motion: Motion
         var tall = 0.24
+        var delay: Double? = nil
     }
 
     public struct Media: Sendable {
@@ -45,6 +58,9 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .photoDump: "Photo dump"; case .recap: "Recap"; case .birthday: "Birthday"; case .holiday: "Holiday"; case .bigWords: "Big words"; case .product: "Product"
+        case .photoWords: "Photo words"; case .storyText: "Story text"; case .quote: "Quote"; case .filmCuts: "Film cuts"
+        case .reveal: "The reveal"; case .glowUp: "Glow up"; case .heartbeat: "Heartbeat"; case .orbit: "Orbit"
+        case .beatDrop: "Beat drop"; case .memory: "Memory glow"; case .starfall: "Starfall"; case .spinDrop: "Spin drop"
         }
     }
     public var detail: String {
@@ -55,19 +71,31 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .holiday: "Prints and falling snow."
         case .bigWords: "Your sentence, one huge word at a time."
         case .product: "Show a product, two reasons and a price."
+        case .photoWords: "Your photo inside huge letters."
+        case .storyText: "A few lines build up, then your photos."
+        case .quote: "One photo, words that come slowly."
+        case .filmCuts: "Strips, light and black and white to color."
+        case .reveal: "Opens close and dark, then shows it all."
+        case .glowUp: "From flat to bright and full of color."
+        case .heartbeat: "A steady double pulse."
+        case .orbit: "A slow circle with floating light."
+        case .beatDrop: "Builds up, then lands with a flash."
+        case .memory: "Warm, faded film with a light leak."
+        case .starfall: "Night colors and falling stars."
+        case .spinDrop: "Spins in and lands on your photo."
         }
     }
 
     var paper: Paper {
         switch self {
-        case .photoDump, .recap, .bigWords: .blur
+        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop: .blur
         case .birthday: .colors((1, 0.62, 0.72), (0.99, 0.82, 0.55))
         case .holiday: .colors((0.05, 0.3, 0.22), (0.02, 0.13, 0.12))
         case .product: .colors((0.99, 0.95, 0.88), (0.95, 0.85, 0.74))
         }
     }
     var decor: Decor {
-        switch self { case .birthday: .confetti; case .holiday: .snow; case .recap: .glow; default: .none }
+        switch self { case .birthday: .confetti; case .holiday: .snow; case .recap, .orbit: .glow; case .starfall: .stars; default: .none }
     }
 
     public var lines: [Line] {
@@ -84,6 +112,20 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             Line(prompt: "Title", text: "Happy holidays", from: 0, places: 99, y: 0.115, size: 0.125, face: .serif, color: .yellow, back: .shadow, motion: .fade, tall: 0.17),
             Line(prompt: "Message", text: "from our home to yours", from: 0, places: 99, y: 0.87, size: 0.07, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.12)]
         case .bigWords: [Line(prompt: "Your sentence, up to 10 words", text: "Keep going you are so close", from: 0, places: 1, y: 0.5, size: 0.42, face: .poster, color: .white, back: .plain, motion: .pop, tall: 0.34)]
+        case .photoWords: [
+            Line(prompt: "First words", text: "You make every day", from: 0, places: 1, y: 0.5, size: 0.46, face: .poster, color: .white, back: .photo, motion: .words),
+            Line(prompt: "Last words", text: "Feel like summer", from: 2, places: 1, y: 0.5, size: 0.46, face: .poster, color: .white, back: .photo, motion: .words)]
+        case .storyText: [
+            Line(prompt: "First line", text: "it started as", from: 0, places: 1, y: 0.33, size: 0.08, face: .clean, color: .white, back: .shadow, motion: .words, tall: 0.06),
+            Line(prompt: "Second line", text: "just a quiet", from: 0, places: 1, y: 0.41, size: 0.15, face: .script, color: .white, back: .shadow, motion: .words, tall: 0.12, delay: 0.8),
+            Line(prompt: "Third line", text: "little weekend", from: 0, places: 1, y: 0.5, size: 0.12, face: .serif, color: .white, back: .shadow, motion: .words, tall: 0.1, delay: 1.5),
+            Line(prompt: "Big ending", text: "THEN THIS", from: 0, places: 1, y: 0.62, size: 0.26, face: .poster, color: .yellow, back: .shadow, motion: .pop, tall: 0.2, delay: 2.2)]
+        case .quote: [
+            Line(prompt: "Quote", text: "Go slowly, look around, and take the long way home.", from: 0, places: 1, y: 0.45, size: 0.115, face: .serif, color: .white, back: .shadow, motion: .words, tall: 0.45),
+            Line(prompt: "Name, if you want one", text: "", from: 0, places: 1, y: 0.76, size: 0.055, face: .clean, color: .white, back: .shadow, motion: .fade, tall: 0.08, delay: 3)]
+        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop:
+            [Line(prompt: "Words, if you want them", text: "", from: 0, places: 1, y: 0.76, size: 0.13, face: self == .memory ? .script : .serif, color: .white, back: .shadow, motion: .rise, delay: 0.6)]
+        case .filmCuts: [Line(prompt: "Title", text: "One good day", from: 0, places: 1, y: 0.5, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade)]
         case .product: [
             Line(prompt: "Product name", text: "Your product", from: 0, places: 1, y: 0.115, size: 0.14, face: .poster, color: .black, back: .plain, motion: .rise, tall: 0.17),
             Line(prompt: "First reason", text: "Why people love it", from: 1, places: 1, y: 0.78, size: 0.09, face: .clean, color: .black, back: .light, motion: .rise),
@@ -97,8 +139,14 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// The places to fill. Big words has one for each word.
     public func slots(_ texts: [String]) -> [Slot] {
-        func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim)) }
+        func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0, again: Bool = false) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim), again: again) }
+        if let move {
+            var one = slot(move.length, .full, .cut)
+            one.dressing.move = move
+            return [one]
+        }
         switch self {
+        case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop: return []
         case .photoDump: return [slot(1.6, .stack, .cut, -3), slot(0.5, .full, .flash), slot(0.5, .full, .cut), slot(0.5, .full, .cut), slot(0.9, .card, .spin, 5), slot(0.5, .full, .flash),
                                  slot(0.5, .full, .cut), slot(0.9, .card, .slide, -4), slot(0.5, .full, .flash), slot(1.6, .stack, .zoom, 3)]
         case .recap: return [slot(2.2, .full, .cut, dim: 0.35), slot(1.6, .full, .fade), slot(1.6, .full, .slide), slot(1.6, .full, .zoom), slot(1.6, .full, .rise), slot(1.6, .full, .fade), slot(2.4, .full, .fade, dim: 0.4)]
@@ -107,9 +155,23 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .bigWords:
             let count = max(1, texts.first.map { Self.words($0).count } ?? 1)
             return (0..<count).map { slot($0 + 1 == count ? 1.6 : 0.8, .full, $0 == 0 ? .cut : $0 % 3 == 0 ? .zoom : $0 % 3 == 1 ? .cut : .flash, dim: 0.35) }
+        case .photoWords: return [slot(3.2, .full, .cut), slot(1.2, .full, .cut, again: true), slot(3, .full, .flash), slot(1.8, .full, .cut, again: true)]
+        case .storyText: return [slot(4.6, .blur, .cut, dim: 0.94), slot(1.6, .full, .flash, again: true), slot(1.4, .full, .fade), slot(1.4, .full, .zoom), slot(2, .full, .fade)]
+        case .quote: return [slot(7, .full, .cut, dim: 0.42)]
+        case .filmCuts: return [slot(2, .develop, .cut, dim: 0.15), slot(1.3, .full, .strips), slot(1.4, .inset, .sweep), slot(1.2, .full, .strips), slot(1.8, .develop, .sweep), slot(1.4, .inset, .strips), slot(2, .full, .sweep)]
         case .product: return [slot(2.2, .card, .cut, -2), slot(2, .full, .slide), slot(2, .full, .slide), slot(1.6, .stack, .zoom, 2), slot(2.6, .card, .rise, 2)]
         }
     }
+
+    /// Which of the chosen pictures each place shows.
+    public func pictures(_ texts: [String]) -> [Int] {
+        var at = -1
+        return slots(texts).map { if !$0.again || at < 0 { at += 1 }; return at }
+    }
+    /// How many different pictures there is room for.
+    public func room(_ texts: [String]) -> Int { (pictures(texts).last ?? 0) + 1 }
+    /// Photos become films this long, so every place can be filled.
+    public func filmLength(_ texts: [String]) -> Double { max(Still.length, (slots(texts).map(\.length).max() ?? 0) + 0.5) }
 
     /// A normal project with everything in place. There is one clip for each place, in order.
     public func make(_ texts: [String], media: [Media], sound: Bool) -> Project? {
@@ -155,10 +217,11 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         func add(_ line: Line, _ text: String, from: Int, places: Int) {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, shown.indices.contains(from) else { return }
-            var overlay = Overlay(kind: .text, text: text, size: Self.fit(text, line), start: shown[from].start)
+            var overlay = Overlay(kind: .text, text: text, size: line.back == .photo ? line.size : Self.fit(text, line), start: shown[from].start)
             (overlay.y, overlay.face, overlay.color, overlay.back, overlay.motion) = (line.y, line.face, line.color, line.back, line.motion)
             overlay.length = shown[from..<min(shown.count, from + places)].reduce(0) { $0 + $1.length }
             overlay.hold = places == 1 ? .clip : .all
+            overlay.delay = line.delay
             project.overlays.append(overlay)
         }
         for (at, line) in lines.enumerated() {

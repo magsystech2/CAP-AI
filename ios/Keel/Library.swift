@@ -192,7 +192,7 @@ final class Library {
     func make(_ order: TemplateOrder) async throws -> Project {
         stage = .copying
         defer { stage = nil; for item in order.items { try? FileManager.default.removeItem(at: item.url) } }
-        let spots = order.template.slots(order.texts).count, items = Array(order.items.prefix(spots)), id = UUID()
+        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots)), id = UUID()
         guard !items.isEmpty else { throw MediaError.unreadable }
         let home = root.appending(path: id.uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -208,7 +208,7 @@ final class Library {
             if item.isPhoto {
                 ready.append(try await Task.detached {
                     guard let picture = Still.picture(item.url) else { throw MediaError.unreadable }
-                    return Template.Media(file: file, info: try await Still.film(picture, to: place), focus: Still.faces(picture))
+                    return Template.Media(file: file, info: try await Still.film(picture, to: place, length: length), focus: Still.faces(picture))
                 }.value)
             } else {
                 try FileManager.default.moveItem(at: item.url, to: place)
@@ -221,7 +221,7 @@ final class Library {
             }
         }
         // Fewer than the design has places for: they come round again.
-        guard var project = order.template.make(order.texts, media: (0..<spots).map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
+        guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
         project.id = id
         let plan = project.plan
         if let video = try? await CutVideo.build(project, plan: plan, folder: home, painter: CaptionPainter(project, plan: plan, folder: home), finish: project.finish, shortSide: 360),

@@ -106,7 +106,7 @@ struct CoverSheet: View {
                     }
                 }
                 LabeledContent("Font") { Picker("Font", selection: $cover.title.face) { ForEach(Face.allCases) { Text($0.rawValue.capitalized).tag($0) } } }
-                LabeledContent("Behind the text") { Picker("Behind the text", selection: $cover.title.back) { ForEach(Back.allCases) { Text($0.rawValue.capitalized).tag($0) } } }
+                LabeledContent("Behind the text") { Picker("Behind the text", selection: $cover.title.back) { ForEach(Back.allCases.filter { $0 != .photo }) { Text($0.rawValue.capitalized).tag($0) } } }
                 Dial(title: "Size", value: cover.title.size, range: 0.06...0.28, shown: "\(Int((cover.title.size * 100).rounded()))") { cover.title.size = $0 }
                 Text("Drag the title on the picture to move it.").font(.footnote).foregroundStyle(Color.muted)
             }
