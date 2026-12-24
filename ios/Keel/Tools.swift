@@ -131,7 +131,7 @@ struct BriefSheet: View {
     var body: some View {
         let lines = model.project.briefLines
         ToolSheet(title: "Brief") {
-            if model.project.unread == true { Section { ReadWords(model: model) } }
+            if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if !lines.isEmpty {
                 Section("\(lines.filter(\.isKept).count) of \(lines.count) kept") {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
@@ -174,14 +174,14 @@ struct LengthSheet: View {
 
     var body: some View {
         ToolSheet(title: "Length") {
-            if model.project.unread == true { Section { ReadWords(model: model) } }
+            if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             Section {
                 LabeledContent("Now", value: clock(model.cutLength))
                 ForEach([15.0, 30, 45, 60], id: \.self) { target in
                     Button("Fit to \(Int(target)) seconds") {
                         working = true
                         Task {
-                            let smart = await model.shorten(to: target)
+                            guard let smart = await model.shorten(to: target) else { working = false; return }
                             result = model.cutLength > target + 0.05 ? "This is as short as it goes without cutting your last line, your brief or anything locked."
                                 : smart ? "Apple's on-device model chose the lines to keep." : "Kept the opening, the ending and the lines that say the most. This iPhone's AI model isn't available."
                             working = false
@@ -342,7 +342,7 @@ struct SoundSheet: View {
             if model.project.template != nil {
                 Section { Toggle("Play the sound of your videos", isOn: Binding(get: { model.project.mutesClips != true }, set: { on in model.update { $0.mutesClips = !on } })) }
             }
-            if model.project.unread == true { Section { ReadWords(model: model) } }
+            if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             Section {
                 Toggle("Lower music while you talk", isOn: Binding(get: { model.project.finish.duckMusic == true }, set: { on in model.update { $0.finish.duckMusic = on } }))
                 Toggle("Quieter room noise in gaps", isOn: Binding(get: { model.project.finish.quietPauses == true }, set: { on in model.update { $0.finish.quietPauses = on } }))
@@ -517,6 +517,7 @@ struct StudioSheet: View {
     @State private var durationGoal = 0
     @State private var useStyle = false
     @State private var draftTask: Task<Void, Never>?
+    @State private var suggesting: Task<Void, Never>?
     @State private var proposal: [StudioAction] = []
     @State private var busy = false
     @State private var message = ""
@@ -530,7 +531,7 @@ struct StudioSheet: View {
 
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
-            if model.project.unread == true { Section { ReadWords(model: model) } }
+            if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if focus == .shorts { selections }
             if focus == .describe { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
             Section {
@@ -568,7 +569,7 @@ struct StudioSheet: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { message = "" }
         }
-        .onDisappear { draftTask?.cancel() }
+        .onDisappear { draftTask?.cancel(); suggesting?.cancel() }
         .onAppear { model.pause(); model.showsCut = true }
         .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil }
     }
@@ -594,24 +595,41 @@ struct StudioSheet: View {
 
     private var assistant: some View {
         Section("Describe an edit") {
-            TextField("Try “Make a vertical reel with captions”", text: $prompt, axis: .vertical)
-                .onChange(of: prompt) { _, _ in proposal = [] }
+            TextField(proposal.isEmpty ? "Try “Make a vertical reel with captions”" : "What else should change?", text: $prompt, axis: .vertical)
                 .disabled(busy)
-            Button(busy ? "Choosing edits…" : "Suggest edits") {
+            Button(busy ? "Working…" : (proposal.isEmpty ? "Suggest edits" : "Update suggestions")) {
                 busy = true
-                proposal = []
+                let request = prompt
                 message = ""
-                Task {
+                suggesting = Task {
                     defer { busy = false }
                     do {
-                        proposal = try await StudioAction.suggest(prompt)
-                        if proposal.isEmpty { message = "No matching edit. Try a preset or a crop." }
-                    } catch { message = "On-device suggestions unavailable. Choose a preset instead." }
+                        let edits = try await StudioAction.suggest(request)
+                        guard !Task.isCancelled else { return }
+                        guard !edits.isEmpty else { message = "No matching edit. Try a quick choice."; return }
+                        proposal = StudioAction.refining(proposal, with: edits)
+                        prompt = ""
+                    } catch {
+                        if !Task.isCancelled { message = "Suggestions unavailable. Use the quick choices below." }
+                    }
                 }
-            }.disabled(busy || prompt.isEmpty)
+            }.disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Menu("Quick choices", systemImage: "plus.circle") {
+                ForEach(StudioAction.allCases, id: \.rawValue) { action in
+                    Button(action.rawValue) {
+                        proposal = StudioAction.refining(proposal, with: [action])
+                        prompt = ""
+                        message = ""
+                    }
+                }
+            }.disabled(busy)
             if !proposal.isEmpty {
-                ForEach(proposal, id: \.rawValue) { action in Text(action.rawValue) }
-                Button("Apply listed edits here") { apply(proposal); proposal = [] }.disabled(busy)
+                ForEach(proposal, id: \.rawValue) { action in
+                    Button { proposal.removeAll { $0 == action } } label: {
+                        HStack { Text(action.rawValue); Spacer(); Image(systemName: "minus.circle") }
+                    }.accessibilityLabel("Remove " + action.rawValue).disabled(busy)
+                }
+                Button("Apply listed edits here") { apply(proposal); proposal = [] }.disabled(busy || !prompt.isEmpty)
             }
             Picker("Draft length", selection: $durationGoal) {
                 Text("Keep length").tag(0)
@@ -620,7 +638,7 @@ struct StudioSheet: View {
             if !style.isEmpty { Toggle("Start with my saved style", isOn: $useStyle).disabled(busy) }
             Text("A draft uses only the listed suggestions and these settings. Review the copy in Projects.").font(.caption)
             Button("Create editable draft") { makeDraft() }
-                .disabled(busy || (proposal.isEmpty && !useStyle && durationGoal == 0))
+                .disabled(busy || !prompt.isEmpty || (proposal.isEmpty && !useStyle && durationGoal == 0))
         }
     }
 

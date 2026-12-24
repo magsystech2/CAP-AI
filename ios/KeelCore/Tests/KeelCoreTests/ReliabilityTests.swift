@@ -122,8 +122,9 @@ private func shelf(_ body: (RecordingShelf, URL) async throws -> Void) async thr
 private func unread(_ lengths: [Double]) -> Project {
     func clip(_ index: Int) -> Clip { Clip(file: "\(index).mov", info: SourceInfo(duration: lengths[index], width: 1080, height: 1920, fps: 1000)) }
     var it = Project(title: "t", clip: clip(0), take: .silent(lengths[0]), hasTranscript: false, hearsFillers: false)
-    it.unread = true
+    it.deferredSpeech = true
     for index in lengths.indices.dropFirst() { it.add(clip(index), .silent(lengths[index]), heard: nil) }
+    it.keepEverything()
     return it
 }
 private func same(_ a: CutPlan, _ b: CutPlan) -> Bool {
@@ -135,10 +136,10 @@ private func same(_ a: CutPlan, _ b: CutPlan) -> Bool {
     var it = unread([read.duration])
     #expect(it.plan.pieces.count == 1 && !it.hasOwnCuts)
     let saved = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(it))
-    #expect(saved.unread == true)
+    #expect(saved.deferredSpeech == true)
     let before = it.plan
     let used = it.use([(clip: it.clips[0], take: read, heard: true)])
-    #expect(used && it.unread == nil && it.hasTranscript && same(it.plan, before))
+    #expect(used && it.deferredSpeech == nil && it.hasTranscript && same(it.plan, before))
     #expect(captionWords(it) == ["um", "the", "lid", "the", "lid", "seals", "tight", "today"])
 }
 
@@ -154,7 +155,7 @@ private func same(_ a: CutPlan, _ b: CutPlan) -> Bool {
     it.edits.locked.insert(locked)
     let before = it.plan, clips = it.clips
     let used = it.use([(clip: clips[0], take: one, heard: true), (clip: clips[1], take: two, heard: true)])
-    #expect(used && it.unread == nil)
+    #expect(used && it.deferredSpeech == nil)
     #expect(same(it.plan, before), "\(before.pieces) \(it.plan.pieces)")
     #expect(!it.edits.locked.isEmpty && Set(it.take.words.map(\.id)).count == it.take.words.count)
 }

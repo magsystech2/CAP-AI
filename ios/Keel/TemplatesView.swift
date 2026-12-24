@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import KeelCore
 import PhotosUI
 import SwiftUI
@@ -304,7 +305,7 @@ private struct TemplateViewer: View {
                 if all.indices.contains(at) { now = all[at] }
             }
             HStack(spacing: 12) {
-                PhotosPicker(selection: $picks, maxSelectionCount: now.most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 54).background(Color.accentColor, in: .capsule)
                 }
@@ -403,6 +404,8 @@ private struct TemplatePage: View {
     @State private var loading: Task<Void, Never>?
     @State private var missing = 0
     @State private var sound = false
+    @State private var previewing = false
+    @State private var previousOrder: [UUID]?
     @State private var handedOver = false
     /// The photo being worked on, if any.
     @State private var fixing: UUID?
@@ -420,8 +423,18 @@ private struct TemplatePage: View {
     var body: some View {
         Form {
             Section {
-                if !items.isEmpty { strip }
-                PhotosPicker(selection: $picks, maxSelectionCount: template == .bigWords ? 10 : spots, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                if !items.isEmpty {
+                    strip
+                    if items.count > 1 {
+                        Button(previousOrder == nil ? "Pick for me" : "Restore order",
+                               systemImage: previousOrder == nil ? "wand.and.stars" : "arrow.uturn.backward") {
+                            arrange()
+                        }.disabled(loading != nil || fixing != nil)
+                    }
+                    Button("Preview with my media", systemImage: "play.rectangle") { previewing = true }
+                        .disabled(loading != nil || fixing != nil)
+                }
+                PhotosPicker(selection: $picks, maxSelectionCount: (template == .bigWords ? 10 : spots) + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
                         Label(items.isEmpty ? "Choose photos and videos" : "Choose again", systemImage: "photo.on.rectangle.angled")
                         if loading != nil { Spacer(); ProgressView() }
@@ -446,6 +459,9 @@ private struct TemplatePage: View {
         .scrollContentBackground(.hidden).background(Color.paper)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $previewing) {
+            TrendFramePreview(order: TemplateOrder(template: template, texts: texts, items: items, sound: sound))
+        }
         .safeAreaInset(edge: .bottom) {
             Button {
                 handedOver = true
@@ -463,11 +479,29 @@ private struct TemplatePage: View {
         }
     }
 
+    private func arrange() {
+        if let previousOrder {
+            let current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            items = previousOrder.compactMap { current[$0] }
+            self.previousOrder = nil
+            return
+        }
+        let candidates: [(duration: Double?, aspect: Double)] = items.map { item in
+            let size = item.picture.size
+            return (item.isPhoto ? nil : item.length, Double(size.width / max(1, size.height)))
+        }
+        previousOrder = items.map(\.id)
+        let order = template.arrangement(texts, candidates: candidates)
+        let original = items
+        items = order.map { original[$0] }
+    }
+
     private var count: String {
         var text = spots == 1 ? "Uses one." : "Uses up to \(spots)."
         if !items.isEmpty, items.count < spots { text = "\(items.count) of \(spots) chosen. They repeat to fill the rest." }
         if items.count > spots { text = spots == 1 ? "Only the first one is used." : "Only the first \(spots) fit." }
         if items.contains(where: \.isPhoto) { text += " Tap a photo to restore it, change its look or move it." } else if items.count > 1 { text += " Tap a video to move or remove it." }
+        if items.count > 1 { text += " Pick for me matches framing and clip length." }
         if missing > 0 { text += " \(missing) couldn't be opened." }
         return text
     }
@@ -540,7 +574,54 @@ private struct TemplatePage: View {
     }
 
     private func clear() {
+        previousOrder = nil
         for item in items { item.remove() }
         items = []
+    }
+}
+
+/// The same composition as Make video, without creating a library project.
+private struct TrendFramePreview: View {
+    let order: TemplateOrder
+    @Environment(\.dismiss) private var dismiss
+    @State private var player = AVPlayer()
+    @State private var folder: URL?
+    @State private var failure = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if failure {
+                    ContentUnavailableView("Couldn't preview", systemImage: "film",
+                        description: Text("Check your media and available space. Your choices are still here."))
+                } else if folder != nil {
+                    VideoPlayer(player: player)
+                } else { ProgressView("Preparing preview…") }
+            }
+            .navigationTitle(order.template.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task {
+            let home = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+                let project = try await Library.assemble(order, in: home, preview: true)
+                let movie = try await previewMovie(project, folder: home)
+                try Task.checkCancellation()
+                player.replaceCurrentItem(with: movie.item())
+                folder = home
+                player.play()
+            } catch {
+                try? FileManager.default.removeItem(at: home)
+                if !Task.isCancelled { failure = true }
+            }
+        }
+        .onDisappear {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            if let folder { try? FileManager.default.removeItem(at: folder) }
+            folder = nil
+        }
     }
 }

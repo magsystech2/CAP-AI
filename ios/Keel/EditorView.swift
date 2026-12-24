@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import KeelCore
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct EditorView: View {
     @State private var fixedText = ""
     @State private var tool: Tool?
     @State private var advanced = false
+    @State private var comparing = false
     @State private var reviewCut = false
     @State private var showsExport = false
     @State private var fullScreen = false
@@ -86,6 +88,7 @@ struct EditorView: View {
         }
         .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
         .sheet(isPresented: $showsCover) { CoverSheet(model: model).interactiveDismissDisabled() }
+        .sheet(isPresented: $comparing) { CutComparison(model: model) }
         .sheet(isPresented: $advanced) { OutputView(model: model) }
         .sheet(isPresented: $reviewCut) {
             NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
@@ -128,8 +131,12 @@ struct EditorView: View {
                 if byHand {
                     Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
                     Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
-                    // Without the words there are no pauses to tighten yet.
-                    if model.project.unread != true { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
+                }
+                if model.project.deferredSpeech != true && model.project.template == nil {
+                    Button { model.pause(); comparing = true } label: {
+                        ToolTile(title: "Compare", symbol: "rectangle.stack")
+                    }.buttonStyle(.plain).accessibilityLabel("Compare three cuts")
+                    if byHand { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
                 }
                 ForEach(Tool.allCases) { item in
                     Button { tool = item } label: {
@@ -259,7 +266,7 @@ struct EditorView: View {
         let kept = model.kept
         return ScrollViewReader { scroll in
             ScrollView {
-                if model.project.unread == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
+                if model.project.deferredSpeech == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
                     summary
                     if let note { notice(note) }
                     if !knowsWords {
@@ -470,4 +477,74 @@ struct PlayerLayer: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: Host, context: Context) {}
+}
+
+private struct CutComparison: View {
+    let model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var version = CutVersion.balanced
+    @State private var loaded: CutVersion?
+    private var ready: Bool { loaded == version }
+    @State private var failed = false
+    @State private var player = AVPlayer()
+    @State private var duration = 0.0
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Picker("Cut", selection: $version) {
+                    ForEach(CutVersion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+                if failed {
+                    ContentUnavailableView("Preview unavailable", systemImage: "film", description: Text("Check the source clips and try another cut."))
+                } else if ready {
+                    VideoPlayer(player: player)
+                    Text(clock(duration)).monospacedDigit()
+                } else {
+                    ProgressView().frame(maxHeight: .infinity)
+                }
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                Button("Use this cut") {
+                    model.update { $0 = version.make(from: $0) }
+                    model.showsCut = true
+                    dismiss()
+                }.buttonStyle(.borderedProminent).disabled(!ready)
+            }
+            .padding()
+            .navigationTitle("Compare cuts").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .task(id: version) {
+            loaded = nil
+            failed = false
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            let project = version.make(from: model.project)
+            let folder = model.folder
+            do {
+                let video = try await previewMovie(project, folder: folder)
+                try Task.checkCancellation()
+                duration = video.duration
+                player.replaceCurrentItem(with: video.item())
+                loaded = version
+                player.play()
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+        .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
+    }
+
+    private var detail: String {
+        switch version {
+        case .natural: "Longer pauses and no zoom."
+        case .balanced: "Standard pauses and smooth zoom."
+        case .quick: "Shorter pauses and punch zoom. Spoken captions pop when enabled."
+        }
+    }
+}
+
+func previewMovie(_ project: Project, folder: URL) async throws -> CutVideo {
+    let plan = project.plan
+    return try await CutVideo.build(project, plan: plan, folder: folder,
+        painter: CaptionPainter(project, plan: plan, folder: folder),
+        finish: project.finish, sounds: project.sounds, shortSide: 540)
 }
