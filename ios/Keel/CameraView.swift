@@ -21,7 +21,15 @@ struct CameraView: View {
     @AppStorage("cameraFPS") private var fps = 30
     @AppStorage("cameraSteady") private var steady = true
     @AppStorage("cameraMic") private var mic = ""
-    @State private var camera = Camera()
+    @AppStorage("cameraDuo") private var wantsDuo = true
+    @AppStorage("cameraDuoFront") private var duoFront = false
+    @AppStorage("cameraFollow") private var follows = true
+    @AppStorage("cameraSmallX") private var smallX = Inset.usual.x
+    @AppStorage("cameraSmallY") private var smallY = Inset.usual.y
+    @AppStorage("cameraSmallWidth") private var smallWidth = Inset.usual.width
+    @State private var insetStart: Inset?
+    @State private var screen = CGRect.zero
+    @State private var camera: CameraBase = Camera()
     @State private var lens = Lens()
     @State private var state = Phase.starting
     @State private var parts: [Part] = []
@@ -52,6 +60,13 @@ struct CameraView: View {
     private var filmed: Double { parts.reduce(0) { $0 + $1.length } }
     private var quality: Quality { Quality(uhd: uhd, fps: fps, steady: steady) }
     private var isReady: Bool { state == .ready }
+    private var duo: DuoCamera? { camera as? DuoCamera }
+    /// Whether the large picture comes from the front camera.
+    private var isFront: Bool { duo != nil ? duoFront : front }
+    private var inset: Inset {
+        get { Inset(x: smallX, y: smallY, width: smallWidth) }
+        nonmutating set { (smallX, smallY, smallWidth) = (newValue.x, newValue.y, newValue.width); duo?.place(newValue) }
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -62,22 +77,26 @@ struct CameraView: View {
             }
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
-        .statusBarHidden(light && front)
+        .statusBarHidden(light && isFront)
         .task { await start() }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
             counting?.cancel()
             screenLight(false)
-            camera.close()
+            let camera = camera
+            Task { await camera.close(leaving: true) }
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: quality) { _, _ in apply() }
+        .onChange(of: wantsDuo) { _, _ in changeCameras() }
+        .onChange(of: follows) { _, now in duo?.follow(now) }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification)) { _ in if duo != nil, state == .recording { stop() } }
         .onChange(of: mic) { _, now in camera.choose(mic: now) }
         .onChange(of: picked) { _, items in if !items.isEmpty { closed = true; photos(items); dismiss() } }
         .sheet(item: $sheet) { kind in
             switch kind {
             case .script: ScriptSheet(script: $script, speed: $speed, size: $scriptSize)
-            case .settings: CameraSettings(lens: lens, uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
+            case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
             }
         }
         .confirmationDialog("Throw away this take?", isPresented: $leaving, titleVisibility: .visible) {
@@ -95,7 +114,7 @@ struct CameraView: View {
     private var picture: some View {
         GeometryReader { box in
             let size = CGSize(width: box.size.width, height: min(box.size.height, box.size.width * 16 / 9))
-            CameraPreview(session: camera.session) { place, point, locked in
+            CameraPreview(camera: camera) { place, point, locked in
                 guard state != .starting else { return }
                 camera.focus(point, locked: locked)
                 bright = 0
@@ -109,14 +128,56 @@ struct CameraView: View {
                 zoom = min(lens.zoom.upperBound, max(lens.zoom.lowerBound, zoomStart * scale))
                 camera.zoom(zoom, smooth: false)
             }
+            .id(ObjectIdentifier(camera))
             .overlay { if grid { gridLines } }
             .overlay(alignment: .topLeading) { focusMark }
-            .overlay { if light && front { RoundedRectangle(cornerRadius: 28).strokeBorder(.white, lineWidth: 34).allowsHitTesting(false) } }
+            .overlay { if light && isFront { RoundedRectangle(cornerRadius: 28).strokeBorder(.white, lineWidth: 34).allowsHitTesting(false) } }
             .frame(width: size.width, height: size.height)
             .clipShape(.rect(cornerRadius: 28))
             .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) { if duo != nil { smallPicture(size) } }
         }
         .ignoresSafeArea()
+    }
+
+    /// The handles of the small picture. The camera draws the picture itself, so what shows is what gets filmed.
+    private func smallPicture(_ size: CGSize) -> some View {
+        let place = inset.rect(in: size), still = isReady && parts.isEmpty
+        return Color.clear.contentShape(.rect)
+            .overlay(alignment: .topTrailing) {
+                if isReady { Button("Turn off the second camera", systemImage: "xmark") { wantsDuo = false }.buttonStyle(CornerButton()).offset(x: 14, y: -14) }
+            }
+            .overlay(alignment: .topLeading) {
+                if isReady { Button("Swap cameras", systemImage: "arrow.left.arrow.right") { swap() }.buttonStyle(CornerButton()).offset(x: -14, y: -14) }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if isReady {
+                    Image(systemName: "arrow.down.left.and.arrow.up.right").modifier(CornerMark()).offset(x: -14, y: 14)
+                        .gesture(DragGesture(coordinateSpace: .global).onChanged { move in
+                            let from = insetStart ?? inset.settled(in: size)
+                            insetStart = from
+                            // The upper right corner stays where it is.
+                            let old = from.rect(in: size), across = min(max(old.width - move.translation.width, Inset.widths.lowerBound * size.width), Inset.widths.upperBound * size.width)
+                            inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
+                        }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay { if still { RoundedRectangle(cornerRadius: place.width * 0.12).strokeBorder(.white.opacity(0.5), lineWidth: 1) } }
+            .frame(width: place.width, height: place.height)
+            .onTapGesture { swap() }
+            .gesture(DragGesture(coordinateSpace: .global).onChanged { move in
+                let from = insetStart ?? inset.settled(in: size)
+                insetStart = from
+                inset = Inset(x: from.x + move.translation.width / size.width, y: from.y + move.translation.height / size.height, width: from.width)
+            }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
+            .simultaneousGesture(MagnifyGesture().onChanged { pinch in
+                let from = insetStart ?? inset.settled(in: size)
+                insetStart = from
+                inset = Inset(x: from.x, y: from.y, width: from.width * pinch.magnification)
+            }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
+            .offset(x: place.minX, y: place.minY)
+            .disabled(state != .ready && state != .recording && state != .counting)
     }
 
     private var gridLines: some View {
@@ -157,9 +218,12 @@ struct CameraView: View {
         VStack(spacing: 0) {
             top
             HStack(alignment: .top, spacing: 8) {
+                let shown = state != .recording && state != .counting
+                if shown && railOnLeft { rail }
                 if script.isEmpty { Spacer(minLength: 0) } else { prompter }
-                if state != .recording && state != .counting { rail } else { Color.clear.frame(width: 52, height: 1) }
+                if shown && !railOnLeft { rail.padding(.top, duo == nil ? 0 : -56) } else if !shown { Color.clear.frame(width: 52, height: 1) }
             }
+            .animation(.snappy, value: railOnLeft)
             .padding(.top, 8)
             Spacer(minLength: 0)
             if state == .counting { Text("\(countdown)").font(.system(size: 96, weight: .bold)).foregroundStyle(.white).shadow(radius: 8) }
@@ -168,8 +232,16 @@ struct CameraView: View {
             if state != .recording && state != .counting && parts.isEmpty { lengths.padding(.bottom, 38) } else { meter.padding(.bottom, 38) }
             bottom
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
         .padding(.horizontal, 16)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// The tools step aside when the small picture comes under them.
+    private var railOnLeft: Bool {
+        guard duo != nil, screen.width > 0 else { return false }
+        let width = screen.width + 32, place = inset.rect(in: CGSize(width: width, height: width * 16 / 9))
+        return place.maxX + 14 > width - 68 && place.minY - 22 < screen.minY + 4 + 310
     }
 
     private var top: some View {
@@ -198,8 +270,9 @@ struct CameraView: View {
     /// The tools down the side, as in other video cameras.
     private var rail: some View {
         VStack(spacing: 2) {
-            tool("Switch camera", "arrow.triangle.2.circlepath") { front.toggle(); apply(flipping: true) }
-            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.disabled(!front && !lens.hasLight)
+            tool("Switch camera", "arrow.triangle.2.circlepath") { if duo != nil { swap() } else { front.toggle(); apply(flipping: true) } }
+            if DuoCamera.isSupported { tool(wantsDuo ? "Second camera on" : "Second camera off", wantsDuo ? "pip.fill" : "pip", on: wantsDuo) { wantsDuo.toggle() } }
+            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.disabled(!isFront && !lens.hasLight)
             Menu {
                 Picker("Timer", selection: $delay) { Text("No timer").tag(0); Text("3 seconds").tag(3); Text("10 seconds").tag(10) }
             } label: {
@@ -209,11 +282,13 @@ struct CameraView: View {
             .accessibilityLabel("Timer, \(delay == 0 ? "off" : "\(delay) seconds")")
             tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }
             tool("Grid", "grid", on: grid) { grid.toggle() }.accessibilityAddTraits(grid ? .isSelected : [])
+            if duo == nil { // two cameras film in HD at 30
             Button { uhd.toggle() } label: {
                 VStack(spacing: -1) { Text(uhd && lens.has4K ? "4K" : "HD").font(.subheadline.bold()); Text("\(fps == 60 && lens.has60 ? 60 : 30)").font(.caption2.bold()) }
                     .foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 3).frame(width: 48, height: 46).contentShape(.rect)
             }
             .disabled(!lens.has4K).accessibilityLabel("Quality, \(uhd && lens.has4K ? "4K" : "HD")")
+            }
             tool("Camera settings", "gearshape.fill") { sheet = .settings }
         }
         .buttonStyle(.plain)
@@ -351,13 +426,52 @@ struct CameraView: View {
     // MARK: Actions
 
     private func start() async {
-        do { lens = try await camera.start(front: front, quality: quality, mic: mic); state = .ready }
-        catch Camera.Trouble.denied { state = .problem("CapAI needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
+        if wantsDuo, DuoCamera.isSupported {
+            let both = DuoCamera()
+            both.place(inset)
+            both.follow(follows)
+            do {
+                lens = try await both.start(front: duoFront, quality: quality, mic: mic)
+                camera = both
+                state = .ready
+                return
+            } catch Camera.Trouble.denied { state = denied; return } catch { await both.close(leaving: false) } // one camera still works
+        }
+        let one = Camera()
+        do { lens = try await one.start(front: front, quality: quality, mic: mic); camera = one; state = .ready }
+        catch Camera.Trouble.denied { state = denied }
         catch { state = .problem("CapAI can't find a camera on this device. You can still choose a video you already have.", settings: false) }
     }
 
-    private func apply(flipping: Bool = false) {
+    private var denied: Phase { .problem("CapAI needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
+
+    /// Between one camera and two, everything starts again. Parts already filmed stay.
+    private func changeCameras() {
         guard isReady else { return }
+        setLight(false)
+        state = .starting
+        let old = camera
+        Task {
+            var used: Bool
+            repeat {
+                used = wantsDuo
+                await (camera === old ? old : camera).close(leaving: false)
+                (zoom, bright, mark) = (1, 0, nil)
+                await start()
+            } while used != wantsDuo && isReady
+        }
+    }
+
+    private func swap() {
+        guard let duo, isReady || state == .recording || state == .counting else { return }
+        setLight(false)
+        duoFront.toggle()
+        lens = duo.swap(front: duoFront)
+        (zoom, bright, mark) = (1, 0, nil)
+    }
+
+    private func apply(flipping: Bool = false) {
+        guard isReady, duo == nil else { return }
         state = .starting
         setLight(false)
         Task {
@@ -373,7 +487,7 @@ struct CameraView: View {
 
     private func setLight(_ on: Bool) {
         light = on
-        if front { screenLight(on) } else { screenLight(false); camera.light(on) }
+        if isFront { screenLight(on) } else { screenLight(false); camera.light(on) }
     }
 
     /// The front camera has no lamp, so the screen is turned up and given a white frame.
@@ -445,6 +559,17 @@ struct CameraView: View {
     }
 }
 
+/// The round buttons on the corners of the small picture.
+private struct CornerMark: ViewModifier {
+    func body(content: Content) -> some View {
+        content.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(.black.opacity(0.65), in: .circle)
+            .frame(width: 44, height: 44).contentShape(.rect)
+    }
+}
+private struct CornerButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(CornerMark()).opacity(configuration.isPressed ? 0.6 : 1) }
+}
+
 private extension Image {
     func railIcon(_ on: Bool) -> some View {
         font(.title3.weight(.semibold)).foregroundStyle(on ? .yellow : .white).shadow(color: .black.opacity(0.6), radius: 3)
@@ -461,6 +586,9 @@ struct CircleIcon: LabelStyle {
 
 struct CameraSettings: View {
     let lens: Lens
+    @Binding var duo: Bool
+    @Binding var follows: Bool
+    @Binding var inset: Inset
     @Binding var uhd: Bool
     @Binding var fps: Int
     @Binding var steady: Bool
@@ -472,10 +600,25 @@ struct CameraSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if DuoCamera.isSupported {
+                    Section {
+                        Toggle(isOn: $duo) { Label("Two cameras", systemImage: "pip") }
+                        if duo {
+                            Toggle(isOn: $follows) { Label("Keep my face centered", systemImage: "face.dashed") }
+                            Dial(title: "Small picture", value: inset.width, range: Inset.widths, shown: inset.width.formatted(.percent.precision(.fractionLength(0)))) { inset = Inset(x: inset.x, y: inset.y, width: $0) }
+                            Menu {
+                                Button("Upper left") { corner(0.19, 0.2) }
+                                Button("Upper right") { corner(0.81, 0.2) }
+                                Button("Lower left") { corner(0.19, 0.72) }
+                                Button("Lower right") { corner(0.81, 0.72) }
+                            } label: { Label("Move to a corner", systemImage: "arrow.up.left.and.arrow.down.right") }
+                        }
+                    } footer: { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }
+                }
                 Section {
-                    LabeledContent { Picker("Quality", selection: $uhd) { Text("HD").tag(false); Text("4K").tag(true) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has4K) }
+                    LabeledContent { Picker("Quality", selection: $uhd) { Text("HD").tag(false); Text("4K").tag(true) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has4K || duo) }
                         label: { Label("Quality", systemImage: "4k.tv") }
-                    LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60) }
+                    LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60 || duo) }
                         label: { Label("Frame rate", systemImage: "speedometer") }
                     Toggle(isOn: $steady) { Label("Stabilization", systemImage: "gyroscope") }
                 } header: { Text("Video") } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.") }
@@ -496,6 +639,8 @@ struct CameraSettings: View {
         .presentationDetents([.medium, .large])
         .onAppear { mics = Camera.mics }
     }
+
+    private func corner(_ x: Double, _ y: Double) { inset = Inset(x: x, y: y, width: inset.width) }
 }
 
 struct ScriptSheet: View {
