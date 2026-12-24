@@ -51,7 +51,7 @@ struct StoryStudio: View {
             }
             Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption)
         }
-        .navigationTitle("Story Studio")
+        .scrollContentBackground(.hidden).backdrop().navigationTitle("Story Studio")
         .task(id: seconds) {
             let p = model.project, duration = Double(seconds)
             candidates = []
@@ -177,7 +177,7 @@ struct CreatorProfiles: View {
                 }
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
-        }.navigationTitle("Creator DNA")
+        }.scrollContentBackground(.hidden).backdrop().navigationTitle("Creator DNA")
         .task(id: logoItem) {
             guard let item = logoItem else { return }
             png = nil

@@ -287,7 +287,7 @@ struct CameraView: View {
                 }
             } else if !parts.isEmpty {
                 Text("\(parts.count == 1 ? "1 part" : "\(parts.count) parts"), \(clock(filmed))").font(.headline.monospacedDigit())
-                    .padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: .capsule)
+                    .padding(.horizontal, 12).padding(.vertical, 6).glassEffect(.filming, in: .capsule)
             }
             Spacer()
             Color.clear.frame(width: 48, height: 48)
@@ -323,7 +323,7 @@ struct CameraView: View {
         }
         .buttonStyle(.plain)
         .disabled(!isReady)
-        .background(.black.opacity(0.4), in: .capsule)
+        .glassEffect(.filming, in: .capsule)
     }
 
     private func tool(_ title: String, _ symbol: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
@@ -352,7 +352,7 @@ struct CameraView: View {
     }
 
     private var zoomSteps: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             // The step in use shows the exact zoom, also after a pinch.
             let current = lens.steps.last { $0 <= zoom + 0.05 } ?? lens.steps[0]
             ForEach(lens.steps, id: \.self) { step in
@@ -360,12 +360,13 @@ struct CameraView: View {
                 Button { zoom = step; camera.zoom(step, smooth: true) } label: {
                     Text((on ? zoom : step).formatted(.number.precision(.fractionLength(0...1))) + "x")
                         .font(.footnote.bold().monospacedDigit()).foregroundStyle(on ? .yellow : .white)
-                        .frame(width: 40, height: 34).background(.black.opacity(on ? 0.6 : 0.35), in: .capsule)
+                        .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule)
                         .padding(.vertical, 5).contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .padding(.horizontal, 5).glassEffect(.filming, in: .capsule)
         .disabled(state == .starting)
     }
 
@@ -380,7 +381,7 @@ struct CameraView: View {
                 .buttonStyle(.plain).accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 4).background(.black.opacity(0.4), in: .capsule)
+        .padding(.horizontal, 4).glassEffect(.filming, in: .capsule)
         .disabled(!isReady)
     }
 
@@ -394,7 +395,7 @@ struct CameraView: View {
                     Capsule().fill(Double(n) / 12 < loud ? (n > 10 ? Color.red : .white) : .white.opacity(0.3)).frame(width: 4, height: 14)
                 }
             }
-            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36).background(.black.opacity(0.4), in: .capsule).padding(.vertical, 4)
+            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 36).glassEffect(.filming, in: .capsule).padding(.vertical, 4)
         }
         .accessibilityHidden(true)
     }
@@ -583,8 +584,8 @@ struct CameraView: View {
             Spacer()
             Image(systemName: "video.slash").font(.largeTitle).accessibilityHidden(true)
             Text(text).multilineTextAlignment(.center)
-            if settings, let url = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: url).buttonStyle(.borderedProminent) }
-            Button("Go back") { dismiss() }.buttonStyle(.bordered).controlSize(.large)
+            if settings, let url = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: url).buttonStyle(.glassProminent) }
+            Button("Go back") { dismiss() }.buttonStyle(.glass).controlSize(.large)
             Spacer()
         }
         .foregroundStyle(.white)
@@ -611,9 +612,14 @@ private extension Image {
     }
 }
 
+private extension Glass {
+    /// Dark enough that white icons read over a bright picture.
+    static var filming: Glass { .regular.tint(.black.opacity(0.4)) }
+}
+
 struct CircleIcon: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.icon.font(.body.weight(.semibold)).frame(width: 48, height: 48).background(.black.opacity(0.4), in: .circle)
+        configuration.icon.font(.body.weight(.semibold)).frame(width: 48, height: 48).glassEffect(.filming.interactive(), in: .circle)
             .accessibilityLabel { _ in configuration.title }
     }
 }

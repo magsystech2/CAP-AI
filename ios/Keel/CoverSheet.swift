@@ -32,7 +32,7 @@ struct CoverSheet: View {
                 .padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Color.paper)
+            .backdrop()
             .safeAreaInset(edge: .bottom) { if !typing { actions } }
             .navigationTitle("Cover").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -123,12 +123,12 @@ struct CoverSheet: View {
                     Label(result?.inPhotos == true ? "Saved to Photos" : saving ? "Saving…" : "Save cover", systemImage: result?.inPhotos == true ? "checkmark" : "square.and.arrow.down")
                         .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34)
                 }
-                .buttonStyle(.borderedProminent).disabled(shown == nil || saving)
-                if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.buttonStyle(.bordered) }
+                .buttonStyle(.glassProminent).disabled(shown == nil || saving)
+                if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.buttonStyle(.glass) }
             }
             .controlSize(.large)
         }
-        .padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom)
+        .padding(.horizontal, 20).padding(.vertical, 10)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 

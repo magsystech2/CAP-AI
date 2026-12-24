@@ -43,7 +43,7 @@ struct ReviewTools: View {
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }
-        .navigationTitle("Quality check")
+        .scrollContentBackground(.hidden).backdrop().navigationTitle("Quality check")
         .task(id: model.project) {
             let project = model.project
             let folder = model.file("poster.jpg").deletingLastPathComponent()
@@ -138,7 +138,7 @@ struct LayerTools: View {
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }
-        .navigationTitle("Layers and titles")
+        .scrollContentBackground(.hidden).backdrop().navigationTitle("Layers and titles")
         .task(id: picked) {
             guard let item = picked else { return }
             let time = start

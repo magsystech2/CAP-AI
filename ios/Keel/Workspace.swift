@@ -20,17 +20,17 @@ struct WorkspaceBar: View {
     @Binding var selection: Workspace
     let busy: Bool
     let record: () -> Void
+    @Namespace private var marks
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Workspace.allCases, id: \.self) { item in
                 Button {
-                    if item == .camera { record() } else { selection = item }
+                    if item == .camera { record() } else { withAnimation(.snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
                         Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
                             .frame(width: 58, height: 58).background(Color.brass, in: .circle)
-                            .shadow(color: Color.brass.opacity(0.35), radius: 8, y: 3)
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
@@ -38,20 +38,20 @@ struct WorkspaceBar: View {
                             Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(selection == item ? Color.brassSoft : .clear, in: .capsule)
+                        .background { if selection == item { Capsule().fill(Color.brass.opacity(0.13)).matchedGeometryEffect(id: "tab", in: marks) } }
                         .contentShape(.rect)
                     }
                 }
                 .disabled(busy && item == .camera)
-                .foregroundStyle(selection == item ? Color.brass : Color.muted)
+                .foregroundStyle(selection == item ? Color.brass : Color.ink)
                 .buttonStyle(.plain)
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
-        }.padding(5).background(Color.surface, in: .capsule)
-            .overlay { Capsule().strokeBorder(Color.hairline.opacity(0.7), lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.14), radius: 14, y: 5)
+        }.padding(5)
+            // Milky enough that the names read over dark pictures.
+            .glassEffect(.regular.tint(.white.opacity(0.5)), in: .capsule)
             .padding(.horizontal, 20).padding(.bottom, 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -103,7 +103,7 @@ struct ArrangeView: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Arrange clips")
+            .scrollContentBackground(.hidden).backdrop().navigationTitle("Arrange clips")
             .task { for clip in clips where pictures[clip.id] == nil && !Task.isCancelled { pictures[clip.id] = await Self.picture(clip.item) } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -149,14 +149,14 @@ struct IntroView: View {
                         Text("Um, let’s…").strikethrough(edited).foregroundStyle(edited ? Color.muted : Color.ink)
                         Text("Let’s walk through")
                         Button(!edited ? "2s pause" : keepPause ? "Remove 2s pause" : "Restore 2s pause") { keepPause.toggle() }
-                            .buttonStyle(.bordered).disabled(!edited)
+                            .buttonStyle(.glass).disabled(!edited)
                         Text("the new studio.")
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
-                    }.font(.headline).padding(18).background(Color.surface, in: .rect(cornerRadius: 20))
+                    }.font(.headline).padding(18).card(24)
                     Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").foregroundStyle(.white) }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button(action: finish) { Text("Start editing").foregroundStyle(.white) }.buttonStyle(.glassProminent).controlSize(.large)
                 }.padding(24)
-            }.background(Color.paper)
+            }.backdrop()
             .toolbar { Button("Skip", action: finish) }
         }
     }
@@ -181,10 +181,10 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.navigationLink)
                 Button("Replay introduction", action: replay)
-            } header: { Text("Preferences") } footer: { Text("The language is used for new imports. If this iPhone can't read it, CapAI still cuts the pauses.") }
-            .listRowBackground(Color.surface)
+            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this iPhone can't read it, CapAI still cuts the pauses.").foregroundStyle(Color.muted) }
+            .listRowBackground(Color.frost)
             MembershipSection()
-            Section("Project storage on this iPhone") {
+            Section {
                 ForEach(library.projects.sorted { storage[$0.id, default: 0] > storage[$1.id, default: 0] }) { project in
                     HStack {
                         Text(project.title).lineLimit(2)
@@ -197,11 +197,11 @@ struct PreferencesView: View {
                     }
                 }
                 if library.projects.isEmpty { Text("No projects yet") }
-            }
-            .listRowBackground(Color.surface)
-            Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.surface)
+            } header: { Text("Project storage on this iPhone").foregroundStyle(Color.muted) }
+            .listRowBackground(Color.frost)
+            Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).background(Color.paper)
+        .scrollContentBackground(.hidden).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }
@@ -226,7 +226,7 @@ private struct AcknowledgementsView: View {
             Section("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
             Section("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
         }
-        .navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).backdrop().navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
     }
 
     private static func text(_ name: String) -> String {

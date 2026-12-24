@@ -15,6 +15,8 @@ struct KeelApp: App {
 extension Color {
     static let paper = Color(red: 0.955, green: 0.957, blue: 0.965)
     static let surface = Color.white
+    /// Cards and rows, which let a little of the backdrop through.
+    static let frost = Color.white.opacity(0.74)
     static let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
     static let muted = Color(red: 0.37, green: 0.38, blue: 0.42)
     static let hairline = Color(red: 0.84, green: 0.85, blue: 0.87)

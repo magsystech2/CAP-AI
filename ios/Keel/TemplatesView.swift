@@ -104,7 +104,7 @@ struct TemplatesSheet: View {
                 }
                 .padding(20)
             }
-            .background(Color.paper)
+            .backdrop()
             .searchable(text: $search, prompt: "Birthday, recap, beat")
             .navigationTitle("TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
@@ -154,7 +154,7 @@ struct TemplatesSheet: View {
                     Button { withAnimation(.snappy) { group = item } } label: {
                         Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
                             .foregroundStyle(group == item ? .white : Color.ink)
-                            .background(group == item ? Color.accentColor : Color(.secondarySystemFill), in: .capsule).contentShape(.capsule)
+                            .glassEffect(.regular.tint(group == item ? .brass : nil).interactive(), in: .capsule).contentShape(.capsule)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
                 }
@@ -310,12 +310,12 @@ private struct TemplateViewer: View {
             HStack(spacing: 12) {
                 PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54).background(Color.accentColor, in: .capsule)
+                        .frame(maxWidth: .infinity, minHeight: 54).glassEffect(.regular.tint(.brass).interactive(), in: .capsule)
                 }
                 Button { saved.toggle(now) } label: {
                     Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).foregroundStyle(.white)
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 54, height: 54).background(.white.opacity(0.22), in: .circle)
+                        .frame(width: 54, height: 54).glassEffect(.regular.tint(.black.opacity(0.35)).interactive(), in: .circle)
                 }
                 .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")
                 .sensoryFeedback(.selection, trigger: saved.has(now))
@@ -458,7 +458,7 @@ private struct TemplatePage: View {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.paper)
+        .scrollContentBackground(.hidden).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
@@ -469,8 +469,8 @@ private struct TemplatePage: View {
                 handedOver = true
                 make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
             } label: { Text("Make video").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
-                .buttonStyle(.borderedProminent).disabled(items.isEmpty || loading != nil || fixing != nil)
-                .padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom)
+                .buttonStyle(.glassProminent).disabled(items.isEmpty || loading != nil || fixing != nil)
+                .padding(.horizontal, 20).padding(.vertical, 10)
         }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
         .onAppear { if !first.isEmpty { load(first); first = [] } }

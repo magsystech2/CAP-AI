@@ -57,7 +57,7 @@ struct OutputView: View {
                     options
                 }
             }
-            .navigationTitle("Export files")
+            .scrollContentBackground(.hidden).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)
             .onDisappear {

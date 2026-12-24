@@ -7,7 +7,7 @@ struct CaptionSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
                 if model.project.look.style != .off {
                     Section { NavigationLink { CaptionList(model: model) } label: { Label("Read and correct captions", systemImage: "text.bubble") } }
@@ -35,7 +35,8 @@ struct CaptionSheet: View {
                         Toggle("All capitals", isOn: Binding(get: { model.project.look.capitals }, set: { on in model.update { $0.look.capitals = on } }))
                     } footer: { Text("Captions stay clear of the buttons TikTok and Reels put on the right. To correct a word, hold it in the transcript.") }
                 }
-            }
+            }.listRowBackground(Color.frost) }
+            .glassForm()
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -74,6 +75,7 @@ struct CaptionList: View {
                 }
             }
         }
+        .glassForm()
         .navigationTitle("Captions").navigationBarTitleDisplayMode(.inline)
         .alert("Correct this caption", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { caption in
             TextField("Caption", text: $text)
@@ -105,7 +107,7 @@ struct ExportSheet: View {
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Save video").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.glassProminent).controlSize(.large)
                 VStack(spacing: 0) {
                     row("Check the cut first", "checkmark.seal") { open(.check) }
                     Divider()
@@ -119,24 +121,24 @@ struct ExportSheet: View {
                         }
                     }
                 }
-                .background(Color.surface, in: .rect(cornerRadius: 16))
+                .card(20)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
                 title("Saving your video", "Keep CapAI open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
-                Button("Cancel") { model.cancelExport(); dismiss() }.buttonStyle(.bordered).controlSize(.large)
+                Button("Cancel") { model.cancelExport(); dismiss() }.buttonStyle(.glass).controlSize(.large)
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
                                : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(.glassProminent).controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button { start() } label: { Text("Try again").foregroundStyle(.white) }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(.white) }.buttonStyle(.glassProminent).controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }

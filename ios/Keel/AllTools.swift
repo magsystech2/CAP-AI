@@ -69,7 +69,7 @@ struct AppToolTile: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(strong ? Color.brass : Color.ink)
-                .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 60).card(16)
+                .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 64).glassTile(22)
             Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.6)
         }
         .frame(maxHeight: .infinity, alignment: .top).contentShape(.rect).accessibilityElement(children: .combine)
@@ -152,7 +152,7 @@ struct AllToolsSheet: View {
             }
             .buttonStyle(.plain).padding(20)
         }
-        .background(Color.paper)
+        .backdrop()
         .navigationTitle("All tools")
         .searchable(text: $search, prompt: "Find a tool or template")
     }
@@ -181,6 +181,6 @@ struct AllToolsSheet: View {
                 }
             }
         }
-        .navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).backdrop().navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
     }
 }

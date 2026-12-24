@@ -39,11 +39,39 @@ struct WaveMark: View {
 }
 
 extension View {
-    /// A white card with a soft edge.
-    func card(_ radius: Double = 22) -> some View {
-        background(Color.surface, in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.hairline.opacity(0.6), lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.07), radius: 10, y: 4)
+    /// A frosted card for things to read. It isn't glass, which is kept for things to press.
+    func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
+    /// Glass that gives a little under the finger, for the large buttons.
+    func glassTile(_ radius: Double = 26, tint: Color? = nil) -> some View {
+        glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: radius))
+    }
+    /// A form without its gray page. In a half-height sheet the glass still shows through.
+    func glassForm() -> some View {
+        scrollContentBackground(.hidden).background { Backdrop().opacity(0.4) }
+    }
+    /// The soft colors behind every screen. Glass needs something to bend.
+    func backdrop() -> some View { background { Backdrop() } }
+}
+
+private struct Card: ViewModifier {
+    let radius: Double
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    func body(content: Content) -> some View {
+        content.background(solid ? Color.surface : Color.frost, in: .rect(cornerRadius: radius))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.9), lineWidth: 1) }
+            .shadow(color: Color(red: 0.35, green: 0.2, blue: 0.3).opacity(0.08), radius: 12, y: 5)
+    }
+}
+
+/// Peach at the top, where the eye starts, cooling to a pale blue. Pale enough for dark text anywhere.
+struct Backdrop: View {
+    var body: some View {
+        MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.55, 0.45], [1, 0.5], [0, 1], [0.5, 1], [1, 1]], colors: [
+            Color(red: 1, green: 0.80, blue: 0.67), Color(red: 1, green: 0.89, blue: 0.80), Color(red: 1, green: 0.82, blue: 0.86),
+            Color(red: 1, green: 0.94, blue: 0.90), Color(red: 0.98, green: 0.95, blue: 0.97), Color(red: 0.91, green: 0.89, blue: 1),
+            Color(red: 0.85, green: 0.91, blue: 1), Color(red: 0.93, green: 0.94, blue: 1), Color(red: 1, green: 0.90, blue: 0.86),
+        ])
+        .ignoresSafeArea().accessibilityHidden(true)
     }
 }
 
@@ -102,7 +130,6 @@ struct AddVideoSheet: View {
             .padding(20).padding(.top, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Color.paper)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onChange(of: one) { _, items in if !items.isEmpty { pick(items) } }

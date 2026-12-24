@@ -148,8 +148,8 @@ struct Timeline: View {
     private func add(_ title: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).padding(.horizontal, 14)
-                .frame(height: 36).background(Color.surface, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline) }
+                .frame(height: 36).background(Color.frost, in: .capsule)
+                .overlay { Capsule().strokeBorder(.white) }
                 .fixedSize().contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -201,9 +201,9 @@ struct SavingView: View {
                 }
             }
             Spacer()
-            Button(now?.finished == true || now?.blocked == true ? "Done" : "Stop") { library.closeSaving() }.buttonStyle(.bordered).controlSize(.large)
+            Button(now?.finished == true || now?.blocked == true ? "Done" : "Stop") { library.closeSaving() }.buttonStyle(.glass).controlSize(.large)
         }
-        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper)
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).backdrop()
     }
 
     private func words(_ title: String, _ detail: String) -> some View {
