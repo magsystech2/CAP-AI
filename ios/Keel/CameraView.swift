@@ -6,6 +6,8 @@ import SwiftUI
 /// Films a take, in one go or in parts.
 struct CameraView: View {
     /// The films, and the script they were read from.
+    /// Opens the script first.
+    var prompting = false
     let done: ([URL], String) -> Void
     let files: () -> Void
     let photos: ([PhotosPickerItem]) -> Void
@@ -70,6 +72,17 @@ struct CameraView: View {
         nonmutating set { (smallX, smallY, smallWidth) = (newValue.x, newValue.y, newValue.width); duo?.place(newValue) }
     }
 
+    /// The script box on screen.
+    @State private var scriptBox = CGRect.zero
+
+    /// The script never covers the small picture and its buttons: the picture moves below it.
+    private func clearScript() {
+        guard duo != nil, isReady, !script.isEmpty, insetStart == nil, screen.width > 0 else { return }
+        let size = CGSize(width: screen.width + 32, height: (screen.width + 32) * 16 / 9), place = inset.rect(in: size)
+        guard place.insetBy(dx: -14, dy: -14).intersects(scriptBox) else { return }
+        inset = Inset(x: inset.x, y: (scriptBox.maxY + 20 + place.height / 2) / size.height, width: inset.width).settled(in: size)
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
@@ -80,7 +93,7 @@ struct CameraView: View {
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
         .statusBarHidden(light && isFront)
-        .task { await start() }
+        .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
             counting?.cancel()
@@ -90,6 +103,8 @@ struct CameraView: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: quality) { _, _ in apply() }
+        .onChange(of: state == .ready) { _, _ in clearScript() }
+        .onChange(of: insetStart == nil) { _, _ in clearScript() }
         .onChange(of: wantsDuo) { _, _ in changeCameras() }
         .onChange(of: follows) { _, now in duo?.follow(now) }
         .onChange(of: framing) { _, now in duo?.frame(now) }
@@ -233,7 +248,7 @@ struct CameraView: View {
             HStack(alignment: .top, spacing: 8) {
                 let shown = state != .recording && state != .counting
                 if shown && railOnLeft { rail }
-                if script.isEmpty { Spacer(minLength: 0) } else { prompter }
+                if script.isEmpty { Spacer(minLength: 0) } else { prompter.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scriptBox = $0; clearScript() } }
                 if shown && !railOnLeft { rail.padding(.top, duo == nil ? 0 : -56) } else if !shown { Color.clear.frame(width: 52, height: 1) }
             }
             .animation(.snappy, value: railOnLeft)
@@ -666,6 +681,7 @@ struct CameraSettings: View {
 }
 
 struct ScriptSheet: View {
+    @FocusState private var typing: Bool
     @Binding var script: String
     @Binding var speed: Double
     @Binding var size: Double
@@ -673,7 +689,7 @@ struct ScriptSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...) }
+                Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
                     footer: { Text("It rolls up the screen while you film, and waits when you pause.") }
                 Section {
                     Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }

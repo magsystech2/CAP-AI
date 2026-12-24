@@ -262,7 +262,7 @@ final class Library {
         do {
             try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
             try Task.checkCancellation()
-            let inPhotos = await saveToPhotos(url)
+            let inPhotos = await addToPhotos(url)
             // Stopped before Photos had it: nothing was saved. Afterwards it is there, so it counts.
             if !inPhotos { try Task.checkCancellation() }
             return (url, inPhotos)
@@ -272,11 +272,13 @@ final class Library {
         }
     }
 
-    private func saveToPhotos(_ url: URL) async -> Bool {
+    func addToPhotos(_ url: URL, isPicture: Bool = false) async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard !Task.isCancelled, status == .authorized || status == .limited else { return false }
         do {
-            try await PHPhotoLibrary.shared().performChanges { _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }
+            try await PHPhotoLibrary.shared().performChanges {
+                _ = isPicture ? PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) : PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            }
             return true
         } catch { return false }
     }
