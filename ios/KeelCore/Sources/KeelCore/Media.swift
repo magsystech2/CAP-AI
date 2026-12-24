@@ -241,3 +241,26 @@ extension Media {
         return peaks
     }
 }
+
+extension Media {
+    /// Analysis is on the speech downmix, not an intersample or loudness meter.
+    public static func speechPeak(url: URL, duration: Double) async throws -> Double {
+        let asset = AVURLAsset(url: url)
+        var peak: Float = 0
+        for t in stride(from: 0.0, to: duration, by: 15) {
+            try Task.checkCancellation()
+            let samples = try await pcm(asset, duration: min(15, duration - t), offset: t)
+            peak = samples.reduce(peak) { max($0, abs($1)) }
+        }
+        return Double(peak)
+    }
+
+    static func verifyMovie(_ url: URL, expected: Double) async throws {
+        let movie = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = try await movie.loadTracks(withMediaType: .video).first else { throw MediaError.noVideo }
+        let length = try await track.load(.timeRange).duration.seconds
+        guard length.isFinite, length > 0, abs(length - expected) < 0.15 else {
+            throw MediaError.exportFailed("Rendered video length differs from the edit. Check your cut and try again.")
+        }
+    }
+}
