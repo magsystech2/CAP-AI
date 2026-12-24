@@ -45,25 +45,38 @@ public struct CutVideo: @unchecked Sendable {
             spoken.append(Span(start, start + length))
         }
 
-        var overlayID: CMPersistentTrackID?
-        var overlayPlacement: Placing?
-        var overlayRange = CMTimeRange.zero
-        if includeCutaway, let layer = project.cutaway, layer.start < plan.length {
+        struct Layer {
+            let id: CMPersistentTrackID
+            let range: CMTimeRange
+            let placement: Placing
+            let origin: CGPoint
+        }
+        var layers: [Layer] = []
+        let background = project.cutaway.map { [InsetVideo(file: $0.file, start: $0.start, length: $0.length, scale: 1)] } ?? []
+        for layer in background + project.videoLayers where includeCutaway && layer.start < plan.length {
+            try Task.checkCancellation()
             let asset = AVURLAsset(url: folder.appending(path: layer.file), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-            guard let track = try await asset.loadTracks(withMediaType: .video).first,
-                  let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.noVideo }
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw MediaError.noVideo }
             let range = try await shown(track)
-            let duration = min(range.duration, time(min(layer.length, plan.length - layer.start)))
-            if duration > .zero {
-                overlayRange = CMTimeRange(start: time(layer.start), duration: duration)
-                try output.insertTimeRange(CMTimeRange(start: range.start, duration: duration), of: track, at: overlayRange.start)
-                overlayID = output.trackID
-                overlayPlacement = Placing(turn: try await track.load(.preferredTransform), size: size, zoom: 1,
-                                           focus: CGPoint(x: 0.5, y: 0.5), finish: Finish())
+            let sourceIn = time(max(0, layer.sourceIn))
+            let duration = min(range.duration - sourceIn, time(min(layer.length, plan.length - layer.start)))
+            guard duration > .zero else { continue }
+            guard let output = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError.noVideo }
+            let interval = CMTimeRange(start: time(layer.start), duration: duration)
+            try output.insertTimeRange(CMTimeRange(start: range.start + sourceIn, duration: duration), of: track, at: interval.start)
+            let turn = try await track.load(.preferredTransform)
+            let natural = try await track.load(.naturalSize)
+            let rotated = CGRect(origin: .zero, size: natural).applying(turn).standardized.size
+            var box = size
+            if layer.scale < 1, rotated.width > 0, rotated.height > 0 {
+                let factor = min(size.width / rotated.width, size.height / rotated.height) * layer.scale
+                box = CGSize(width: rotated.width * factor, height: rotated.height * factor)
             }
+            let origin = CGPoint(x: (size.width - box.width) * layer.x, y: (size.height - box.height) * (1 - layer.y))
+            let placement = Placing(turn: turn, size: box, zoom: 1, focus: CGPoint(x: 0.5, y: 0.5), finish: Finish())
+            layers.append(Layer(id: output.trackID, range: interval, placement: placement, origin: origin))
             withExtendedLifetime(asset) {}
         }
-        let layered = overlayRange
         let windows = finish.duckMusic == true || finish.quietPauses == true ? project.speechWindows(plan, voices: spoken) : []
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
@@ -127,18 +140,20 @@ public struct CutVideo: @unchecked Sendable {
             let near = zoomed, began = cursor.seconds, shot = end.seconds - cursor.seconds
             let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
             let interval = CMTimeRange(start: cursor, end: end)
-            let second = interval.intersection(overlayRange).isEmpty ? nil : overlayID
-            let placement = overlayPlacement
-            instructions.append(FrameInstruction(track: source.videoOut.trackID, second: second, range: interval) { frame, extra, now in
+            let visibleLayers = layers.filter { !interval.intersection($0.range).isEmpty }
+            instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id }, range: interval) { frame, extras, now in
                 var placed = placed
                 placed.zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
                 let base = placed.place(frame).cropped(to: CGRect(origin: .zero, size: size))
-                let image: CIImage
-                // The compositor keeps handing over the layer's last frame after it ends, so the clock decides.
-                if let extra, let placement, now >= layered.start.seconds - 0.001, now < layered.end.seconds - 0.001 { image = placement.place(extra) }
-                else if finish.portraitBlur == true || finish.replaceBackground == true {
-                    image = portraitBackground(base, replace: finish.replaceBackground == true)
-                } else { image = base }
+                var image = finish.portraitBlur == true || finish.replaceBackground == true
+                    ? portraitBackground(base, replace: finish.replaceBackground == true) : base
+                for layer in visibleLayers where now >= layer.range.start.seconds - 0.001 && now < layer.range.end.seconds - 0.001 {
+                    guard let extra = extras[layer.id] else { continue }
+                    let inset = layer.placement.place(extra)
+                        .cropped(to: CGRect(origin: .zero, size: layer.placement.size))
+                        .transformed(by: CGAffineTransform(translationX: layer.origin.x, y: layer.origin.y))
+                    image = inset.composited(over: image)
+                }
                 return painter.paint(image, at: now, size: size).cropped(to: CGRect(origin: .zero, size: size))
             })
             cursor = end
@@ -249,7 +264,12 @@ public struct CutVideo: @unchecked Sendable {
             }
         }
         defer { watch.cancel() }
-        do { try await session.export(to: url, as: .mp4) }
+        do {
+            try await session.export(to: url, as: .mp4)
+            try Task.checkCancellation()
+            let expected = segment.map { $0.upperBound - $0.lowerBound } ?? duration
+            try await Media.verifyMovie(url, expected: expected)
+        }
         catch is CancellationError { throw CancellationError() }
         catch { throw Task.isCancelled ? CancellationError() : MediaError.exportFailed(error.localizedDescription) }
     }
@@ -295,13 +315,13 @@ final class FrameInstruction: NSObject, AVVideoCompositionInstructionProtocol, @
     let requiredSourceTrackIDs: [NSValue]?
     let passthroughTrackID = kCMPersistentTrackID_Invalid
     let track: CMPersistentTrackID
-    let second: CMPersistentTrackID?
-    let render: @Sendable (CIImage, CIImage?, Double) -> CIImage
+    let layers: [CMPersistentTrackID]
+    let render: @Sendable (CIImage, [CMPersistentTrackID: CIImage], Double) -> CIImage
 
-    init(track: CMPersistentTrackID, second: CMPersistentTrackID?, range: CMTimeRange, render: @escaping @Sendable (CIImage, CIImage?, Double) -> CIImage) {
+    init(track: CMPersistentTrackID, layers: [CMPersistentTrackID], range: CMTimeRange, render: @escaping @Sendable (CIImage, [CMPersistentTrackID: CIImage], Double) -> CIImage) {
         self.track = track; timeRange = range; self.render = render
-        self.second = second
-        requiredSourceTrackIDs = [track, second].compactMap { $0 }.map { NSNumber(value: $0) }
+        self.layers = layers
+        requiredSourceTrackIDs = ([track] + layers).map { NSNumber(value: $0) }
     }
 }
 
@@ -325,7 +345,12 @@ final class FrameCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 if let frame = request.sourceFrame(byTrackID: instruction.track) { last = (instruction.track, frame) }
                 let size = request.renderContext.size
                 let source = last?.track == instruction.track ? last.map { CIImage(cvPixelBuffer: $0.frame, options: [.colorSpace: color]) } : nil
-                let extra = instruction.second.flatMap { request.sourceFrame(byTrackID: $0) }.map { CIImage(cvPixelBuffer: $0, options: [.colorSpace: color]) }
+                var extra: [CMPersistentTrackID: CIImage] = [:]
+                for id in instruction.layers {
+                    if let buffer = request.sourceFrame(byTrackID: id) {
+                        extra[id] = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: color])
+                    }
+                }
                 let image = instruction.render(source ?? CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)), extra, request.compositionTime.seconds)
                 context.render(image, to: out, bounds: CGRect(origin: .zero, size: request.renderContext.size), colorSpace: color)
                 request.finish(withComposedVideoFrame: out)

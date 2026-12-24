@@ -6,6 +6,7 @@ public struct CaptionLook: Codable, Equatable, Sendable {
     public enum Style: String, Codable, CaseIterable, Identifiable, Sendable { case off, clean, block, pop; public var id: Self { self } }
     public enum Place: String, Codable, CaseIterable, Identifiable, Sendable { case top, middle, bottom; public var id: Self { self } }
     public enum Size: String, Codable, CaseIterable, Identifiable, Sendable { case small, medium, large; public var id: Self { self } }
+    public var motion = Motion.none
     public var style = Style.clean
     public var place = Place.bottom
     public var size = Size.medium
@@ -32,6 +33,7 @@ public struct CaptionLook: Codable, Equatable, Sendable {
         accent = try box.decodeIfPresent(Accent.self, forKey: .accent) ?? .gold
         perLine = try box.decodeIfPresent(Int.self, forKey: .perLine) ?? 5
         capitals = try box.decodeIfPresent(Bool.self, forKey: .capitals) ?? false
+        motion = try box.decodeIfPresent(Motion.self, forKey: .motion) ?? .none
         face = try box.decodeIfPresent(Face.self, forKey: .face) ?? .clean
     }
 }
@@ -62,23 +64,23 @@ public final class CaptionPainter: @unchecked Sendable {
     func paint(_ frame: CIImage, at time: Double, size: CGSize) -> CIImage {
         var out = frame
         for layer in layers where time >= layer.start - 0.001 && time < layer.end {
-            if let image = image(layer.overlay, size: size) { out = Self.move(image, layer, at: time, size: size).composited(over: out) }
+            if let image = image(layer.overlay, size: size) { out = Self.move(image, motion: layer.overlay.motion, start: layer.start, end: layer.end, at: time, size: size).composited(over: out) }
         }
         if let caption = caption(at: time, size: size) { out = caption.composited(over: out) }
         return out
     }
 
-    private static func move(_ image: CIImage, _ layer: Layer, at time: Double, size: CGSize) -> CIImage {
-        guard layer.overlay.motion != .none else { return image }
+    private static func move(_ image: CIImage, motion: Motion, start: Double, end: Double, at time: Double, size: CGSize) -> CIImage {
+        guard motion != .none else { return image }
         func ease(_ share: Double) -> Double { let x = min(1, max(0, share)); return 1 - (1 - x) * (1 - x) }
-        let quick = min(0.3, layer.overlay.length / 3)
-        let on = ease((time - layer.start + 0.02) / quick), off = ease((layer.end - time) / quick)
+        let quick = min(0.3, (end - start) / 3)
+        let on = ease((time - start + 0.02) / quick), off = ease((end - time) / quick)
         var out = image
         let x = image.extent.midX, y = image.extent.midY
-        switch layer.overlay.motion {
+        switch motion {
         case .pop:
             // Overshoots a little, then settles.
-            let scale = on < 1 ? max(0.05, 1.12 * on) : 1 + 0.12 * max(0, 1 - (time - layer.start - quick) / 0.12)
+            let scale = on < 1 ? max(0.05, 1.12 * on) : 1 + 0.12 * max(0, 1 - (time - start - quick) / 0.12)
             out = out.transformed(by: CGAffineTransform(translationX: -x, y: -y).concatenating(CGAffineTransform(scaleX: scale, y: scale)).concatenating(CGAffineTransform(translationX: x, y: y)))
         case .rise: out = out.transformed(by: CGAffineTransform(translationX: 0, y: -(1 - on) * size.height * 0.05))
         case .fade, .none: break
@@ -101,7 +103,9 @@ public final class CaptionPainter: @unchecked Sendable {
         guard let index = captions.firstIndex(where: { time >= $0.start - 0.001 && time < $0.end }) else { return nil }
         let caption = captions[index]
         let word = look.style == .pop ? max(0, caption.parts.lastIndex { time >= $0.start - 0.001 } ?? 0) : 0
-        return cached("caption \(index) \(word)") { draw(caption, word: word, size: size) }
+        let image = cached("caption \(index) \(word)") { draw(caption, word: word, size: size) }
+        guard let image, look.motion != .none, caption.end - caption.start >= 0.45 else { return image }
+        return Self.move(image, motion: look.motion, start: caption.start, end: caption.end, at: time, size: size)
     }
 
     private func image(_ overlay: Overlay, size: CGSize) -> CIImage? {

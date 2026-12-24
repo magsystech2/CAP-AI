@@ -150,6 +150,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var take: Take
     public var edits = Edits()
     public var look = CaptionLook()
+    public var videoLayers: [InsetVideo] = []
     public var cutaway: Cutaway? = nil
     public var overlays: [Overlay] = []
     public var sounds: [Sound] = []
@@ -181,6 +182,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
         edits = try box.decodeIfPresent(Edits.self, forKey: .edits) ?? Edits()
         look = try box.decodeIfPresent(CaptionLook.self, forKey: .look) ?? CaptionLook()
+        videoLayers = try box.decodeIfPresent([InsetVideo].self, forKey: .videoLayers) ?? []
         cutaway = try box.decodeIfPresent(Cutaway.self, forKey: .cutaway)
         overlays = try box.decodeIfPresent([Overlay].self, forKey: .overlays) ?? []
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []

@@ -164,6 +164,9 @@ final class Library {
             project.add(item.clip, item.take, heard: item.heard)
         }
         try Task.checkCancellation()
+        let destination = folder(project)
+        do { try CreatorDefaults.apply(to: &project, folder: destination) }
+        catch { storageNotice = "Imported with the saved style but couldn’t copy the logo." }
         committed = true
         save(project)
         store.markFinished()
@@ -197,7 +200,7 @@ final class Library {
         }
         (next.id, next.created, next.look, next.finish) = (project.id, project.created, project.look, project.finish)
         (next.overlays, next.sounds, next.brief, next.edits.tightness) = (project.overlays, project.sounds, project.brief, project.edits.tightness)
-        next.cutaway = project.cutaway
+        (next.cutaway, next.videoLayers) = (project.cutaway, project.videoLayers)
         return next
     }
 

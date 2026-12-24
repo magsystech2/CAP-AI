@@ -130,6 +130,7 @@ struct PreferencesView: View {
                 Text("Use the globe above to change the speech language.").font(.caption)
                 Button("Replay introduction", action: replay)
             }
+            MembershipSection()
             Section("Project storage on this iPhone") {
                 ForEach(library.projects.sorted { storage[$0.id, default: 0] > storage[$1.id, default: 0] }) { project in
                     HStack {
