@@ -13,9 +13,11 @@ struct EditorView: View {
     @State private var fullScreen = false
     @State private var rereading: Task<Void, Never>?
 
-    init(project: Project, library: Library, studio: Bool = false) {
+    @State private var afterExport: ExportSheet.Next?
+    @AppStorage("hint.words") private var knowsWords = false
+
+    init(project: Project, library: Library) {
         _model = State(initialValue: EditorModel(project: project, library: library))
-        _tool = State(initialValue: studio ? Tool.studio : nil)
     }
 
     var body: some View {
@@ -35,11 +37,7 @@ struct EditorView: View {
                 .pickerStyle(.segmented).frame(width: 190)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Quality check") { model.pause(); reviewCut = true }
-                    Button("Save to Photos or share") { model.pause(); showsExport = true }
-                    Button("Platform presets and split files") { model.pause(); advanced = true }
-                } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                Button("Export", systemImage: "square.and.arrow.up") { model.pause(); showsExport = true }
             }
         }
         .onAppear { model.open() }
@@ -67,7 +65,15 @@ struct EditorView: View {
         .sheet(isPresented: $reviewCut) {
             NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
         }
-        .sheet(isPresented: $showsExport, onDismiss: { if case .working = model.export { model.cancelExport() } }) { ExportSheet(model: model) }
+        .sheet(isPresented: $showsExport, onDismiss: { 
+            if case .working = model.export { model.cancelExport() }
+            switch afterExport {
+            case .check: reviewCut = true
+            case .files: advanced = true
+            case nil: break
+            }
+            afterExport = nil
+        }) { ExportSheet(model: model) { afterExport = $0; showsExport = false } }
         .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)
             Button("Save") {
@@ -80,7 +86,7 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
-        case studio, scenes, brief, length, captions, text, sound, look
+        case studio, captions, text, sound, look, scenes, length, brief
         var id: Self { self }
         var icon: String {
             switch self {
@@ -192,13 +198,12 @@ struct EditorView: View {
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    Text(cutLine(model.rawLength, model.cutLength))
-                        .font(.title2.weight(.semibold)).fontDesign(.serif).foregroundStyle(Color.ink)
-                        .contentTransition(.numericText())
-                    receipt
+                    summary
                     if let note { notice(note) }
-                    Text("Tap a word to cut it or put it back. Hold a word to split or lock.")
-                        .font(.footnote).foregroundStyle(Color.muted)
+                    if !knowsWords {
+                        Label("Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
+                            .font(.footnote).foregroundStyle(Color.muted)
+                    }
                     ForEach(model.lines) { line in
                         FlowLayout {
                             ForEach(line.words) { chip($0, kept: kept.contains($0.id)) }
@@ -217,22 +222,27 @@ struct EditorView: View {
         }
     }
 
-    @ViewBuilder private var receipt: some View {
+    /// What the cut did, in two short lines so the words start high on the screen.
+    private var summary: some View {
         let removed = model.project.removed
-        if !removed.isEmpty {
-            Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.muted)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { putBacks(removed) }
-                VStack(alignment: .leading, spacing: 0) { putBacks(removed) }
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cutLine(model.rawLength, model.cutLength)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
+                    .contentTransition(.numericText())
+                if !removed.isEmpty {
+                    Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
+                }
             }
-        }
-    }
-
-    private func putBacks(_ removed: [Removed]) -> some View {
-        ForEach(removed, id: \.reason) { item in
-            Button("Put \(item.reason.rawValue)s back") { model.update { $0.putBack(item.reason) } }
-                .buttonStyle(.plain).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass)
-                .fixedSize().frame(minHeight: 44).contentShape(.rect)
+            Spacer(minLength: 0)
+            if !removed.isEmpty {
+                Menu("Put back") {
+                    ForEach(removed, id: \.reason) { item in
+                        Button(item.text) { model.update { $0.putBack(item.reason) } }
+                    }
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
+                .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule)
+            }
         }
     }
 
@@ -254,7 +264,7 @@ struct EditorView: View {
 
     private func notice(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(text, systemImage: "exclamationmark.bubble").font(.subheadline)
+            Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
             if !model.project.hasTranscript, !model.project.take.isQuiet {
                 Button(rereading == nil ? "Try reading again" : "Reading…") {
                     rereading = Task { await model.readAgain(); rereading = nil }
@@ -265,15 +275,16 @@ struct EditorView: View {
             }
         }
         .foregroundStyle(Color.ink)
-        .padding(14)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.brassSoft, in: .rect(cornerRadius: 14))
+        .background(Color.brassSoft, in: .rect(cornerRadius: 12))
     }
 
     private func chip(_ word: Word, kept: Bool) -> some View {
         WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept, locked: model.edits.locked.contains(word.id),
                  playing: model.current == word.id) {
             model.change { $0.toggle(word, kept: kept) }
+            knowsWords = true
         }
         .contextMenu {
             Button("Play from here", systemImage: "play") { model.play(from: word) }

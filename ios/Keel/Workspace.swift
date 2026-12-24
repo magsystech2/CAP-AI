@@ -1,13 +1,13 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", studio = "AI Studio", camera = "Camera", projects = "Projects", profile = "Profile"
+    case home = "Home", camera = "Camera", projects = "Projects", profile = "Profile"
     var icon: String {
         switch self {
         case .home: "house.fill"
-        case .studio: "sparkles"
         case .camera: "video.fill"
         case .projects: "rectangle.stack.fill"
         case .profile: "person.crop.circle"
@@ -37,8 +37,11 @@ struct WorkspaceBar: View {
                 .disabled(busy && item == .camera)
                 .foregroundStyle(selection == item ? Color.brass : Color.muted)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
+                .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
-        }.padding(.vertical, 6).background(.ultraThinMaterial)
+        }.padding(.vertical, 6).background(Color.surface, ignoresSafeAreaEdges: .bottom)
+            // Labels stop growing here so all four fit. Holding a button shows it large.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -53,6 +56,9 @@ struct ArrangeView: View {
     let start: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var together = false
+    @State private var pictures: [UUID: Picture] = [:]
+
+    struct Picture { let image: UIImage; let length: Double }
 
     var body: some View {
         NavigationStack {
@@ -65,19 +71,48 @@ struct ArrangeView: View {
                     Text(together ? "Make one editable project in this order, up to 60 minutes total." : "Make one editable project per clip, up to 60 minutes each.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                Section("Drag to reorder · numbered by selection") {
+                Section("Drag to reorder") {
                     ForEach(clips) { clip in
-                        Label(clip.name, systemImage: "film")
+                        HStack(spacing: 14) {
+                            Color.hairline.frame(width: 54, height: 72)
+                                .overlay {
+                                    if let picture = pictures[clip.id] { Image(uiImage: picture.image).resizable().scaledToFill() }
+                                    else { ProgressView() }
+                                }
+                                .clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(clip.name).font(.headline)
+                                if let picture = pictures[clip.id], picture.length > 0 { Text(clock(picture.length)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
                     }.onMove { clips.move(fromOffsets: $0, toOffset: $1) }
                 }
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Arrange clips")
+            .task { for clip in clips where pictures[clip.id] == nil && !Task.isCancelled { pictures[clip.id] = await Self.picture(clip.item) } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Import") { start(together) } }
             }
         }
+    }
+}
+
+extension ArrangeView {
+    /// One small frame and the length. The copy Photos hands over is removed straight away.
+    static func picture(_ item: PhotosPickerItem) async -> Picture {
+        let blank = Picture(image: UIImage(systemName: "film") ?? UIImage(), length: 0)
+        guard let url = try? await PickedVideo.load(item)() else { return blank }
+        defer { try? FileManager.default.removeItem(at: url) }
+        let asset = AVURLAsset(url: url)
+        let maker = AVAssetImageGenerator(asset: asset)
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 240, height: 240)
+        let length = (try? await asset.load(.duration).seconds) ?? 0
+        guard let frame = try? await maker.image(at: CMTime(seconds: min(0.5, length / 2), preferredTimescale: 600)).image else { return Picture(image: blank.image, length: length) }
+        return Picture(image: UIImage(cgImage: frame), length: length)
     }
 }
 
@@ -124,12 +159,17 @@ struct PreferencesView: View {
 
     var body: some View {
         List {
-            Section("Preferences") {
+            Section {
                 Toggle("Camera grid", isOn: $grid)
-                LabeledContent("New imports", value: Locale.current.localizedString(forIdentifier: language) ?? language)
-                Text("Use the globe above to change the speech language.").font(.caption)
+                Picker("Language you speak", selection: $language) {
+                    ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
+                        Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
+                    }
+                }
+                .pickerStyle(.navigationLink)
                 Button("Replay introduction", action: replay)
-            }
+            } header: { Text("Preferences") } footer: { Text("The language is used for new imports. If this iPhone can't read it, CapAI still cuts the pauses.") }
+            .listRowBackground(Color.surface)
             MembershipSection()
             Section("Project storage on this iPhone") {
                 ForEach(library.projects.sorted { storage[$0.id, default: 0] > storage[$1.id, default: 0] }) { project in
@@ -139,13 +179,15 @@ struct PreferencesView: View {
                         if let bytes = storage[project.id] {
                             Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).foregroundStyle(.secondary)
                         }
-                        Button("Delete", systemImage: "trash", role: .destructive) { removing = project }
-                            .buttonStyle(.borderless).labelStyle(.iconOnly)
+                        Button("Delete \(project.title)", systemImage: "trash") { removing = project }
+                            .buttonStyle(.borderless).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(minWidth: 44, minHeight: 44)
                     }
                 }
                 if library.projects.isEmpty { Text("No projects yet") }
             }
+            .listRowBackground(Color.surface)
         }
+        .scrollContentBackground(.hidden).background(Color.paper)
         .task(id: library.projects.map(\.id)) {
             let folders = library.projects.map { ($0.id, library.folder($0)) }
             let sizes = await Task.detached {

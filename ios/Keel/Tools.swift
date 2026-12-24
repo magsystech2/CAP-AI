@@ -14,15 +14,22 @@ struct ToolSheet<Content: View>: View {
     var body: some View {
         NavigationStack {
             Form { content }
-                .safeAreaInset(edge: .bottom) {
-                    if !message.isEmpty {
-                        Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14).background(Color.brassSoft, in: .rect(cornerRadius: 14)).padding(.horizontal, 16).padding(.bottom, 8)
-                    }
-                }
+                .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+extension View {
+    /// What just happened, above the bottom edge.
+    func messageBar(_ message: String) -> some View {
+        safeAreaInset(edge: .bottom) {
+            if !message.isEmpty {
+                Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14).background(Color.brassSoft, in: .rect(cornerRadius: 14)).padding(.horizontal, 16).padding(.bottom, 8)
+            }
         }
     }
 }
@@ -330,6 +337,10 @@ struct SoundSheet: View {
                 }
                 .tint(recorder == nil ? Color.brass : .red)
             } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. Only use music you have the rights to post.") }
+            Section {
+                Toggle("Lower music while you talk", isOn: Binding(get: { model.project.finish.duckMusic == true }, set: { on in model.update { $0.finish.duckMusic = on } }))
+                Toggle("Quieter room noise in gaps", isOn: Binding(get: { model.project.finish.quietPauses == true }, set: { on in model.update { $0.finish.quietPauses = on } }))
+            }
             ForEach(model.project.sounds) { sound in
                 Section(sound.title) {
                     Dial(title: "Volume", value: sound.volume, range: 0...1, shown: "\(Int(sound.volume * 100))%") { volume in
@@ -452,6 +463,11 @@ struct LookSheet: View {
                 Toggle("Mirror", isOn: bind(\.mirror))
             } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.") }
             Section {
+                Picker("Background", selection: Binding(get: { finish.replaceBackground == true ? 2 : finish.portraitBlur == true ? 1 : 0 }, set: { kind in
+                    model.update { $0.finish.portraitBlur = kind == 1; $0.finish.replaceBackground = kind == 2 }
+                })) { Text("As filmed").tag(0); Text("Blurred").tag(1); Text("Black").tag(2) }
+            } footer: { Text("Blurred and Black need a person in the picture.") }
+            Section {
                 Dial(title: "Speed", value: finish.speed, range: 0.5...2, shown: String(format: "%.2f×", finish.speed)) { speed in
                     model.update("speed") { $0.finish.speed = (speed * 20).rounded() / 20 }
                 }
@@ -487,57 +503,33 @@ struct StudioSheet: View {
     @State private var groups: [[Word]] = []
     @State private var ranking: [Int] = []
     @State private var snapshot: Project?
-    @State private var subtitleURL: URL?
     @State private var layerLength = 5.0
     @State private var asCopy = true
 
     var body: some View {
         ToolSheet(title: "Studio", message: message) {
-            if model.canUndo { Button("Undo last edit") { model.undo() } }
-            Section("Creator tools") {
-                NavigationLink { ReviewTools(model: model) } label: { Label("Quality check and audio", systemImage: "checkmark.seal") }
+            Section {
+                ForEach([(StudioAction.reel, "iphone"), (.tutorial, "rectangle"), (.review, "bag")], id: \.0.rawValue) { action, symbol in
+                    Button { apply([action]) } label: { Label(action.rawValue, systemImage: symbol) }
+                }
+                page("Describe an edit", "text.bubble") { assistant }
+            } header: { Text("Quick edits") } footer: { Text("Each one changes this cut. You can undo it.") }
+            if model.canUndo { Button("Undo last edit", systemImage: "arrow.uturn.backward") { model.undo() } }
+            Section("Add to the picture") {
                 NavigationLink { LayerTools(model: model) } label: { Label("Layers and titles", systemImage: "square.3.layers.3d") }
+                page("B-roll", "film") { layer }
+            }
+            Section("Make more videos from this") {
                 NavigationLink { StoryStudio(model: model) } label: { Label("Story Studio", systemImage: "film.stack") }
+                page(model.project.clips.count > 1 ? "Shorts and best take" : "Shorts", "scissors") { selections }
+            }
+            Section("Your style") {
                 NavigationLink { CreatorProfiles(model: model) } label: { Label("Creator DNA and brands", systemImage: "paintpalette") }
+                page("Saved style", "bookmark") { savedStyle }
             }
-            Section("Magic Edit") {
-                ForEach([StudioAction.reel, .tutorial, .review], id: \.rawValue) { action in
-                    Button(action.rawValue) { apply([action]) }
-                }
-                Toggle("Lower music during speech", isOn: Binding(get: { model.project.finish.duckMusic == true },
-                    set: { value in model.update { $0.finish.duckMusic = value } }))
-                Toggle("Reduce room tone in speech gaps", isOn: Binding(get: { model.project.finish.quietPauses == true },
-                    set: { value in model.update { $0.finish.quietPauses = value } }))
-                Toggle("Replace background with black", isOn: Binding(get: { model.project.finish.replaceBackground == true },
-                    set: { value in model.update { $0.finish.replaceBackground = value; if value { $0.finish.portraitBlur = false } } }))
-                Toggle("Blur background behind people", isOn: Binding(get: { model.project.finish.portraitBlur == true },
-                    set: { value in model.update { $0.finish.portraitBlur = value; if value { $0.finish.replaceBackground = false } } }))
+            Section("Before you post") {
+                NavigationLink { ReviewTools(model: model) } label: { Label("Quality check and audio", systemImage: "checkmark.seal") }
             }
-            assistant
-            if model.project.take.hasWords {
-                Section("Subtitles") {
-                    Button("Prepare SRT from this cut") {
-                        do {
-                            if let subtitleURL { ProjectStore.removeExport(subtitleURL) }
-                            let url = try ProjectStore.exportURL("CapAI cut.srt")
-                            try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
-                            subtitleURL = url
-                        } catch { message = "Couldn’t save subtitles." }
-                    }
-                    if let subtitleURL { ShareLink("Share subtitles", item: subtitleURL) }
-                }
-            }
-            Section("My style") {
-                Button(style.isEmpty ? "Save captions, look and pacing" : "Replace saved style") {
-                    do { style = try JSONEncoder().encode(CreatorStyle(model.project)); message = "Style saved on this device." }
-                    catch { message = "Couldn’t save style." }
-                }
-                if let saved = try? JSONDecoder().decode(CreatorStyle.self, from: style) {
-                    Button("Apply saved style") { model.update { saved.apply(to: &$0) } }
-                }
-            }
-            selections
-            layer
             #if DEBUG
             if let group = Bundle.main.object(forInfoDictionaryKey: "CapAISandboxGroup") as? String, !group.isEmpty {
                 NavigationLink("Subscription preview") {
@@ -554,7 +546,26 @@ struct StudioSheet: View {
         }
         .onDisappear { draftTask?.cancel() }
         .onAppear { model.pause(); model.showsCut = true }
-        .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil; subtitleURL = nil }
+        .onChange(of: model.project) { _, _ in groups = []; ranking = []; snapshot = nil }
+    }
+
+    private func page(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
+        let content = content()
+        return NavigationLink {
+            Form { content }.messageBar(message).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        } label: { Label(title, systemImage: symbol) }
+    }
+
+    private var savedStyle: some View {
+        Section {
+            Button(style.isEmpty ? "Save captions, look and pacing" : "Replace saved style") {
+                do { style = try JSONEncoder().encode(CreatorStyle(model.project)); message = "Style saved on this device." }
+                catch { message = "Couldn’t save style." }
+            }
+            if let saved = try? JSONDecoder().decode(CreatorStyle.self, from: style) {
+                Button("Apply saved style") { model.update { saved.apply(to: &$0) }; message = "Style applied to this cut." }
+            }
+        }
     }
 
     private var assistant: some View {

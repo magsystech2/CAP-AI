@@ -4,7 +4,6 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(Library.self) private var library
-    @AppStorage("speechLanguage") private var language = "en-US"
     @State private var path: [UUID] = []
     @State private var picked: [PhotosPickerItem] = []
     @State private var filming = false
@@ -15,7 +14,8 @@ struct HomeView: View {
     @State private var filmed: (url: URL, script: String)?
     @State private var search = ""
     @State private var chosen: Set<UUID> = []
-    @State private var editing = EditMode.inactive
+    @State private var selecting = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deletingMany = false
@@ -36,7 +36,7 @@ struct HomeView: View {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
             screen
-            if path.isEmpty && !editing.isEditing {
+            if path.isEmpty && !selecting {
                 WorkspaceBar(selection: $tab, busy: library.isWorking) { filming = true }
             }
         }
@@ -56,49 +56,39 @@ struct HomeView: View {
     private var screen: some View {
         NavigationStack(path: $path) {
             Group {
-                if tab == .profile {
-                    PreferencesView(replay: { introduced = false })
-                } else if library.projects.isEmpty && library.queue.isEmpty { empty } else { list }
+                switch tab {
+                case .profile: PreferencesView(replay: { introduced = false })
+                case .projects: projects
+                default: home
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.paper)
-            .navigationTitle(tab == .home ? "CapAI" : tab.rawValue)
+            .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbar {
-                if !library.projects.isEmpty && tab == .projects {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(editing.isEditing ? "Done" : "Select") { withAnimation { editing = editing.isEditing ? .inactive : .active }; chosen = [] }
+                if tab == .projects && !library.projects.isEmpty {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(selecting ? "Done" : "Select") { withAnimation { selecting.toggle() }; chosen = []; search = "" }
                     }
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Menu {
-                        Picker("Speech for new imports", selection: $language) {
-                            ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
-                                Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
-                            }
-                        }
-                        Text("Unavailable on-device languages fall back to pause editing.")
-                    } label: { Label("Speech language", systemImage: "globe") }
-                    Button("Choose from Files", systemImage: "folder") { choosingFile = true }.disabled(library.isWorking)
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if editing.isEditing { manyButtons.padding(.horizontal, 20).padding(.bottom, 8) }
-                else if tab != .profile && !(library.projects.isEmpty && library.queue.isEmpty) { buttons.padding(.horizontal, 20).padding(.bottom, 8) }
+                if selecting { manyButtons.padding(.horizontal, 20).padding(.bottom, 8) }
             }
             .navigationDestination(for: UUID.self) { id in
                 if let project = library.projects.first(where: { $0.id == id }) {
-                    EditorView(project: project, library: library, studio: tab == .studio).id(id)
+                    EditorView(project: project, library: library).id(id)
                 }
             }
         }
         .onChange(of: library.projects.map(\.id)) { _, ids in
-            if ids.isEmpty { editing = .inactive; chosen = [] }
+            if ids.isEmpty { selecting = false; chosen = [] }
             if !folder.isEmpty && !folders.contains(folder) { folder = "" }
             let current = labels
             let kept = current.filter { ids.contains($0.key) }
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
-        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = [] }
+        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; selecting = false }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }
         }
@@ -144,7 +134,7 @@ struct HomeView: View {
         .confirmationDialog("Delete \(chosen.count) cuts?", isPresented: $deletingMany, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 library.projects.filter { chosen.contains($0.id) }.forEach(library.delete)
-                (chosen, editing) = ([], .inactive)
+                (chosen, selecting) = ([], false)
             }
         } message: { Text("CapAI's copies and your edits are removed. The originals in Photos stay.") }
         .confirmationDialog("Delete this cut?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { project in
@@ -166,103 +156,205 @@ struct HomeView: View {
         }
     }
 
-    private var pickButton: some View {
-        PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
-            Label("Import", systemImage: "plus").font(.headline).lineLimit(1).foregroundStyle(Color.paper).frame(maxWidth: .infinity, minHeight: 34)
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .disabled(library.isWorking)
-    }
+    // MARK: Home
 
-    private var buttons: some View {
-        ViewThatFits {
-            HStack(spacing: 10) { filmButton; pickButton }
-            VStack(spacing: 10) { filmButton; pickButton }
-        }
-    }
-
-    private var filmButton: some View {
-        Button { filming = true } label: {
-            Label("Film a take", systemImage: "video").font(.headline).lineLimit(1).frame(maxWidth: .infinity, minHeight: 34)
-        }
-        .buttonStyle(.bordered).controlSize(.large).disabled(library.isWorking)
-    }
-
-    private var empty: some View {
+    private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text(tab == .studio ? "Start with a recording" : "Your first cut")
-                    .font(.largeTitle.weight(.semibold)) .fontDesign(.rounded)
-                Text("Film or pick a video of someone talking. You can pick up to 10 at once. CapAI takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
-                    .foregroundStyle(Color.muted)
-                buttons
-                Label("Your video stays on this iPhone.", systemImage: "lock")
-                    .font(.footnote).foregroundStyle(Color.muted)
+            VStack(alignment: .leading, spacing: 28) {
+                if library.projects.isEmpty && library.queue.isEmpty {
+                    Text("Film or pick a video of someone talking. CapAI takes out the pauses, the ums and the false starts. Tap any crossed-out word to put it back.")
+                        .foregroundStyle(Color.muted)
+                }
+                starts
+                jobs
+                if !library.projects.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Recent").font(.title3.weight(.semibold)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Button("See all") { tab = .projects }.frame(minHeight: 44)
+                        }
+                        grid(Array(library.projects.prefix(4)))
+                    }
+                    Text(total).font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
+                }
+                Label("Your videos stay on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+    }
+
+    /// The ways to begin a cut, in the page itself so nothing floats over the projects.
+    private var starts: some View {
+        VStack(spacing: 12) {
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Button { filming = true } label: { tile("Film a take", "With a teleprompter", "video.fill", filled: true) }
+                PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
+                    tile("Import", "Up to 10 videos", "photo.on.rectangle", filled: false)
+                }
+            }
+            Button { choosingFile = true } label: {
+                Label("Choose from Files", systemImage: "folder").font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.surface, in: .rect(cornerRadius: 14))
             }
             .foregroundStyle(Color.ink)
-            .padding(24)
-            .padding(.top, 24)
+        }
+        .buttonStyle(.plain)
+        .disabled(library.isWorking)
+        .opacity(library.isWorking ? 0.5 : 1)
+    }
+
+    private func tile(_ title: String, _ detail: String, _ symbol: String, filled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(filled ? Color.paper : Color.brass).accessibilityHidden(true)
+            Spacer(minLength: 16)
+            Text(title).font(.headline)
+            Text(detail).font(.footnote).opacity(0.8)
+        }
+        .foregroundStyle(filled ? Color.paper : Color.ink)
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .leading)
+        .background(filled ? Color.brass : Color.surface, in: .rect(cornerRadius: 20))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Projects
+
+    private var projects: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !selecting && !library.projects.isEmpty { searchField }
+                if !folders.isEmpty && search.isEmpty { folderChips }
+                jobs
+                grid(found)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .overlay {
+            if library.projects.isEmpty && library.queue.isEmpty {
+                ContentUnavailableView {
+                    Label("No projects yet", systemImage: "rectangle.stack")
+                } description: { Text("Film or import a video and it appears here.") } actions: {
+                    Button("Start one") { tab = .home }.buttonStyle(.bordered).controlSize(.large)
+                }
+            } else if !search.isEmpty, found.isEmpty { ContentUnavailableView.search(text: search) }
         }
     }
 
-    private var list: some View {
-        List(selection: editing.isEditing ? $chosen : nil) {
-            if !editing.isEditing && search.isEmpty {
-                if tab == .home {
-                    Section {
-                        Button { tab = .studio } label: {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label("AI Studio", systemImage: "sparkles").font(.title2.bold())
-                                Text("Choose a take, describe your edit and review the changes.").foregroundStyle(Color.ink)
-                                Text(total).font(.caption.monospacedDigit()).foregroundStyle(Color.muted)
-                            }.padding(.vertical, 10)
-                        }
-                    }.listRowBackground(LinearGradient(colors: [.brassSoft, .surface], startPoint: .topLeading, endPoint: .bottomTrailing))
-                } else if tab == .studio {
-                    Text("Choose a project to open Magic Edit, caption styles and on-device suggestions.").listRowBackground(Color.brassSoft)
-                } else {
-                    Picker("Folder", selection: $folder) {
-                        Text("All projects").tag("")
-                        ForEach(folders, id: \.self) { Text($0).tag($0) }
-                    }.listRowBackground(Color.surface)
-                }
-            }
-            if !library.queue.isEmpty {
-                Section {
-                    ForEach(library.queue) { job in jobRow(job) }
-                } footer: {
-                    if library.isWorking {
-                        Text("Keep CapAI open while processing.")
-                        Button("Stop all", role: .destructive) { library.stopQueue() }
-                    }
-                }
-                .listRowBackground(Color.surface)
-            }
-            Section {
-            ForEach(found) { project in
-                NavigationLink(value: project.id) { row(project) }
-                    .contextMenu {
-                        Button("Move to folder", systemImage: "folder") { folderName = labels[project.id] ?? ""; moving = project }
-                        Button("Rename", systemImage: "pencil") { newName = project.title; renaming = project }
-                        Button("Duplicate", systemImage: "plus.square.on.square") { library.duplicate(project) }
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }
-                    }
-                    .swipeActions {
-                        Button("Delete", systemImage: "trash") { deleting = project }.tint(.red)
-                    }
-            }
-            .listRowBackground(Color.surface)
-            } header: {
-                if tab == .home && search.isEmpty { Text("Recent projects") }
-            } footer: {
-                if tab == .home && search.isEmpty { Button("All projects") { tab = .projects } }
+    /// In the page, because the system places its own search field over the projects at the bottom.
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+            TextField("Search", text: $search, prompt: Text("Name or words you said").foregroundStyle(Color.muted))
+                .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled()
+            if !search.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
+                    .labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44)
             }
         }
-        .scrollContentBackground(.hidden)
-        .environment(\.editMode, $editing)
-        .searchable(text: $search, prompt: "Name or words you said")
-        .overlay { if !search.isEmpty, found.isEmpty { ContentUnavailableView.search(text: search) } }
+        .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)
+        .background(Color.surface, in: .rect(cornerRadius: 14))
+    }
+
+    private var folderChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([""] + folders, id: \.self) { name in
+                    Button { folder = name } label: {
+                        Text(name.isEmpty ? "All" : name).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
+                            .foregroundStyle(folder == name ? Color.paper : Color.ink)
+                            .background(folder == name ? Color.brass : Color.surface, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(folder == name ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func grid(_ list: [Project]) -> some View {
+        let columns = textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)]
+        return LazyVGrid(columns: columns, spacing: 20) {
+            ForEach(list) { project in
+                if selecting {
+                    let on = chosen.contains(project.id)
+                    Button { if on { chosen.remove(project.id) } else { chosen.insert(project.id) } } label: { card(project, picked: on) }
+                        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                } else {
+                    NavigationLink(value: project.id) { card(project, picked: nil) }
+                        .buttonStyle(.plain)
+                        .contextMenu { actions(project) }
+                        .overlay(alignment: .topTrailing) {
+                            Menu { actions(project) } label: {
+                                Image(systemName: "ellipsis").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                                    .frame(width: 30, height: 30).background(.black.opacity(0.6), in: .circle)
+                                    .frame(width: 44, height: 44).contentShape(.rect)
+                            }
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .accessibilityLabel("Options for \(project.title)")
+                        }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func actions(_ project: Project) -> some View {
+        Button("Rename", systemImage: "pencil") { newName = project.title; renaming = project }
+        Button("Duplicate", systemImage: "plus.square.on.square") { library.duplicate(project) }
+        Button("Move to folder", systemImage: "folder") { folderName = labels[project.id] ?? ""; moving = project }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }
+    }
+
+    /// `picked` is nil outside selection.
+    private func card(_ project: Project, picked: Bool?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Color.surface.aspectRatio(0.8, contentMode: .fit)
+                .overlay {
+                    if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() }
+                    else { Image(systemName: "film").font(.title).foregroundStyle(Color.muted) }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 4) {
+                        if project.exported != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brass).accessibilityLabel("Exported") }
+                        Text(clock(project.plan.length)).monospacedDigit()
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.7), in: .capsule).padding(8)
+                }
+                .overlay(alignment: .topLeading) {
+                    if let picked {
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(picked ? Color.brass : .white)
+                            .background(.black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(picked == true ? Color.brass : Color.hairline, lineWidth: picked == true ? 3 : 1) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+                Text(cutLine(project.original.length, project.plan.length)).font(.footnote).foregroundStyle(Color.muted)
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var jobs: some View {
+        if !library.queue.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(library.queue) { job in jobRow(job) }
+                if library.isWorking {
+                    HStack {
+                        Text("Keep CapAI open while processing.").font(.footnote).foregroundStyle(Color.muted)
+                        Spacer()
+                        Button("Stop all", role: .destructive) { library.stopQueue() }.font(.footnote.weight(.medium)).frame(minHeight: 44)
+                    }
+                }
+            }
+            .padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
+        }
     }
 
     private var labels: [UUID: String] {
@@ -286,7 +378,7 @@ struct HomeView: View {
         let map = labels
         let active = !folder.isEmpty && folders.contains(folder)
         let all = library.projects.filter { !active || map[$0.id] == folder }
-        guard !search.isEmpty else { return tab == .home ? Array(all.prefix(5)) : all }
+        guard !search.isEmpty else { return all }
         return all.filter { $0.title.localizedCaseInsensitiveContains(search) || $0.take.line($0.edits).localizedCaseInsensitiveContains(search) }
     }
 
@@ -299,7 +391,7 @@ struct HomeView: View {
         HStack(spacing: 10) {
             Menu {
                 Button("Smart Batch Studio", systemImage: "rectangle.split.3x1") { exportingBatch = true }
-                Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, editing) = ([], .inactive) } label: {
+                Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
@@ -333,24 +425,6 @@ struct HomeView: View {
         .foregroundStyle(Color.ink)
     }
 
-    private func row(_ project: Project) -> some View {
-        HStack(spacing: 14) {
-            Group {
-                if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() }
-                else { Color.hairline }
-            }
-            .frame(width: 48, height: 64)
-            .clipShape(.rect(cornerRadius: 10))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(project.title).font(.headline).lineLimit(2).foregroundStyle(Color.ink)
-                if project.exported != nil { Text("\(Image(systemName: "checkmark.circle")) Exported").font(.caption).foregroundStyle(Color.brass) }
-                Text(cutLine(project.original.length, project.plan.length))
-                    .font(.subheadline).foregroundStyle(Color.muted)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 struct WorkingView: View {
