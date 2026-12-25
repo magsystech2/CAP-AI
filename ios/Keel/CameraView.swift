@@ -95,6 +95,7 @@ struct CameraView: View {
             }
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
+        .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: [KeyPress(key: " ", act: press)]).accessibilityHidden(true) } }
         .statusBarHidden(light && isFront)
         .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
@@ -445,7 +446,7 @@ struct CameraView: View {
     }
 
     private var shutter: some View {
-        Button { if state == .recording { stop() } else if state == .counting { counting?.cancel(); state = .ready } else { record() } } label: {
+        Button(action: press) {
             ZStack {
                 Circle().strokeBorder(.white.opacity(0.35), lineWidth: 5)
                 Circle().trim(from: 0, to: min(1, filmed / limit)).stroke(Color.brass, style: .init(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90)).padding(2.5)
@@ -455,11 +456,17 @@ struct CameraView: View {
             }
             .frame(width: 84, height: 84).contentShape(.circle)
         }
-        .disabled(state == .starting || state == .saving || (isReady && limit - filmed < 1))
+        .disabled(!canPress)
         .accessibilityLabel(state == .recording ? "Pause filming" : state == .counting ? "Cancel the timer" : parts.isEmpty ? "Start filming" : "Film the next part")
     }
 
     // MARK: Actions
+
+    private var canPress: Bool { state == .recording || state == .counting || (isReady && limit - filmed >= 1) }
+    private func press() {
+        guard canPress else { return }
+        if state == .recording { stop() } else if state == .counting { counting?.cancel(); state = .ready } else { record() }
+    }
 
     private func start() async {
         if wantsDuo, DuoCamera.isSupported {

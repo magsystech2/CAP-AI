@@ -109,7 +109,7 @@ struct TemplatesSheet: View {
             // A button until it is wanted, so the pictures stay clear.
             .searchToolbarBehavior(.minimize)
             .navigationTitle("TrendFrame")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(path.isEmpty ? .cancelAction : nil) } }
             .navigationDestination(for: Step.self) { step in
                 switch step {
                 case .look(let template, let all): TemplateViewer(first: template, all: all) { path.append(.fill($0, $1)) }
@@ -203,6 +203,8 @@ private struct TemplateViewer: View {
     let fill: (Template, [PhotosPickerItem]) -> Void
     @State private var now: Template
     @State private var picks: [PhotosPickerItem] = []
+    @State private var choosing = false
+    @Environment(\.dismiss) private var dismiss
     /// How far the finger has moved the picture, and whether that is up and down.
     @State private var pull: CGFloat = 0
     @State private var upright = false
@@ -227,6 +229,11 @@ private struct TemplateViewer: View {
         (upright, now) = (way, all[at])
         pull = CGFloat(step) * (way ? room.height : room.width)
         withAnimation(.snappy(duration: 0.3)) { pull = 0 }
+    }
+
+    private var keys: [KeyPress] {
+        [KeyPress(key: KeyPress.left) { go(-1) }, KeyPress(key: KeyPress.right) { go(1) }, KeyPress(key: KeyPress.up) { go(-1, upright: true) }, KeyPress(key: KeyPress.down) { go(1, upright: true) },
+         KeyPress(key: "\r") { choosing = true }, KeyPress(key: "s") { saved.toggle(now) }, KeyPress(key: KeyPress.escape) { dismiss() }]
     }
 
     /// Someone with a mouse can't swipe, so a Mac shows where to click.
@@ -285,7 +292,8 @@ private struct TemplateViewer: View {
             .onChange(of: size, initial: true) { room = size }
         }
         // The arrow keys do on a Mac what a swipe does on an iPhone.
-        .background { if onMac { ArrowKeys { go($0, upright: $1) }.accessibilityHidden(true) } }
+        .background { if onMac { PageKeys(isOn: !choosing, keys: keys).accessibilityHidden(true) } }
+        .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .background(Color.black.ignoresSafeArea())
         // Keeps the counter readable over a bright picture.

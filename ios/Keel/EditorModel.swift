@@ -126,6 +126,22 @@ final class EditorModel {
         player.seek(to: CMTime(seconds: time, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    /// The start of the piece before or after the playhead.
+    func jump(_ step: Int) {
+        var starts = [0.0]
+        for piece in playing.pieces { starts.append(starts.last! + piece.span.length / playing.speed) }
+        if let to = step < 0 ? starts.last(where: { $0 < time - 0.1 }) : starts.first(where: { $0 > time + 0.02 }) { seek(to) }
+    }
+
+    /// Moving through the video from the keyboard.
+    var playKeys: [KeyPress] {
+        func move(_ key: String, _ held: UIKeyModifierFlags = [], _ seconds: Double) -> KeyPress { KeyPress(key: key, held: held) { [self] in seek(time + seconds) } }
+        return [move(KeyPress.left, [], -1), move(KeyPress.right, [], 1), move(KeyPress.left, .shift, -5), move(KeyPress.right, .shift, 5),
+                KeyPress(key: ",") { [self] in pause(); seek(time - 1.0 / 30) }, KeyPress(key: ".") { [self] in pause(); seek(time + 1.0 / 30) },
+                KeyPress(key: KeyPress.up) { [self] in jump(-1) }, KeyPress(key: KeyPress.down) { [self] in jump(1) },
+                KeyPress(key: KeyPress.left, held: .command) { [self] in seek(0) }, KeyPress(key: KeyPress.right, held: .command) { [self] in seek(length) }]
+    }
+
     func play(from word: Word) {
         seek(playing.output(at: word.start))
         if !isPlaying { toggle() }
