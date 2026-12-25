@@ -40,7 +40,13 @@ extension PickedVideo {
         urls += new.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
-    final class Delegate: NSObject, UIApplicationDelegate {
+    final class Delegate: UIResponder, UIApplicationDelegate {
+        /// The system's own document items can't open anything here.
+        override func buildMenu(with builder: any UIMenuBuilder) {
+            super.buildMenu(with: builder)
+            guard builder.system == .main else { return }
+            for menu in [UIMenu.Identifier.open, .openRecent, .document] { builder.remove(menu: menu) }
+        }
         func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
             let setup = UISceneConfiguration(name: nil, sessionRole: session.role)
             setup.delegateClass = Window.self

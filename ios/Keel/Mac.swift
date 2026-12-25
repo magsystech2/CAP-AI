@@ -12,18 +12,37 @@ let onMac = false
 let thisDevice = "iPhone"
 #endif
 
-/// What the menu bar can ask of the open page.
+/// What the menu bar can ask of Home.
 struct HomeActions {
     let open: () -> Void
     let film: () -> Void
     let templates: () -> Void
     let tools: () -> Void
+    let show: (Workspace) -> Void
+    let find: () -> Void
+    let keys: () -> Void
+}
+
+/// What it can ask of the editor while nothing is open over it.
+struct EditorActions {
+    let back: () -> Void
+    let words: () -> Void
+    let tool: (EditorView.Tool) -> Void
+    let cover: () -> Void
+    /// Nil when there are no cuts to compare.
+    let compare: (() -> Void)?
+    let fullScreen: () -> Void
+    let export: () -> Void
+    /// Closer above 1, further away below it.
+    let zoom: (Double) -> Void
+    let fit: () -> Void
+    let keys: () -> Void
 }
 
 extension FocusedValues {
     @Entry var home: HomeActions?
     @Entry var editor: EditorModel?
-    @Entry var export: (() -> Void)?
+    @Entry var page: EditorActions?
 }
 
 extension EnvironmentValues {
@@ -35,40 +54,124 @@ extension EnvironmentValues {
 @MainActor @Observable final class Typing {
     static let shared = Typing()
     private(set) var isOn = false
+    @ObservationIgnored private weak var field: UIResponder?
+    /// The undo of the text being typed.
+    var undo: UndoManager? { isOn ? field?.undoManager : nil }
     private init() {
         for (name, on) in [(UITextField.textDidBeginEditingNotification, true), (UITextView.textDidBeginEditingNotification, true),
                            (UITextField.textDidEndEditingNotification, false), (UITextView.textDidEndEditingNotification, false)] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Typing.shared.isOn = on } }
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                let field = note.object as? UIResponder
+                MainActor.assumeIsolated { (Typing.shared.isOn, Typing.shared.field) = (on, on ? field : nil) }
+            }
         }
     }
 }
 
+/// No two items may share keys, with each other or with the system's own, such as its ⌘O. The Mac then quietly drops one, or the whole group.
 struct MenuCommands: Commands {
     private let typing = Typing.shared
     @FocusedValue(\.home) private var home
     @FocusedValue(\.editor) private var editor
-    @FocusedValue(\.export) private var export
+    @FocusedValue(\.page) private var page
+    @AppStorage(Appearance.key) private var look = Appearance.light
 
     var body: some Commands {
-        CommandGroup(replacing: .newItem) {
-            Button("Open Video…") { home?.open() }.keyboardShortcut("o").disabled(home == nil)
-            Button("Film a Take") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
+        CommandGroup(after: .newItem) {
+            Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
+            Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
             Divider()
-            Button("TrendFrame Templates") { home?.templates() }.keyboardShortcut("t").disabled(home == nil)
-            Button("All Tools") { home?.tools() }.keyboardShortcut("k").disabled(home == nil)
+            Button("Export…") { page?.export() }.keyboardShortcut("e").disabled(page == nil)
         }
-        CommandGroup(replacing: .saveItem) {
-            Button("Export…") { export?() }.keyboardShortcut("e").disabled(export == nil)
+        CommandGroup(replacing: .undoRedo) {
+            // Text being typed has its own undo.
+            Button("Undo") { if typing.isOn { typing.undo?.undo() } else { editor?.undo() } }.keyboardShortcut("z").disabled(!typing.isOn && (page == nil || editor?.canUndo != true))
+            Button("Redo") { if typing.isOn { typing.undo?.redo() } else { editor?.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!typing.isOn && (page == nil || editor?.canRedo != true))
+        }
+        CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { if let home { home.keys() } else { page?.keys() } }.keyboardShortcut("/").disabled(home == nil && page == nil)
+        }
+        CommandMenu("Go") {
+            Button("Home") { home?.show(.home) }.keyboardShortcut("1").disabled(home == nil)
+            Button("Projects") { home?.show(.projects) }.keyboardShortcut("2").disabled(home == nil)
+            Button("Multi") { home?.show(.batch) }.keyboardShortcut("3").disabled(home == nil)
+            Button("TrendFrame") { home?.templates() }.keyboardShortcut("t").disabled(home == nil)
+            Button("All Tools") { home?.tools() }.keyboardShortcut("k").disabled(home == nil)
+            Button("Settings") { home?.show(.profile) }.keyboardShortcut(",").disabled(home == nil)
+            Divider()
+            Button("Find a Project") { home?.find() }.keyboardShortcut("f").disabled(home == nil)
+            Button("Close Project") { page?.back() }.keyboardShortcut("[").disabled(page == nil)
+            Button("Switch Light or Dark") { look = look == .dark || look == .system && UITraitCollection.current.userInterfaceStyle == .dark ? .light : .dark }.keyboardShortcut("l", modifiers: [.command, .shift])
         }
         CommandMenu("Cut") {
             Button("Play or Pause") { editor?.toggle() }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil || typing.isOn)
+            Button("Full Screen Preview") { page?.fullScreen() }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(page == nil)
+            Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(page == nil)
+            Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(page?.compare == nil)
             Divider()
-            Button("Undo Edit") { editor?.undo() }.keyboardShortcut("z", modifiers: [.command, .option]).disabled(editor?.canUndo != true)
-            Button("Redo Edit") { editor?.redo() }.keyboardShortcut("z", modifiers: [.command, .option, .shift]).disabled(editor?.canRedo != true)
+            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
+            Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(page == nil || editor?.removableScene == nil || typing.isOn)
             Divider()
-            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(editor?.canSplit != true)
-            Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(editor?.removableScene == nil || typing.isOn)
+            Group {
+                Button("Zoom In") { page?.zoom(1.4) }.keyboardShortcut("=")
+                Button("Zoom Out") { page?.zoom(1 / 1.4) }.keyboardShortcut("-")
+                Button("Show the Whole Video") { page?.fit() }.keyboardShortcut("0")
+            }.disabled(page == nil)
         }
+        CommandMenu("Tools") {
+            Group {
+                Button("Words") { page?.words() }.keyboardShortcut("1", modifiers: [.command, .option])
+                ForEach(EditorView.Tool.rail.enumerated(), id: \.element) { place, tool in
+                    Button(tool.rawValue.capitalized) { page?.tool(tool) }.keyboardShortcut(KeyEquivalent(Character("\(place + 2)")), modifiers: [.command, .option])
+                }
+                Button("Cover") { page?.cover() }.keyboardShortcut("0", modifiers: [.command, .option])
+            }.disabled(page == nil)
+        }
+    }
+}
+
+/// Every shortcut on one page.
+struct ShortcutsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private static let groups: [(String, [(String, String)])] = [
+        ("Anywhere on Home", [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘F", "Find a project"), ("⌘1  ⌘2  ⌘3", "Home, Projects, Multi"), ("⌘,", "Settings")]),
+        ("Playing a video", [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"), ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview")]),
+        ("Editing", [("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
+        ("Tools beside the video", [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) } + [("⌥⌘0", "Cover"), ("Esc", "Close the tool")]),
+        ("TrendFrame", [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]),
+        ("Camera", [("Space", "Start or pause filming")]),
+        ("Any time", [("⇧⌘L", "Light or dark"), ("⌘N", "New window"), ("⌘/", "This list")]),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Keyboard shortcuts").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }.fontWeight(.semibold).keyboardShortcut(.cancelAction)
+            }
+            .padding(20)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    ForEach(Self.groups, id: \.0) { title, keys in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                            ForEach(keys, id: \.0) { key, does in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(does).foregroundStyle(Color.ink)
+                                    Spacer(minLength: 16)
+                                    Text(key).fontWeight(.medium).foregroundStyle(Color.muted)
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .foregroundStyle(Color.ink).fitsMac(height: 640)
     }
 }
 
@@ -200,31 +303,46 @@ struct ScrollSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
-/// The four arrow keys, as a step back or on and whether it is up and down.
-/// The system can use plain arrows to move its own focus, so this asks for them first.
-struct ArrowKeys: UIViewRepresentable {
-    let pressed: (Int, Bool) -> Void
+/// One key, or a few held together, and what it does.
+struct KeyPress {
+    let key: String
+    var held: UIKeyModifierFlags = []
+    let act: () -> Void
+    static let left = UIKeyCommand.inputLeftArrow, right = UIKeyCommand.inputRightArrow, up = UIKeyCommand.inputUpArrow, down = UIKeyCommand.inputDownArrow, escape = UIKeyCommand.inputEscape
+}
+
+/// Keys for the page behind which it lies. The system can use plain arrows to move its own focus, so this asks for them first.
+struct PageKeys: UIViewRepresentable {
+    /// Off while someone types or another page lies on top.
+    var isOn = true
+    let keys: [KeyPress]
     func makeUIView(context: Context) -> Host { Host() }
-    func updateUIView(_ host: Host, context: Context) { host.pressed = pressed }
+    func updateUIView(_ host: Host, context: Context) {
+        host.keys = keys
+        if host.isOn != isOn { host.isOn = isOn; host.listen() }
+    }
 
     final class Host: UIView {
-        var pressed: ((Int, Bool) -> Void)?
-        override var canBecomeFirstResponder: Bool { true }
+        var keys: [KeyPress] = []
+        var isOn = true
+        override var canBecomeFirstResponder: Bool { isOn }
         override var keyCommands: [UIKeyCommand]? {
-            [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
-                let command = UIKeyCommand(input: $0, modifierFlags: [], action: #selector(arrow))
+            guard isOn else { return nil }
+            return keys.map {
+                let command = UIKeyCommand(input: $0.key, modifierFlags: $0.held, action: #selector(press))
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
         }
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            // Once the page has settled, so it isn't handed straight back.
-            if window != nil { Task { [weak self] in self?.becomeFirstResponder() } }
+        /// Once the page has settled, so it isn't handed straight back.
+        func listen() {
+            guard window != nil else { return }
+            Task { [weak self] in
+                guard let self else { return }
+                if isOn { becomeFirstResponder() } else if isFirstResponder { resignFirstResponder() }
+            }
         }
-        @objc private func arrow(_ command: UIKeyCommand) {
-            let upright = [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].contains(command.input)
-            pressed?([UIKeyCommand.inputLeftArrow, UIKeyCommand.inputUpArrow].contains(command.input) ? -1 : 1, upright)
-        }
+        override func didMoveToWindow() { super.didMoveToWindow(); listen() }
+        @objc private func press(_ command: UIKeyCommand) { keys.first { $0.key == command.input && $0.held == command.modifierFlags }?.act() }
     }
 }

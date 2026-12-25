@@ -256,6 +256,7 @@ struct FullPreview: View {
                 .accessibilityLabel("Video preview").accessibilityAddTraits(.isButton)
             Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(CircleIcon()).foregroundStyle(.white).padding(16)
         }
+        .background { if onMac { PageKeys(keys: model.playKeys + [KeyPress(key: KeyPress.escape) { dismiss() }]).accessibilityHidden(true) } }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
     }
 }

@@ -26,6 +26,7 @@ struct EditorView: View {
     @State private var inspectorVisible: Bool
     @State private var timelineScale = 44.0
     @State private var fitFilm = 0
+    @State private var showsKeys = false
 
     /// Leaves the editor where it isn't part of a stack of pages.
     private let back: (() -> Void)?
@@ -59,7 +60,9 @@ struct EditorView: View {
         }
         .backdrop()
         .focusedSceneValue(\.editor, model)
-        .focusedSceneValue(\.export, { model.pause(); showsExport = true })
+        .focusedSceneValue(\.page, isClear ? actions : nil)
+        .background { if onMac { PageKeys(isOn: isClear && !Typing.shared.isOn, keys: keys).accessibilityHidden(true) } }
+        .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
@@ -124,6 +127,20 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) { fixing = nil }
         } message: { _ in Text("This changes the caption only. The cut stays the same.") }
     }
+
+    /// Nothing lies over the editor.
+    private var isClear: Bool { !showsKeys && !showsCover && !comparing && !advanced && !reviewCut && !showsExport && !fullScreen && fixing == nil && model.newWords == nil }
+    private var canCompare: Bool { model.project.deferredSpeech != true && model.project.template == nil }
+
+    private var actions: EditorActions {
+        EditorActions(back: { back?() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
+                      compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: { model.pause(); showsExport = true },
+                      zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true })
+    }
+    private func showWords() { (tool, inspectorVisible) = (nil, true) }
+
+    /// Keys too short for the menu bar.
+    private var keys: [KeyPress] { model.playKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
 
     private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
 
@@ -204,7 +221,7 @@ struct EditorView: View {
                 railItem(model.project.template == nil ? "Words" : "Start", model.project.template == nil ? "text.quote" : "rectangle.stack.badge.play", on: tool == nil && inspectorVisible) {
                     if tool != nil { tool = nil; inspectorVisible = true } else { inspectorVisible.toggle() }
                 }
-                ForEach([Tool.captions, .text, .sound, .look, .scenes, .length, .brief, .studio]) { item in
+                ForEach(Tool.rail) { item in
                     railItem(item.rawValue.capitalized, item.icon, on: tool == item) {
                         if tool == item { tool = nil; inspectorVisible = false } else { openTool(item) }
                     }
@@ -235,7 +252,7 @@ struct EditorView: View {
             Button { back?() } label: {
                 Image(systemName: "chevron.left").frame(width: 36, height: 36).contentShape(.rect)
             }
-            .keyboardShortcut("[").accessibilityLabel("Back").help("Back")
+            .accessibilityLabel("Back").help("Back (⌘[)")
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.project.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 if model.library.unsaved.contains(model.project.id) {
@@ -249,8 +266,8 @@ struct EditorView: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 184)
             HStack(spacing: 14) {
-                if model.project.deferredSpeech != true && model.project.template == nil {
-                    Button("Compare") { model.pause(); comparing = true }.help("Compare three cuts")
+                if canCompare {
+                    Button("Compare") { model.pause(); comparing = true }.help("Compare three cuts (⇧⌘C)")
                 }
                 HStack(spacing: 0) {
                     icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
@@ -309,7 +326,7 @@ struct EditorView: View {
                 tightness { filmLabel("Pauses", "scissors") }
             }
             Spacer(minLength: 0)
-            Button("Fit") { fitFilm += 1 }.padding(.horizontal, 12).frame(height: 32).contentShape(.rect).help("Show the whole video")
+            Button("Fit") { fitFilm += 1 }.padding(.horizontal, 12).frame(height: 32).contentShape(.rect).help("Show the whole video (⌘0)")
             Image(systemName: "minus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
             // Even steps along the slider feel even to the eye.
             Slider(value: Binding(get: { log(timelineScale) }, set: { timelineScale = exp($0) }), in: log(8)...log(240))
@@ -329,6 +346,8 @@ struct EditorView: View {
 
     enum Tool: String, CaseIterable, Identifiable {
         case studio, captions, text, sound, look, scenes, length, brief
+        /// Down the side of the Mac editor, and in its Tools menu.
+        static let rail = [Tool.captions, .text, .sound, .look, .scenes, .length, .brief, .studio]
         var id: Self { self }
         var icon: String {
             switch self {

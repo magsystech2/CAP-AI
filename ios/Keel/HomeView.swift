@@ -14,6 +14,8 @@ struct HomeView: View {
     /// The tool the next video is for.
     @State private var pending: AppTool?
     @State private var showsTools = false
+    @State private var showsKeys = false
+    @FocusState private var finding: Bool
     @State private var choosing: AppTool?
     @State private var afterTools: (() -> Void)?
     @State private var prompting = false
@@ -79,11 +81,18 @@ struct HomeView: View {
                     .padding(12).allowsHitTesting(false)
             }
         }
-        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }) : nil)
+        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { tab = $0 }, find: find, keys: { showsKeys = true }) : nil)
+        .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
+    }
+
+    private func find() {
+        tab = .projects
+        // Once the field is on the page.
+        Task { try? await Task.sleep(for: .seconds(0.15)); finding = true }
     }
 
     /// Nothing else is open or being made.
-    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && !showsKeys && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     private struct Arrivals: Equatable { let count: Int, ready: Bool }
 
@@ -383,16 +392,16 @@ struct HomeView: View {
                 Text("CapAI").font(.title.bold())
             }
             .padding(.horizontal, 12).padding(.vertical, 24)
-            sidebarRow("Home", "house", .home) { tab = .home }
-            sidebarRow("Projects", "folder", .projects) { tab = .projects }
-            sidebarRow("TrendFrame", "square.grid.2x2") { templates = TemplateChoice() }
+            sidebarRow("Home", "house", .home) { tab = .home }.help("⌘1")
+            sidebarRow("Projects", "folder", .projects) { tab = .projects }.help("⌘2")
+            sidebarRow("TrendFrame", "square.grid.2x2") { templates = TemplateChoice() }.help("⌘T")
                 .disabled(!canStart)
-            sidebarRow("Multi", "square.stack", .batch) { tab = .batch }
+            sidebarRow("Multi", "square.stack", .batch) { tab = .batch }.help("⌘3")
             Divider().padding(.vertical, 10)
-            sidebarRow("Record", "video") { film() }.disabled(!canStart)
-            sidebarRow("All tools", "slider.horizontal.3") { showsTools = true }.disabled(!canStart)
+            sidebarRow("Record", "video") { film() }.help("⌘R").disabled(!canStart)
+            sidebarRow("All tools", "slider.horizontal.3") { showsTools = true }.help("⌘K").disabled(!canStart)
             Spacer(minLength: 12)
-            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }
+            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
         }
         .foregroundStyle(Color.ink).padding(12).frame(width: 210)
         .controlSurface(.regular.tint(Color.glaze), in: .rect(cornerRadius: 24))
@@ -428,13 +437,13 @@ struct HomeView: View {
                         Image(systemName: scheme == .dark ? "sun.max" : "moon")
                             .frame(width: 40, height: 40).gloss(false, in: .circle)
                     }
-                    .buttonStyle(SinkButton()).accessibilityLabel("Switch appearance")
+                    .buttonStyle(SinkButton()).accessibilityLabel("Switch appearance").help("Light or dark (⇧⌘L)")
                     Button(action: openFromFinder) {
                         Label("Import video", systemImage: "square.and.arrow.down")
                             .font(.headline).foregroundStyle(Color.onIvory)
                             .padding(.horizontal, 20).frame(height: 44).polished(.ivory, in: .capsule)
                     }
-                    .buttonStyle(.plain).disabled(!canStart).help("Open in Manual edit (⌘O)")
+                    .buttonStyle(.plain).disabled(!canStart).help("Open in Manual edit (⌘I)")
                 }
                 .padding(.horizontal, 20)
                 HStack(spacing: 18) {
@@ -719,7 +728,7 @@ struct HomeView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
             TextField("Search", text: $search, prompt: Text("Name or words you said").foregroundStyle(Color.muted))
-                .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled()
+                .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled().focused($finding)
             if !search.isEmpty {
                 Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
                     .labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44)
