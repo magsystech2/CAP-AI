@@ -150,7 +150,7 @@ struct Timeline: View {
     }
 
     private func strip(_ shots: [Shot], left: Double) -> some View {
-        let thumbs = model.thumbs, speed = model.playing.speed
+        let thumbs = model.thumbs, times = thumbs.map(\.time), speed = model.playing.speed
         let tile = min(100, max(30, film * model.frame.width / max(1, model.frame.height)))
         let clips = model.project.clips, waveforms = peaks
         return Canvas { context, size in
@@ -160,19 +160,19 @@ struct Timeline: View {
                 var inside = context
                 inside.clip(to: Path(roundedRect: CGRect(x: x, y: 0, width: width, height: size.height), cornerRadius: min(8, width / 3)))
                 inside.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(.hairline))
+                guard clips.indices.contains(shot.clip) else { continue }
+                let clip = clips[shot.clip]
                 for index in max(0, Int(-x / tile))..<max(1, Int((width / tile).rounded(.up))) {
                     let at = x + Double(index) * tile
                     guard at < size.width else { break }
                     let moment = shot.span.start + min(shot.length, (Double(index) + 0.5) * tile / scale) * speed
-                    guard let nearest = thumbs.min(by: { abs($0.time - moment) < abs($1.time - moment) }) else { break }
-                    let image = inside.resolve(nearest.image), fit = max(tile / image.size.width, size.height / image.size.height)
+                    guard let nearest = Filmstrip.nearest(times, to: moment, from: clip.start, length: clip.info.duration) else { break }
+                    let image = inside.resolve(thumbs[nearest].image), fit = max(tile / image.size.width, size.height / image.size.height)
                     var cell = inside
                     cell.clip(to: Path(CGRect(x: at, y: 0, width: tile, height: size.height)))
                     cell.draw(image, in: CGRect(x: at + (tile - image.size.width * fit) / 2, y: (size.height - image.size.height * fit) / 2,
                                                 width: image.size.width * fit, height: image.size.height * fit))
                 }
-                guard clips.indices.contains(shot.clip) else { continue }
-                let clip = clips[shot.clip]
                 guard let data = waveforms[clip.file], !data.isEmpty else { continue }
                 let low = max(0, x), high = min(size.width, x + width)
                 inside.fill(Path(CGRect(x: low, y: film - 20, width: high - low, height: 20)), with: .color(.black.opacity(0.65)))
