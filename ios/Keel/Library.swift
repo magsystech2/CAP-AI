@@ -8,12 +8,13 @@ import UniformTypeIdentifiers
 /// A video handed over by Photos, copied somewhere CapAI can keep it.
 struct PickedVideo: Transferable {
     let url: URL
+    let displayName: String
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
             let name = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
             let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).\(name)")
             try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedVideo(url: copy)
+            return PickedVideo(url: copy, displayName: received.file.lastPathComponent)
         }
     }
 }

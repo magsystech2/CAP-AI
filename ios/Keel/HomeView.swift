@@ -79,14 +79,27 @@ struct HomeView: View {
     }
 
     /// Nothing else is open or being made.
-    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting }
+    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     /// One video opens in the editor. Several become a project each.
-    private func drop(_ urls: [URL]) {
-        guard canStart else { urls.forEach { try? FileManager.default.removeItem(at: $0) }; return }
+    private func drop(_ items: [PickedVideo]) -> Bool {
+        guard canStart, let first = items.first else {
+            items.forEach { try? FileManager.default.removeItem(at: $0.url) }
+            return false
+        }
         (intent, pending) = (.auto, nil)
-        if urls.count == 1 { start { urls[0] } }
-        else { library.enqueue(urls.enumerated().map { item in ("Video \(item.offset + 1)", { item.element }) }, combine: false) }
+        if items.count == 1 {
+            let url = first.url
+            start { url }
+        } else {
+            let jobs: [(String, Library.Load)] = items.map { item in
+                let movie = QueuedMovie(owningTemporaryCopy: item.url)
+                return (item.displayName, { try movie.makeAttempt() })
+            }
+            tab = .batch
+            library.enqueue(jobs, combine: false)
+        }
+        return true
     }
 
     private func notice(_ text: String, _ title: String, _ act: @escaping () -> Void) -> some View {

@@ -91,12 +91,11 @@ extension View {
     }
 
     /// Takes videos dragged in from Finder.
-    @ViewBuilder func takesVideos(_ over: Binding<Bool>, _ act: @escaping ([URL]) -> Void) -> some View {
+    @ViewBuilder func takesVideos(_ over: Binding<Bool>, _ act: @escaping ([PickedVideo]) -> Bool) -> some View {
         if onMac {
             dropDestination(for: PickedVideo.self) { items, _ in
                 guard !items.isEmpty else { return false }
-                act(items.map(\.url))
-                return true
+                return act(items)
             } isTargeted: { over.wrappedValue = $0 }
         } else { self }
     }
