@@ -108,7 +108,7 @@ struct EditorView: View {
             case nil: break
             }
             afterExport = nil
-        }) { ExportSheet(model: model) { afterExport = $0; showsExport = false } }
+        }) { ExportSheet(model: model) { afterExport = $0; showsExport = false }.sharing(model.library, compact: true) }
         .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)
             Button("Save") {

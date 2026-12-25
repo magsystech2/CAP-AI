@@ -80,6 +80,11 @@ extension View {
         if onMac { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) } else { self }
     }
 
+    /// A short sheet that shows everything at once, on a solid page.
+    @ViewBuilder func fitsMac(height: CGFloat) -> some View {
+        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.paper) } else { self }
+    }
+
     /// Keeps a page from stretching across a wide window.
     @ViewBuilder func readable(_ width: CGFloat) -> some View {
         if onMac { frame(maxWidth: width).frame(maxWidth: .infinity) } else { self }

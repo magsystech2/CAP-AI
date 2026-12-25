@@ -158,6 +158,7 @@ struct ExportSheet: View {
         .frame(maxWidth: .infinity) }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
+        .fitsMac(height: 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
     }
