@@ -42,7 +42,7 @@ struct EditorView: View {
             controls
             if byHand { handHint } else { transcript }
         }
-        .background(Color.paper)
+        .backdrop()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -54,7 +54,7 @@ struct EditorView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(.white) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent).tint(Color(red: 0.80, green: 0.29, blue: 0.08))
             }
         }
         .onAppear {
@@ -127,7 +127,7 @@ struct EditorView: View {
 
     private var tools: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 if byHand {
                     Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
                     Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
@@ -147,12 +147,12 @@ struct EditorView: View {
                 Button { model.pause(); showsCover = true } label: { ToolTile(title: "Cover", symbol: "photo.badge.plus") }.buttonStyle(.plain)
             }
         }
-        .contentMargins(.horizontal, 16, for: .scrollContent)
-        .scrollClipDisabled()
+        .contentMargins(.horizontal, 10, for: .scrollContent)
         .foregroundStyle(Color.ink)
-        .padding(.vertical, 8)
-        .background(Color.paper, ignoresSafeAreaEdges: .bottom)
-        .overlay(alignment: .top) { Color.hairline.frame(height: 0.5) }
+        .padding(.vertical, 5)
+        .clipShape(.rect(cornerRadius: 30))
+        .glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 30))
+        .padding(.horizontal, 12).padding(.top, 6)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
@@ -172,8 +172,7 @@ struct EditorView: View {
         }
         .overlay { placer }
         .aspectRatio(model.frame.width / model.frame.height, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+        .framed(14)
         .contentShape(.rect)
         .onTapGesture { model.toggle() }
         .accessibilityElement()
@@ -186,7 +185,7 @@ struct EditorView: View {
         if let id = model.placing, let overlay = model.project.overlays.first(where: { $0.id == id }) {
             GeometryReader { box in
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.footnote.weight(.bold)).foregroundStyle(Color.ink)
+                    .font(.footnote.weight(.bold)).foregroundStyle(.white)
                     .padding(7).background(.black.opacity(0.85), in: .circle)
                     .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -204,19 +203,23 @@ struct EditorView: View {
 
     private var controls: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+            GlassEffectContainer(spacing: 6) { HStack(spacing: 10) {
+                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.glassEffect(.regular.interactive(), in: .circle)
                 Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
                 Spacer(minLength: 0)
-                icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
-                icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                HStack(spacing: 0) {
+                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                }
+                .padding(.horizontal, 4).glassEffect(.regular.interactive(), in: .capsule)
             }
             .overlay {
                 Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
-                    .labelStyle(.iconOnly).font(.title2).frame(width: 52, height: 48).contentShape(.rect)
-            }
+                    .labelStyle(.iconOnly).font(.title2).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            } }
             .buttonStyle(.plain).foregroundStyle(Color.ink)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 16).padding(.vertical, 6)
             Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
                 .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
             Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound }, tall: byHand, addText: { model.pause(); tool = .text })
@@ -243,7 +246,7 @@ struct EditorView: View {
                 Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .opacity(on ? 1 : 0.4)
-            .frame(width: 72, height: 64).card(16).contentShape(.rect)
+            .frame(width: 68, height: 60).contentShape(.rect)
         }
     }
 
@@ -283,8 +286,7 @@ struct EditorView: View {
                 }
                 .padding(16) }
             }
-            .background(Color.surface)
-            .clipShape(.rect(topLeadingRadius: 20, topTrailingRadius: 20))
+            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.frost).ignoresSafeArea(edges: .bottom) }
             .onChange(of: currentLine) { _, line in
                 guard model.isPlaying || model.scrubbing, let line else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
@@ -297,14 +299,14 @@ struct EditorView: View {
         let removed = model.project.removed
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(cutLine(model.project)).font(.headline).fontDesign(.rounded).foregroundStyle(Color.ink)
+                Text(cutLine(model.project)).font(.display(.headline)).foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
                 if !removed.isEmpty {
                     Text("Removed " + removed.map(\.text).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.muted)
                 }
             }
             Spacer(minLength: 0)
-            tightness { Image(systemName: "scissors").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.paper, in: .circle) }
+            tightness { Image(systemName: "scissors").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle) }
             if !removed.isEmpty {
                 Menu("Put back") {
                     ForEach(removed, id: \.reason) { item in
@@ -415,7 +417,7 @@ struct WordChip: View {
             .foregroundStyle(playing ? Color.surface : kept ? Color.ink : Color.muted)
             .padding(.horizontal, word.kind == .word ? 4 : 8)
             .padding(.vertical, 4)
-            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.paper, in: .rect(cornerRadius: 7))
+            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: 7))
             .frame(minWidth: 30, minHeight: 44)
             .contentShape(.rect)
         }
@@ -499,19 +501,20 @@ private struct CutComparison: View {
                 if failed {
                     ContentUnavailableView("Preview unavailable", systemImage: "film", description: Text("Check the source clips and try another cut."))
                 } else if ready {
-                    VideoPlayer(player: player)
-                    Text(clock(duration)).monospacedDigit()
+                    VideoPlayer(player: player).framed(18)
+                    Text(clock(duration)).font(.display(.title2)).monospacedDigit().foregroundStyle(Color.ink)
                 } else {
                     ProgressView().frame(maxHeight: .infinity)
                 }
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                Button("Use this cut") {
+                Text(detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                Button {
                     model.update { $0 = version.make(from: $0) }
                     model.showsCut = true
                     dismiss()
-                }.buttonStyle(.borderedProminent).disabled(!ready)
+                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.white : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
+                .mainButton().controlSize(.large).disabled(!ready)
             }
-            .padding()
+            .padding(20).backdrop()
             .navigationTitle("Compare cuts").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

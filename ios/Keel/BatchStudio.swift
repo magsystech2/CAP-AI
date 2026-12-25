@@ -61,7 +61,7 @@ struct BatchStudio: View {
             Form {
                 if jobs.isEmpty { options } else { queue }
             }
-            .navigationTitle("Smart Bulk Studio")
+            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Smart Bulk Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Done") {
@@ -135,7 +135,7 @@ struct BatchStudio: View {
                 start(outputs)
             } label: {
                 Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.white : Color.muted)
-            }.buttonStyle(.borderedProminent).disabled(!valid)
+            }.mainButton().disabled(!valid)
         } footer: {
             Text("Keep CapAI open. Preview and save your files after rendering.")
         }

@@ -57,7 +57,7 @@ struct OutputView: View {
                     options
                 }
             }
-            .navigationTitle("Export files")
+            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)
             .onDisappear {
@@ -79,7 +79,7 @@ struct OutputView: View {
                 Text("Up to 720p").tag(720)
                 Text("Up to 1080p").tag(1080)
             }
-            Text("About " + estimate + " total at " + (resolution == 720 ? "5" : "10") + " Mbps. Actual size varies.").font(.caption)
+            Text("About " + estimate + ". The real size can differ.").font(.footnote).foregroundStyle(Color.muted)
         }
         Section("Split") {
             Picker("Output", selection: $mode) {
@@ -95,10 +95,13 @@ struct OutputView: View {
                     Button("Remove " + clock(time), role: .destructive) { markers.removeAll { $0 == time } }
                 }
             }
+        }
+        Section {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")
             } else {
-                Button("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")) { render() }
+                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                    .mainButton().controlSize(.large).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .disabled(mode == .chapters && markers.isEmpty)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }

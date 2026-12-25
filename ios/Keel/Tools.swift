@@ -13,7 +13,8 @@ struct ToolSheet<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form { content }
+            // Without its own gray page, the sheet stays glass over the video.
+            Form { Group { content }.listRowBackground(Color.frost) }.glassForm()
                 .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
@@ -28,7 +29,7 @@ extension View {
         safeAreaInset(edge: .bottom) {
             if !message.isEmpty {
                 Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14).background(Color.brassSoft, in: .rect(cornerRadius: 14)).padding(.horizontal, 16).padding(.bottom, 8)
+                    .padding(14).glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 18)).padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
     }
@@ -150,7 +151,7 @@ struct BriefSheet: View {
             Label {
                 Text(line.text).foregroundStyle(Color.ink)
             } icon: {
-                Image(systemName: line.isKept ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(line.isKept ? Color.accentColor : Color.muted)
+                Image(systemName: line.isKept ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(line.isKept ? Color.brass : Color.muted)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(line.isKept ? "Kept" : "Missing")
@@ -577,7 +578,7 @@ struct StudioSheet: View {
     private func page(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         let content = content()
         return NavigationLink {
-            Form { content }.messageBar(message).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            Form { Group { content }.listRowBackground(Color.frost) }.glassForm().messageBar(message).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         } label: { Label(title, systemImage: symbol) }
     }
 

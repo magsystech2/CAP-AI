@@ -104,8 +104,10 @@ struct TemplatesSheet: View {
                 }
                 .padding(20)
             }
-            .background(Color.paper)
+            .backdrop()
             .searchable(text: $search, prompt: "Birthday, recap, beat")
+            // A button until it is wanted, so the pictures stay clear.
+            .searchToolbarBehavior(.minimize)
             .navigationTitle("TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
             .navigationDestination(for: Step.self) { step in
@@ -124,12 +126,12 @@ struct TemplatesSheet: View {
     private func hero(_ template: Template) -> some View {
         NavigationLink(value: Step.look(template, Template.allCases)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(template.title).font(.largeTitle.bold())
+                Text(template.title).font(.display(.largeTitle))
                 Text(template.detail).font(.subheadline).opacity(0.9).multilineTextAlignment(.leading)
                 Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(Color.accentColor, in: .capsule).padding(.top, 10)
+                    .foregroundStyle(.white).gloss(true, in: .capsule).padding(.top, 10)
             }
-            .foregroundStyle(.white).padding(20)
+            .foregroundStyle(.white).padding(20).environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
             .background {
                 LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -153,8 +155,8 @@ struct TemplatesSheet: View {
                 ForEach(Group.allCases, id: \.self) { item in
                     Button { withAnimation(.snappy) { group = item } } label: {
                         Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .foregroundStyle(group == item ? .white : Color.ink)
-                            .background(group == item ? Color.accentColor : Color(.secondarySystemFill), in: .capsule).contentShape(.capsule)
+                            .foregroundStyle(group == item ? Color.onIvory : Color.ink)
+                            .glassEffect(.regular.tint(group == item ? .ivory : nil).interactive(), in: .capsule).contentShape(.capsule)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
                 }
@@ -179,7 +181,7 @@ struct TemplatesSheet: View {
                                 .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).padding(12).padding(.top, 34)
                                 .background { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom) }
                             }
-                            .clipShape(.rect(cornerRadius: 24)).shadow(color: .black.opacity(0.16), radius: 12, y: 6)
+                            .framed(22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(template.title).font(.headline).foregroundStyle(Color.ink)
                             Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
@@ -215,14 +217,14 @@ private struct TemplateViewer: View {
     @State private var pull: CGFloat = 0
     @State private var upright = false
     @State private var dragging = false
+    /// The dark band under the video. The button sits in its middle and the title stays on the picture.
+    @State private var below: CGFloat = 0
 
     init(first: Template, all: [Template], fill: @escaping (Template, [PhotosPickerItem]) -> Void) {
         self.all = all
         self.fill = fill
         _now = State(initialValue: first)
     }
-    /// The room the title and buttons take, which grows with the text size.
-    @State private var controlsHeight: CGFloat = 170
 
     private var saved = SavedTemplates()
     private var place: Int { (all.firstIndex(of: now) ?? 0) + 1 }
@@ -231,22 +233,15 @@ private struct TemplateViewer: View {
         GeometryReader { safe in
             let edges = safe.safeAreaInsets
             let size = CGSize(width: safe.size.width + edges.leading + edges.trailing, height: safe.size.height + edges.top + edges.bottom)
-            // Phones are taller than the videos, so each one is shown whole between the counter and its title.
-            let tall = max(120, min(safe.size.height - controlsHeight - 12, (size.width - 24) * 16 / 9))
+            // The video spans the screen from its very top. Phones are taller than it, so nothing is cropped and the button sits below.
+            let tall = min(size.height, size.width * 16 / 9)
             ZStack(alignment: .top) {
                 // The one shown, and its neighbors waiting on the side the finger moves along.
                 ForEach(all.enumerated().filter { abs($0.offset - (place - 1)) < 2 }, id: \.element) { index, template in
                     let steps = CGFloat(index - (place - 1))
                     ZStack(alignment: .top) {
-                        // The same picture, out of focus, fills the rest of the screen.
-                        if let image = TemplatePreview.picture(template) {
-                            Image(uiImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height)
-                                .blur(radius: 40, opaque: true).overlay(Color.black.opacity(0.35)).accessibilityHidden(true)
-                        }
-                        TemplatePreview(template: template, plays: template == now)
-                            .frame(width: tall * 9 / 16, height: tall)
-                            .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-                            .padding(.top, edges.top + 4)
+                        Color.black
+                        TemplatePreview(template: template, plays: template == now, corner: 0).frame(width: tall * 9 / 16, height: tall)
                     }
                         .frame(width: size.width, height: size.height).clipped()
                         .offset(x: upright ? 0 : steps * size.width + pull, y: upright ? steps * size.height + pull : 0)
@@ -275,8 +270,11 @@ private struct TemplateViewer: View {
                 })
             .ignoresSafeArea()
         }
+        .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .background(Color.black.ignoresSafeArea())
-        .overlay(alignment: .bottom) { controls.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 } }
+        // Keeps the counter readable over a bright picture.
+        .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
+        .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).shadow(radius: 3) } }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -290,9 +288,10 @@ private struct TemplateViewer: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: max(14, below / 2 - 27 + 12)) {
+            HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(now.title).font(.title3.bold())
+                Text(now.title).font(.display(.title3))
                 Text(now.detail).font(.subheadline)
                 HStack(spacing: 14) {
                     Label("\(now.seconds) sec", systemImage: "clock")
@@ -307,22 +306,25 @@ private struct TemplateViewer: View {
                 let at = place - 1 + (way == .increment ? 1 : -1)
                 if all.indices.contains(at) { now = all[at] }
             }
-            HStack(spacing: 12) {
-                PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
-                    Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54).background(Color.accentColor, in: .capsule)
-                }
+                Spacer(minLength: 0)
                 Button { saved.toggle(now) } label: {
-                    Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).foregroundStyle(.white)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 54, height: 54).background(.white.opacity(0.22), in: .circle)
+                    VStack(spacing: 4) {
+                        Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title2.weight(.semibold)).contentTransition(.symbolEffect(.replace))
+                        Text(saved.has(now) ? "Saved" : "Save").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4).frame(minWidth: 52, minHeight: 56).contentShape(.rect)
                 }
+                .buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")
                 .sensoryFeedback(.selection, trigger: saved.has(now))
             }
+            PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 54).gloss(true, in: .capsule).contentShape(.capsule)
+            }
         }
-        .padding(.horizontal, 20).padding(.bottom, 8)
-        .background { LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false) }
+        .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))
+        .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.6)).padding(.top, -50).ignoresSafeArea().allowsHitTesting(false) }
     }
 }
 
@@ -362,7 +364,7 @@ struct TemplatePreview: View {
     var corner: CGFloat = 18
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        Color.ink.aspectRatio(9 / 16, contentMode: .fit)
+        Color.black.aspectRatio(9 / 16, contentMode: .fit)
             .overlay { if let image = Self.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
             .overlay { if !still, let url = Bundle.main.url(forResource: "template-\(template.rawValue)", withExtension: "mp4") { Loop(url: url, plays: plays) } }
             .clipShape(.rect(cornerRadius: corner)).accessibilityHidden(true)
@@ -458,7 +460,7 @@ private struct TemplatePage: View {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.paper)
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
@@ -468,9 +470,9 @@ private struct TemplatePage: View {
             Button {
                 handedOver = true
                 make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
-            } label: { Text("Make video").font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 34) }
-                .buttonStyle(.borderedProminent).disabled(items.isEmpty || loading != nil || fixing != nil)
-                .padding(.horizontal, 20).padding(.vertical, 10).background(Color.paper, ignoresSafeAreaEdges: .bottom)
+            } label: { Text("Make video").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
+                .padding(.horizontal, 20).padding(.vertical, 10)
         }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
         .onAppear { if !first.isEmpty { load(first); first = [] } }

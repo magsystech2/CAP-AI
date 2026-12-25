@@ -39,9 +39,8 @@
 			INFOPLIST_KEY_NSMicrophoneUsageDescription = "CapAI records your voice while you film or add a voiceover.";
 			INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "CapAI saves your finished videos to Photos.";
 			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-			INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+			INFOPLIST_FILE = Info.plist;
 			INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-			INFOPLIST_KEY_UIUserInterfaceStyle = Light;
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 			MARKETING_VERSION = 0.3.2;
 			PRODUCT_BUNDLE_IDENTIFIER = com.magsystech.capai;
@@ -60,9 +59,8 @@
 			INFOPLIST_KEY_NSMicrophoneUsageDescription = "CapAI records your voice while you film or add a voiceover.";
 			INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "CapAI saves your finished videos to Photos.";
 			INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-			INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+			INFOPLIST_FILE = Info.plist;
 			INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-			INFOPLIST_KEY_UIUserInterfaceStyle = Light;
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 			MARKETING_VERSION = 0.3.2;
 			PRODUCT_BUNDLE_IDENTIFIER = com.magsystech.capai;

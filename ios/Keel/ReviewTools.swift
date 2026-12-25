@@ -11,11 +11,13 @@ struct ReviewTools: View {
     @State private var bpm = 120
     @State private var offset = 0.0
 
+    private var nothingPlaced: Bool { model.project.overlays.isEmpty && model.project.videoLayers.isEmpty }
+
     var body: some View {
         Form {
-            Section("Timeline and media") {
+            Section("Your cut") {
                 if let report {
-                    LabeledContent("Caption phrases", value: String(report.captionCount))
+                    LabeledContent("Captions", value: String(report.captionCount))
                     ForEach(report.missing, id: \.self) { name in
                         Label("Missing file · " + name, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                     }
@@ -23,27 +25,28 @@ struct ReviewTools: View {
                         Label(note, systemImage: "exclamationmark.circle")
                     }
                     if report.missing.isEmpty && report.warnings.isEmpty {
-                        Label("No timeline warnings", systemImage: "checkmark.circle").foregroundStyle(.green)
+                        Label("No problems found", systemImage: "checkmark.circle.fill")
                     }
                 } else { ProgressView() }
             }
-            Section("Speech mix") {
-                Button("Balance speech and background music") { model.update { $0.balanceSpeech() } }
-                Text("Reduces room tone in speech gaps, turns on music ducking and caps music at 28%.").font(.caption)
-                Button(scanning ? "Stop scan" : "Scan original audio") { scanning.toggle() }
+            Section("Sound") {
+                Button("Balance voice and music", systemImage: "slider.horizontal.3") { model.update { $0.balanceSpeech() } }
+                Text("Quiets the room between words and lowers the music while you talk.").font(.footnote).foregroundStyle(Color.muted)
+                Button(scanning ? "Stop checking" : "Check the recording level", systemImage: "waveform") { scanning.toggle() }
                 ForEach(peaks, id: \.self) { Text($0) }
-                Text("Sample peaks use the original 16 kHz mono downmix. They do not measure the final mix.").font(.caption)
+                Text("Checks your original recording, not the finished mix.").font(.footnote).foregroundStyle(Color.muted)
             }
-            Section("Align graphics to a beat") {
+            Section("Match titles to a beat") {
                 Stepper("\(bpm) BPM", value: $bpm, in: 30...300)
                 Dial(title: "First beat", value: offset, range: 0...2, shown: String(format: "%.2f s", offset)) { offset = $0 }
-                Button("Snap titles, images and inset videos") {
+                Button("Move titles and pictures to the beat", systemImage: "metronome") {
                     model.update { $0.alignGraphics(bpm: Double(bpm), offset: offset) }
-                }.disabled(model.project.overlays.isEmpty && model.project.videoLayers.isEmpty)
+                }
+                .disabled(nothingPlaced).foregroundStyle(nothingPlaced ? Color.muted.opacity(0.6) : Color.brass)
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }
-        .navigationTitle("Quality check")
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
         .task(id: model.project) {
             let project = model.project
             let folder = model.file("poster.jpg").deletingLastPathComponent()
@@ -138,7 +141,7 @@ struct LayerTools: View {
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }
-        .navigationTitle("Layers and titles")
+        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Layers and titles")
         .task(id: picked) {
             guard let item = picked else { return }
             let time = start
