@@ -44,7 +44,11 @@ class CameraBase: NSObject, @unchecked Sendable {
 
     func prepareSound(mic: String) throws {
         let audio = AVAudioSession.sharedInstance()
+        #if targetEnvironment(macCatalyst)
+        try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.allowBluetoothHFP])
+        #else
         try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetoothHFP, .bluetoothHighQualityRecording])
+        #endif
         try audio.setActive(true)
         use(mic: mic)
     }
@@ -197,7 +201,13 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
         let kinds: [AVCaptureDevice.DeviceType] = front ? [.builtInTrueDepthCamera, .builtInWideAngleCamera]
             : [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
         let found = AVCaptureDevice.DiscoverySession(deviceTypes: kinds, mediaType: .video, position: front ? .front : .back).devices
+        #if targetEnvironment(macCatalyst)
+        // A Mac's cameras face you: its own first, then any plugged in or an iPhone nearby.
+        let all = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified).devices
+        guard let device = found.first ?? (front ? all.first : all.dropFirst().first ?? all.first) else { throw Trouble.missing }
+        #else
         guard let device = kinds.lazy.compactMap({ kind in found.first { $0.deviceType == kind } }).first else { throw Trouble.missing }
+        #endif
         if picture?.device != device {
             let input = try AVCaptureDeviceInput(device: device)
             let old = picture
@@ -221,7 +231,7 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
         lens = { var now = steps(device, front: front); (now.has4K, now.has60) = (lens.has4K, lens.has60); return now }()
         zoomToOne(device)
         if let link = output.connection(with: .video) {
-            if link.isVideoRotationAngleSupported(90) { link.videoRotationAngle = 90 }
+            if !onMac, link.isVideoRotationAngleSupported(90) { link.videoRotationAngle = 90 }
             if link.isVideoStabilizationSupported { link.preferredVideoStabilizationMode = quality.steady ? .auto : .off }
         }
         return lens

@@ -8,17 +8,25 @@ struct KeelApp: App {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #if targetEnvironment(macCatalyst)
+        UINavigationBar.appearance().preferredBehavioralStyle = .pad // or a page's own buttons go to a window bar that isn't there
+        #endif
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 32, weight: .bold))]
     }
 
     var body: some Scene {
-        WindowGroup { HomeView().environment(library).preferredColorScheme(look.scheme).tint(Color.ivory).toggleStyle(SwitchToggleStyle(tint: .brass)) }
+        WindowGroup { HomeView().sharing(library).preferredColorScheme(look.scheme).macWindow() }
+            #if targetEnvironment(macCatalyst)
+            .defaultSize(width: 1240, height: 860)
+            .commands { MenuCommands() }
+            #endif
     }
 }
 
 /// How the app looks. It starts light.
 enum Appearance: String, CaseIterable {
     case light = "Light", dark = "Dark", system = "Match iPhone"
+    var title: String { self == .system ? "Match \(thisDevice)" : rawValue }
     static let key = "appearance"
     var scheme: ColorScheme? { switch self { case .light: .light; case .dark: .dark; case .system: nil } }
 }

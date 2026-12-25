@@ -58,6 +58,10 @@ struct Timeline: View {
                 if scaleBefore == nil { scaleBefore = scale }
                 scale = min(240, max(8, (scaleBefore ?? 44) * pinch.magnification))
             }.onEnded { _ in scaleBefore = nil })
+            .gesture(ScrollPan { move, began in
+                if began || dragFrom == nil { dragFrom = model.time; model.pause(); model.scrubbing = true }
+                model.seek((dragFrom ?? 0) - move / scale)
+            } ended: { dragFrom = nil; model.scrubbing = false })
         }
         .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
         .task(id: model.project.clips.map(\.file)) {

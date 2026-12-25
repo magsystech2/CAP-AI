@@ -50,16 +50,43 @@ struct HomeView: View {
     @State private var folder = ""
     @State private var moving: Project?
     @State private var folderName = ""
+    @State private var dropping = false
 
     var body: some View {
         // The notice takes its own room, so it never covers the buttons of the screen below it.
         VStack(spacing: 0) {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
-            else if path.isEmpty, let take = library.recordings.first { notice("A take you filmed isn't in a project yet. It's safe on this iPhone.", "Choose") { waiting = take } }
+            else if path.isEmpty, let take = library.recordings.first { notice("A take you filmed isn't in a project yet. It's safe on this \(thisDevice).", "Choose") { waiting = take } }
             screen
         }
         .backdrop()
+        .takesVideos($dropping, drop)
+        // "Open With" in Finder, or a video dragged onto the Dock icon.
+        .onOpenURL { url in
+            guard url.isFileURL, canStart else { return }
+            (intent, pending) = (.auto, nil)
+            start { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value }
+        }
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 24).fill(Color.paper.opacity(0.8)).strokeBorder(Color.brass, lineWidth: 3)
+                    .overlay { Label("Drop to auto cut", systemImage: "scissors").font(.display(.title2)).foregroundStyle(Color.ink) }
+                    .padding(12).allowsHitTesting(false)
+            }
+        }
+        .focusedSceneValue(\.home, canStart ? HomeActions(open: { (intent, pending) = (.auto, nil); choosingFile = true }, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }) : nil)
+    }
+
+    /// Nothing else is open or being made.
+    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced }
+
+    /// One video opens in the editor. Several become a project each.
+    private func drop(_ urls: [URL]) {
+        guard canStart else { urls.forEach { try? FileManager.default.removeItem(at: $0) }; return }
+        (intent, pending) = (.auto, nil)
+        if urls.count == 1 { start { urls[0] } }
+        else { library.enqueue(urls.enumerated().map { item in ("Video \(item.offset + 1)", { item.element }) }, combine: false) }
     }
 
     private func notice(_ text: String, _ title: String, _ act: @escaping () -> Void) -> some View {
@@ -72,9 +99,10 @@ struct HomeView: View {
         .background(Color.brassSoft, ignoresSafeAreaEdges: .top)
     }
 
-    private var screen: some View {
-        NavigationStack(path: $path) {
-            Group {
+    private var pages: some View {
+        NavigationStack(path: onMac ? .constant([]) : $path) {
+            VStack(spacing: 0) {
+                if onMac && tab != .home { macHeader }
                 switch tab {
                 case .profile: PreferencesView(replay: { introduced = false })
                 case .projects: projects
@@ -86,7 +114,7 @@ struct HomeView: View {
             .backdrop()
             .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbarVisibility(tab == .home ? .hidden : .automatic, for: .navigationBar)
+            .toolbarVisibility(tab == .home || onMac ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 if tab == .projects && !library.projects.isEmpty {
                     if !selecting { ToolbarItem(placement: .primaryAction) { arrangeMenu } }
@@ -105,6 +133,15 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var screen: some View {
+        Group {
+            // Its tools are pages with a stack of their own, and beside the video they can't sit inside this one.
+            if onMac, let project = library.projects.first(where: { $0.id == path.last }) {
+                EditorView(project: project, library: library, start: opening) { path = [] }.id(project.id)
+            } else { pages }
+        }
         .onChange(of: library.projects.map(\.id)) { _, ids in
             if ids.isEmpty { selecting = false; chosen = [] }
             if !folder.isEmpty && !folders.contains(folder) { folder = "" }
@@ -117,15 +154,18 @@ struct HomeView: View {
         .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }
+            .sharing(library)
         }
         .sheet(isPresented: $exportingBatch) {
             BatchStudio(projects: library.projects.filter { chosen.contains($0.id) })
+            .sharing(library)
         }
         .sheet(isPresented: $arranging) {
             ArrangeView(clips: $batch) { combine in
                 library.enqueue(batch.map { ($0.name, PickedVideo.load($0.item)) }, combine: combine, manual: intent == .manual, plain: plain)
                 arranging = false
             }
+            .sharing(library)
         }
         .alert("Move to folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), presenting: moving) { project in
             TextField("Folder name", text: $folderName)
@@ -137,20 +177,25 @@ struct HomeView: View {
                 afterTools = { templates = TemplateChoice(template: template) }
                 showsTools = false
             }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
+            .sharing(library)
         }
         .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
             AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
+            .sharing(library)
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
             TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
+            .sharing(library)
         }
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
             AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
+            .sharing(library, compact: true)
         }
         .fullScreenCover(isPresented: $filming, onDismiss: { library.findRecordings(); afterFilming?(); afterFilming = nil }) { [prompting, intent, pending] in // captured, or the cover opens with the old value
             CameraView(prompting: prompting, photoLimit: intent.photoLimit(for: pending), recording: library.shelf.start()) { take in
                 afterFilming = { finish(take) }
             } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
+            .sharing(library)
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.movie]) { result in
             guard case .success(let url) = result else { return }
@@ -158,8 +203,12 @@ struct HomeView: View {
         }
         .fullScreenCover(isPresented: .constant(importing != nil)) {
             WorkingView(stage: library.stage ?? .copying, problem: problem) { importing?.cancel(); importing = nil; problem = nil }
+            .sharing(library)
         }
-        .fullScreenCover(isPresented: .constant(library.saving != nil)) { SavingView() }
+        .fullScreenCover(isPresented: .constant(library.saving != nil)) {
+            SavingView()
+            .sharing(library)
+        }
         .confirmationDialog("The take you filmed", isPresented: Binding(get: { waiting != nil }, set: { if !$0 { waiting = nil } }), titleVisibility: .visible, presenting: waiting) { take in
             Button("Make a project") { (intent, pending) = (.auto, nil); finish(take) }
             Button("Save to Photos") { Task { await library.saveToPhotos(take) } }
@@ -263,11 +312,22 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
                     top
+                    if onMac {
+                        HStack(spacing: 16) {
+                            autoCard
+                            VStack(spacing: 14) {
+                                choice(.manual, "slider.horizontal.3", "Manual edit", "Trim and arrange", Color.ink)
+                                choice(.describe, "sparkles", "Describe", "Ask CapAI", Color.brass)
+                            }
+                            .frame(maxWidth: 320)
+                        }
+                    } else {
                     autoCard
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         choice(.manual, "slider.horizontal.3", "Manual edit", "Trim and arrange", Color.ink)
                         choice(.describe, "sparkles", "Describe", "Ask CapAI", Color.brass)
+                    }
                     }
                     shortcuts.padding(.top, 6)
                 }
@@ -276,14 +336,16 @@ struct HomeView: View {
                 if !library.projects.isEmpty {
                     VStack(spacing: 12) {
                         heading("Recent projects", "See all projects") { tab = .projects }
-                        ForEach(library.projects.prefix(2)) { entry($0).padding(.horizontal, 20) }
+                        if onMac { grid(Array(library.projects.prefix(5))).padding(.horizontal, 20) }
+                        else { ForEach(library.projects.prefix(2)) { entry($0).padding(.horizontal, 20) } }
                     }
                 }
                 templateRow
-                Label(savedTime >= 1 ? "\(clock(savedTime)) cut so far. Your videos stay on this iPhone." : "Your videos stay on this iPhone.", systemImage: "lock")
+                Label(savedTime >= 1 ? "\(clock(savedTime)) cut so far. Your videos stay on this \(thisDevice)." : "Your videos stay on this \(thisDevice).", systemImage: "lock")
                     .font(.footnote).foregroundStyle(Color.muted).padding(.horizontal, 20)
             }
-            .padding(.top, 4).padding(.bottom, 24)
+            .padding(.top, onMac ? 12 : 4).padding(.bottom, 24)
+            .readable(1040)
         }
         .scrollIndicators(.hidden)
     }
@@ -318,14 +380,14 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "scissors").font(.title2.weight(.medium)).padding(.bottom, 8).accessibilityHidden(true)
                     Text("Auto cut").font(.largeTitle.bold())
-                    Text("Remove pauses, filler words and retakes.").font(.subheadline).foregroundStyle(.white.opacity(0.9)).frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 210, alignment: .leading)
+                    Text(onMac ? "Remove pauses, filler words and retakes. Drop a video here to start." : "Remove pauses, filler words and retakes.").font(.subheadline).foregroundStyle(.white.opacity(0.9)).frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 210, alignment: .leading)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.right").font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .foregroundStyle(Color(red: 0.10, green: 0.11, blue: 0.16)).frame(width: 48, height: 48).gloss(false, in: .circle).environment(\.colorScheme, .light).accessibilityHidden(true)
             }
-            .foregroundStyle(.white).padding(20).frame(maxWidth: .infinity, minHeight: 156)
+            .foregroundStyle(.white).padding(20).frame(maxWidth: .infinity, minHeight: onMac ? 222 : 156)
             .background { DuskFace() }.contentShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
@@ -419,7 +481,7 @@ struct HomeView: View {
                     .disabled(library.projects.isEmpty)
                 jobs
             }
-            .padding(20)
+            .padding(20).readable(760)
         }
     }
 
@@ -459,6 +521,7 @@ struct HomeView: View {
                 if asGrid { grid(found) } else { LazyVStack(spacing: 12) { ForEach(found) { entry($0) } } }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
+            .readable(1040)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay {
@@ -490,6 +553,19 @@ struct HomeView: View {
         .background(Color.frost, in: .capsule).overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 0.75) }
     }
 
+    /// The page's name and buttons, which an iPhone keeps in its navigation bar.
+    private var macHeader: some View {
+        HStack(spacing: 12) {
+            Text(selecting ? "\(chosen.count) selected" : tab.rawValue).font(.largeTitle.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if tab == .projects && !library.projects.isEmpty {
+                if !selecting { arrangeMenu.flatMenu().labelStyle(.iconOnly).frame(width: 40, height: 40).gloss(false, in: .circle).help("Sort, filter and view") }
+                Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton()
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 12).frame(maxWidth: tab == .batch || tab == .profile ? 760 : 1040).frame(maxWidth: .infinity)
+    }
+
     private var arrangeMenu: some View {
         Menu {
             Picker("Sort by", systemImage: "arrow.up.arrow.down", selection: $sort) {
@@ -519,6 +595,7 @@ struct HomeView: View {
                 Menu { actions(project) } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 48, height: 60).contentShape(.rect)
                 }
+                .flatMenu()
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
             }
         }
@@ -581,6 +658,7 @@ struct HomeView: View {
                                     .frame(width: 30, height: 30).background(.black.opacity(0.6), in: .circle)
                                     .frame(width: 44, height: 44).contentShape(.rect)
                             }
+                            .flatMenu()
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .accessibilityLabel("Options for \(project.title)")
                         }

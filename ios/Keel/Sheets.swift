@@ -4,6 +4,7 @@ import SwiftUI
 struct CaptionSheet: View {
     let model: EditorModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePanel) private var closePanel
 
     var body: some View {
         NavigationStack {
@@ -39,7 +40,7 @@ struct CaptionSheet: View {
             .glassForm()
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if let closePanel { closePanel() } else { dismiss() } } } }
         }
     }
 
@@ -96,6 +97,7 @@ struct ExportSheet: View {
     let open: (Next) -> Void
     @State private var subtitles: URL?
     @State private var subtitleProblem = false
+    @State private var photosNote = ""
     @Environment(\.dismiss) private var dismiss
     @AppStorage("export4K") private var large = false
 
@@ -103,7 +105,7 @@ struct ExportSheet: View {
         ScrollView { VStack(spacing: 18) {
             switch model.export {
             case .idle:
-                title("Save your video", "\(clock(model.cutLength)) long, as an MP4 in Photos.")
+                title("Save your video", "\(clock(model.cutLength)) long, as an MP4\(onMac ? "" : " in Photos").")
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
@@ -127,6 +129,16 @@ struct ExportSheet: View {
                 title("Saving your video", "Keep CapAI open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
                 Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
+            case .done(let url, _) where onMac:
+                Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
+                title("Your video is ready", "\(clock(model.cutLength)) long. Choose where to keep it.")
+                SaveToFolder(url: url) { model.markExported() }
+                HStack(spacing: 12) {
+                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "CapAI can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }.plainButton()
+                }
+                if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
+                Button("Done") { dismiss() }.frame(minHeight: 44)
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",

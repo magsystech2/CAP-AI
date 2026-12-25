@@ -134,7 +134,9 @@ struct CameraView: View {
     /// Shown in the shape it is filmed in, so nothing in the film was out of sight.
     private var picture: some View {
         GeometryReader { box in
-            let size = CGSize(width: box.size.width, height: min(box.size.height, box.size.width * 16 / 9))
+            // A Mac's camera films wide, an iPhone's tall.
+            let size = onMac ? CGSize(width: min(box.size.width, box.size.height * 16 / 9), height: min(box.size.height, box.size.width * 9 / 16))
+                : CGSize(width: box.size.width, height: min(box.size.height, box.size.width * 16 / 9))
             CameraPreview(camera: camera) { place, point, locked in
                 guard state != .starting else { return }
                 camera.focus(point, locked: locked)
@@ -157,6 +159,7 @@ struct CameraView: View {
             .clipShape(.rect(cornerRadius: 28))
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) { if duo != nil { smallPicture(size) } }
+            .frame(maxWidth: .infinity, maxHeight: onMac ? .infinity : nil)
         }
         .ignoresSafeArea()
     }
@@ -264,7 +267,7 @@ struct CameraView: View {
             bottom
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 16).padding(.vertical, onMac ? 12 : 0)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
@@ -310,6 +313,7 @@ struct CameraView: View {
                 Image(systemName: "timer").railIcon(delay > 0)
                     .overlay(alignment: .bottomTrailing) { if delay > 0 { Text("\(delay)").font(.caption2.bold()).foregroundStyle(.white).shadow(radius: 2).padding(6) } }
             }
+            .flatMenu()
             .accessibilityLabel("Timer, \(delay == 0 ? "off" : "\(delay) seconds")")
             tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }
             tool("Grid", "grid", on: grid) { grid.toggle() }.accessibilityAddTraits(grid ? .isSelected : [])
@@ -558,7 +562,7 @@ struct CameraView: View {
         if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(Part(url: safe, length: length)) }
         else {
             if let url { try? FileManager.default.removeItem(at: url) }
-            notice = parts.isEmpty ? "Check that your iPhone has free space, then try again." : "The parts before it are safe. Check that your iPhone has free space, then film it again."
+            notice = parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
         }
         state = .ready
     }

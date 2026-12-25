@@ -53,7 +53,8 @@ struct WorkspaceBar: View {
         }.padding(5)
             .controlSurface(.regular.tint(Color.glaze).interactive(), in: .capsule)
             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.08), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1).allowsHitTesting(false) }
-            .padding(.horizontal, 20).padding(.bottom, 4)
+            .frame(maxWidth: onMac ? 560 : .infinity)
+            .padding(.horizontal, 20).padding(.bottom, onMac ? 14 : 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -189,7 +190,7 @@ struct PreferencesView: View {
     var body: some View {
         List {
             Section {
-                Picker("Appearance", selection: $look) { ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                Picker("Appearance", selection: $look) { ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) } }
                     .pickerStyle(.segmented).labelsHidden().padding(.vertical, 4)
             } header: { Text("Appearance").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
@@ -202,7 +203,7 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.navigationLink)
                 Button("Replay introduction", action: replay)
-            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this iPhone can't read it, CapAI still cuts the pauses.").foregroundStyle(Color.muted) }
+            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, CapAI still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             MembershipSection()
             Section {
@@ -218,11 +219,11 @@ struct PreferencesView: View {
                     }
                 }
                 if library.projects.isEmpty { Text("No projects yet") }
-            } header: { Text("Project storage on this iPhone").foregroundStyle(Color.muted) }
+            } header: { Text("Project storage on this \(thisDevice)").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
+        .scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }
@@ -240,7 +241,7 @@ private struct AcknowledgementsView: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DDColor").font(.headline)
-                    Text("Colorize runs DDColor-tiny on this iPhone. Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Colorize runs DDColor-tiny on this \(thisDevice). Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
