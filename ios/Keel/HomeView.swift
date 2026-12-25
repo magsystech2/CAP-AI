@@ -453,7 +453,7 @@ struct HomeView: View {
 
     private func recentCover(_ project: Project) -> some View {
         Button { opening = nil; path = [project.id] } label: {
-            Color.ink.frame(height: 180)
+            Color.ink.frame(height: onMac ? 180 : 150)
                 .overlay {
                     if let image = UIImage(contentsOfFile: library.poster(project).path) {
                         Image(uiImage: image).resizable().scaledToFill()
@@ -462,11 +462,11 @@ struct HomeView: View {
                 .overlay { LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom) }
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(project.title).font(.title3.bold()).lineLimit(1)
+                        Text(project.title).font(onMac ? .title3.bold() : .headline).lineLimit(1).minimumScaleFactor(0.8)
                         Text("\(project.created.formatted(.relative(presentation: .named)))  ·  \(clock(project.plan.length))")
-                            .font(.subheadline.monospacedDigit())
+                            .font((onMac ? Font.subheadline : .footnote).monospacedDigit())
                     }
-                    .foregroundStyle(.white).padding(18)
+                    .foregroundStyle(.white).padding(onMac ? 18 : 14)
                 }
                 .framed()
         }
@@ -489,17 +489,19 @@ struct HomeView: View {
                     autoCard
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
-                        choice(.manual, "slider.horizontal.3", "Manual edit", "Trim and arrange", Color.ink)
-                        choice(.describe, "sparkles", "Describe", "Ask CapAI", Color.brass)
+                        choice(.manual, "slider.horizontal.3", "Manual edit", Color.ink)
+                        choice(.describe, "sparkles", "Describe", Color.brass)
                     }
-                    shortcuts.padding(.top, 6)
                 }
                 .padding(.horizontal, 20)
                 if !library.queue.isEmpty { jobs.padding(.horizontal, 20) }
                 if !library.projects.isEmpty {
-                    VStack(spacing: 12) {
-                        heading("Recent projects", "See all projects") { tab = .projects }
-                        ForEach(library.projects.prefix(2)) { entry($0).padding(.horizontal, 20) }
+                    VStack(spacing: 8) {
+                        heading("Recent", "See all projects") { tab = .projects }
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 12) { ForEach(library.projects.prefix(6)) { recentCover($0).frame(width: textSize.isAccessibilitySize ? 300 : 210) } }.scrollTargetLayout()
+                        }
+                        .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }
                 }
                 templateRow
@@ -556,38 +558,17 @@ struct HomeView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func choice(_ kind: Intent, _ symbol: String, _ title: String, _ detail: String, _ tint: Color) -> some View {
+    private func choice(_ kind: Intent, _ symbol: String, _ title: String, _ tint: Color) -> some View {
         Button { add(kind) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(tint).frame(minHeight: 30).padding(.bottom, 6).accessibilityHidden(true)
-                Text(title).font(.headline).foregroundStyle(Color.ink)
-                Text(detail).font(.footnote).foregroundStyle(Color.ink.opacity(0.72))
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.title3.weight(.medium)).foregroundStyle(tint).accessibilityHidden(true)
+                Text(title).font(.headline).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
             }
-            .multilineTextAlignment(.leading).padding(16).frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
+            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 68)
             .gloss(false, in: .rect(cornerRadius: 24)).contentShape(.rect(cornerRadius: 24))
         }
         .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine).accessibilityHint(kind.detail)
-    }
-
-    private var shortcuts: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
-            shortcut("Teleprompter", AppTool.teleprompter.symbol) { film(script: true) }
-            shortcut("Captions", AppTool.captions.symbol) { choosing = .captions }
-            shortcut("Cover", "photo") { choosing = .cover }
-            shortcut("Shorts", AppTool.shorts.symbol) { choosing = .shorts }
-        }
-    }
-
-    private func shortcut(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            VStack(spacing: 6) {
-                Image(systemName: symbol).font(.title3.weight(.medium)).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 50).gloss(false, in: .rect(cornerRadius: 18))
-                Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .foregroundStyle(Color.ink).contentShape(.rect).accessibilityElement(children: .combine)
-        }
-        .buttonStyle(SinkButton())
     }
 
     private var templateRow: some View {
@@ -973,7 +954,7 @@ private struct DuskFace: View {
         let shape = RoundedRectangle(cornerRadius: 28)
         shape.fill(LinearGradient.dusk)
             .shadow(color: Color(red: 0.30, green: 0.10, blue: 0.14).opacity(0.24), radius: sunk ? 4 : 12, y: sunk ? 2 : 5)
-            .overlay { shape.inset(by: 1).fill(Shine.across(0.20)) }
+            .overlay { Sheen(0.24, in: shape) }
             .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.60), .white.opacity(0.08), .white.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
     }
 }

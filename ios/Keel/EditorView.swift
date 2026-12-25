@@ -15,6 +15,9 @@ struct EditorView: View {
     @State private var fullScreen = false
     @State private var afterExport: ExportSheet.Next?
     @AppStorage("hint.words") private var knowsWords = false
+    @AppStorage("hint.film") private var knowsFilm = false
+    @State private var showsMore = false
+    @State private var afterMore: (() -> Void)?
 
     /// What the person came for. It counts until that screen closes.
     @State private var start: EditorStart?
@@ -221,7 +224,7 @@ struct EditorView: View {
             }
             .foregroundStyle(on ? Color.brass : Color.ink)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background { if on { RoundedRectangle(cornerRadius: 12).fill(Color.chosen).overlay { RoundedRectangle(cornerRadius: 12).fill(Shine.across(0.22)) } } }.contentShape(.rect)
+            .background { if on { RoundedRectangle(cornerRadius: 12).fill(Color.chosen).overlay { Sheen(0.26, in: RoundedRectangle(cornerRadius: 12)) } } }.contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -335,42 +338,89 @@ struct EditorView: View {
         }
     }
 
+    /// The few things used most, always in the same place. The rest are one tap away.
     private var tools: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                if byHand {
-                    Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
-                    Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
-                }
-                if model.project.deferredSpeech != true && model.project.template == nil {
-                    Button { model.pause(); comparing = true } label: {
-                        ToolTile(title: "Compare", symbol: "rectangle.stack")
-                    }.buttonStyle(.plain).accessibilityLabel("Compare three cuts")
-                    if byHand { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
-                }
-                ForEach(Tool.allCases) { item in
-                    Button { tool = item } label: {
-                        ToolTile(title: item.rawValue.capitalized, symbol: item.icon, tint: item == .studio ? .brass : .ink)
-                    }
-                    .buttonStyle(.plain)
-                }
-                Button { model.pause(); showsCover = true } label: { ToolTile(title: "Cover", symbol: "photo.badge.plus") }.buttonStyle(.plain)
+        HStack(spacing: 0) {
+            if byHand {
+                tile("Split", "square.split.2x1") { model.split(); knowsFilm = true }.disabled(!model.canSplit)
+                tile("Remove", "trash") { model.removeScene() }.disabled(model.removableScene == nil)
+            } else {
+                tile("Captions", Tool.captions.icon) { tool = .captions }
+                tile("Look", Tool.look.icon) { tool = .look }
             }
+            tile("Text", Tool.text.icon) { tool = .text }
+            tile("Sound", Tool.sound.icon) { tool = .sound }
+            tile("More", "square.grid.2x2") { model.pause(); showsMore = true }
         }
-        .contentMargins(.horizontal, 10, for: .scrollContent)
         .foregroundStyle(Color.ink)
-        .padding(.vertical, 5)
-        .clipShape(.rect(cornerRadius: 30))
-        .controlSurface(.regular.tint(Color.glaze), in: .rect(cornerRadius: 30))
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .gloss(false, in: .rect(cornerRadius: 30))
         .padding(.horizontal, 12).padding(.top, 6)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .sheet(isPresented: $showsMore, onDismiss: { afterMore?(); afterMore = nil }) { moreTools }
+    }
+
+    private func tile(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { ToolTile(title: title, symbol: symbol).frame(maxWidth: .infinity) }.buttonStyle(.plain)
+    }
+
+    private var moreTools: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("More tools").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { showsMore = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
+                    }
+                    .buttonStyle(SinkButton()).accessibilityLabel("Close")
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 16) {
+                    ForEach([Tool.studio, .captions, .look, .scenes, .length, .brief].filter { byHand || ![.captions, .look].contains($0) }) { item in
+                        more(item.rawValue.capitalized, item.icon) { tool = item }
+                    }
+                    more("Cover", "photo.badge.plus") { showsCover = true }
+                    if model.project.deferredSpeech != true && model.project.template == nil {
+                        more("Compare", "rectangle.split.3x1") { comparing = true }
+                        tightness { moreFace("Pauses", "scissors") }
+                    }
+                }
+            }
+            .foregroundStyle(Color.ink).padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize).dimSheet()
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .presentationDetents([.medium, .large])
+    }
+
+    /// Opens once this sheet has gone, since two can't show at once.
+    private func more(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button { afterMore = act; showsMore = false } label: { moreFace(title, symbol) }.buttonStyle(SinkButton())
+    }
+
+    private func moreFace(_ title: String, _ symbol: String) -> some View {
+        VStack(spacing: 7) {
+            Image(systemName: symbol).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 62).gloss(false, in: .rect(cornerRadius: 20))
+            Text(title).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .foregroundStyle(Color.ink).contentShape(.rect).accessibilityElement(children: .combine)
     }
 
     private var player: some View {
         Group {
             if byHand { Color.clear.frame(maxHeight: .infinity) }
             else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.32 } }
-        }.overlay { screen }.padding(.vertical, 4)
+        }.overlay {
+            screen.overlay(alignment: .bottomTrailing) {
+                if model.placing == nil {
+                    Button { fullScreen = true } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote.weight(.bold)).foregroundStyle(.white)
+                            .frame(width: 34, height: 34).background(.black.opacity(0.55), in: .circle).frame(width: 48, height: 48).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Full screen")
+                }
+            }
+        }.padding(.vertical, 4)
     }
 
     private var screen: some View {
@@ -432,28 +482,24 @@ struct EditorView: View {
         GlassEffectContainer(spacing: 6) {
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
-                        .controlSurface(.regular.interactive(), in: .circle)
                     playbackTime
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.toggle() } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .font(.title2).contentTransition(.symbolEffect(.replace))
-                        .frame(width: 54, height: 54).contentShape(.circle)
+                        .foregroundStyle(Color.onIvory).frame(width: 58, height: 58).polished(.ivory, in: .circle).contentShape(.circle)
                 }
                 .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-                .controlSurface(.regular.interactive(), in: .circle)
                 HStack(spacing: 0) {
                     icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
                     icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
                 }
-                .padding(.horizontal, 4).controlSurface(.regular.interactive(), in: .capsule)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .buttonStyle(.plain).foregroundStyle(Color.ink)
-        .padding(.horizontal, 16).padding(.vertical, 6)
+        .padding(.horizontal, 20).padding(.vertical, 6)
     }
 
     private var hasVisibleLanes: Bool {
@@ -467,7 +513,7 @@ struct EditorView: View {
             model.placing = id
         }, openSound: {
             if onMac { openTool(.sound) } else { tool = .sound }
-        }, tall: onMac ? hasVisibleLanes : byHand, addText: {
+        }, tall: hasVisibleLanes && (onMac || byHand), roomy: byHand, addText: {
             if onMac { openTool(.text) } else { model.pause(); tool = .text }
         }, fit: fitFilm)
     }
@@ -484,24 +530,23 @@ struct EditorView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private var handHint: some View {
-        Text(model.project.template != nil ? "Tap Text to change the words, or Scenes to reorder the pictures." : "Split before and after a part, then remove it. Tap a number on the film to put that cut back.")
+    @ViewBuilder private var handHint: some View {
+        if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to change the words, or Scenes to reorder the pictures." : "Slide the film to a spot, then tap Split.")
             .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
     }
 
     private struct ToolTile: View {
         let title: String
         let symbol: String
-        var tint = Color.ink
         @Environment(\.isEnabled) private var on
         var body: some View {
             VStack(spacing: 5) {
-                Image(systemName: symbol).font(.title3.weight(.medium)).frame(height: 24).foregroundStyle(tint)
+                Image(systemName: symbol).font(.title3.weight(.medium)).frame(height: 24)
                 Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .opacity(on ? 1 : 0.4)
-            .padding(.horizontal, 5).frame(minWidth: 68, minHeight: 60).contentShape(.rect)
+            .padding(.horizontal, 5).frame(minWidth: 58, minHeight: 58).contentShape(.rect)
             .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
         }
     }

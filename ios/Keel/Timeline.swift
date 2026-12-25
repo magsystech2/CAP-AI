@@ -11,10 +11,12 @@ struct Timeline: View {
     let openSound: () -> Void
     /// Taller film with a lane each for sound and text, for editing by hand.
     var tall = false
+    /// Taller film alone, before there is any sound or text.
+    var roomy = false
     var addText: () -> Void = {}
     /// Changes when the whole video should come back into view.
     var fit = 0
-    private var film: Double { onMac ? 64 : tall ? 76 : 56 }
+    private var film: Double { onMac ? 64 : tall || roomy ? 76 : 56 }
     private var step: Double { tall ? 42 : 28 }
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
