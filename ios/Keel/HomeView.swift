@@ -399,7 +399,7 @@ struct HomeView: View {
                     Button(action: openFromFinder) {
                         Label("Import video", systemImage: "square.and.arrow.down")
                             .font(.headline).foregroundStyle(Color.onIvory)
-                            .padding(.horizontal, 20).frame(height: 44).background(Color.ivory, in: .capsule)
+                            .padding(.horizontal, 20).frame(height: 44).polished(.ivory, in: .capsule)
                     }
                     .buttonStyle(.plain).disabled(!canStart).help("Open in Manual edit (⌘O)")
                 }
@@ -445,9 +445,9 @@ struct HomeView: View {
                 Image(systemName: "arrow.right").foregroundStyle(Color.muted).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 104).contentShape(.rect)
+            .frame(maxWidth: .infinity, minHeight: 104).gloss(false, in: .rect(cornerRadius: 22)).contentShape(.rect(cornerRadius: 22))
         }
-        .buttonStyle(.plain).controlSurface(.regular.interactive(), in: .rect(cornerRadius: 22))
+        .buttonStyle(SinkButton())
         .disabled(!canStart)
     }
 
@@ -966,20 +966,15 @@ func cutLine(_ project: Project) -> String {
     project.template == nil ? cutLine(project.original.length, project.plan.length) : "\(clock(project.plan.length)), template"
 }
 
-/// The raised slab of the first button on Home.
+/// The polished face of the first button on Home.
 private struct DuskFace: View {
     @Environment(\.sunk) private var sunk
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 28)
-        ZStack {
-            shape.fill(LinearGradient(colors: [Color(red: 0.03, green: 0.03, blue: 0.06), Color(red: 0.42, green: 0.11, blue: 0.03)], startPoint: .leading, endPoint: .trailing))
-                .offset(y: 6).shadow(color: Color(red: 0.30, green: 0.10, blue: 0.14).opacity(0.40), radius: sunk ? 6 : 16, y: sunk ? 4 : 12)
-            shape.fill(LinearGradient.dusk)
-                .overlay { shape.inset(by: 1.5).fill(LinearGradient(colors: [.white.opacity(0.20), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.45))) }
-                .overlay { shape.fill(.clear.shadow(.inner(color: .black.opacity(0.40), radius: 8, y: -5))) }
-                .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1.2) }
-                .offset(y: sunk ? 4 : 0)
-        }
+        shape.fill(LinearGradient.dusk)
+            .shadow(color: Color(red: 0.30, green: 0.10, blue: 0.14).opacity(0.24), radius: sunk ? 4 : 12, y: sunk ? 2 : 5)
+            .overlay { shape.inset(by: 1).fill(Shine.across(0.20)) }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.60), .white.opacity(0.08), .white.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
     }
 }
 

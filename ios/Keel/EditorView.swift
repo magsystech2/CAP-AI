@@ -22,6 +22,7 @@ struct EditorView: View {
     @State private var byHand: Bool
     @State private var inspectorVisible: Bool
     @State private var timelineScale = 44.0
+    @State private var fitFilm = 0
 
     /// Leaves the editor where it isn't part of a stack of pages.
     private let back: (() -> Void)?
@@ -135,31 +136,94 @@ struct EditorView: View {
         }
     }
 
+    /// Every tool down the side, what it opens beside it, the picture in the middle, and the film along the bottom.
     private var desk: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             desktopHeader
-            HStack(spacing: 14) {
-                VStack(spacing: 6) {
-                    Color.black.overlay { screen }.clipShape(.rect(cornerRadius: 16))
-                    transport
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if inspectorVisible || tool != nil {
-                    inspector
-                        .frame(minWidth: 320, idealWidth: 380, maxWidth: 420, maxHeight: .infinity)
-                        .clipShape(.rect(cornerRadius: 18)).card(18)
+            HStack(spacing: 10) {
+                rail
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        if inspectorVisible || tool != nil {
+                            inspector
+                                .frame(minWidth: 310, idealWidth: 350, maxWidth: 380, maxHeight: .infinity)
+                                .clipShape(.rect(cornerRadius: 16)).card(16)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
+                        stage
+                    }
+                    VStack(spacing: 8) {
+                        desktopTools
+                        timeline
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10).card(16)
                 }
             }
-            VStack(spacing: 8) {
-                desktopTools
-                Divider()
-                timeline
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10).card(18)
         }
-        .padding(.horizontal, 18).padding(.vertical, 12)
+        .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 4)
         .foregroundStyle(Color.ink)
-        .background(Color.paper.opacity(0.84))
+        .background(Color.paper.opacity(0.72))
+    }
+
+    /// The picture floats on a quiet stage, so a tall video isn't lost in a black box.
+    private var stage: some View {
+        VStack(spacing: 0) {
+            screen.shadow(color: .black.opacity(0.28), radius: 18, y: 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
+            deskTransport
+        }
+        .background(Color.stage, in: .rect(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+    }
+
+    private var deskTransport: some View {
+        HStack(spacing: 4) {
+            Text("\(clock(model.time)) / \(clock(model.length))").font(.callout.monospacedDigit().weight(.medium)).lineLimit(1)
+                .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            icon("Back 5 seconds", "gobackward.5") { model.seek(model.time - 5) }
+            Button { model.toggle() } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Color.onIvory)
+                    .contentTransition(.symbolEffect(.replace)).frame(width: 46, height: 46).polished(.ivory, in: .circle).contentShape(.circle)
+            }
+            .accessibilityLabel(model.isPlaying ? "Pause" : "Play").help("Play or pause (Space)").padding(.horizontal, 6)
+            icon("Forward 5 seconds", "goforward.5") { model.seek(model.time + 5) }
+            icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 10)
+    }
+
+    private var rail: some View {
+        ScrollView {
+            VStack(spacing: 4) {
+                railItem(model.project.template == nil ? "Words" : "Start", model.project.template == nil ? "text.quote" : "rectangle.stack.badge.play", on: tool == nil && inspectorVisible) {
+                    if tool != nil { tool = nil; inspectorVisible = true } else { inspectorVisible.toggle() }
+                }
+                ForEach([Tool.captions, .text, .sound, .look, .scenes, .length, .brief, .studio]) { item in
+                    railItem(item.rawValue.capitalized, item.icon, on: tool == item) {
+                        if tool == item { tool = nil; inspectorVisible = false } else { openTool(item) }
+                    }
+                }
+                railItem("Cover", "photo.badge.plus", on: false) { model.pause(); showsCover = true }
+            }
+            .padding(6)
+        }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        .frame(width: 80).card(16)
+    }
+
+    private func railItem(_ title: String, _ symbol: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button { withAnimation(.snappy(duration: 0.22)) { act() } } label: {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.title3.weight(.medium)).frame(height: 22)
+                Text(title).font(.caption.weight(on ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(on ? Color.brass : Color.ink)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background { if on { RoundedRectangle(cornerRadius: 12).fill(Color.chosen).overlay { RoundedRectangle(cornerRadius: 12).fill(Shine.across(0.22)) } } }.contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var desktopHeader: some View {
@@ -184,18 +248,14 @@ struct EditorView: View {
                 if model.project.deferredSpeech != true && model.project.template == nil {
                     Button("Compare") { model.pause(); comparing = true }.help("Compare three cuts")
                 }
-                Button {
-                    if tool != nil { tool = nil; inspectorVisible = false }
-                    else { inspectorVisible.toggle() }
-                } label: {
-                    Image(systemName: "sidebar.right").frame(width: 32, height: 36).contentShape(.rect)
+                HStack(spacing: 0) {
+                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
                 }
-                .accessibilityLabel(inspectorVisible || tool != nil ? "Hide inspector" : "Show inspector")
-                .help(inspectorVisible || tool != nil ? "Hide inspector" : "Show inspector")
                 Button { model.pause(); showsExport = true } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                         .font(.headline).foregroundStyle(.white).padding(.horizontal, 20)
-                        .frame(height: 40).background(Color(red: 0.72, green: 0.23, blue: 0.05), in: .capsule)
+                        .frame(height: 40).gloss(true, in: .capsule).contentShape(.capsule)
                 }.help("Export the edited video (⌘E)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -209,7 +269,7 @@ struct EditorView: View {
         } else {
             VStack(spacing: 0) {
                 HStack {
-                    Text(model.project.template == nil ? "Transcript" : "Scenes")
+                    Text(model.project.template == nil ? "Words" : "Your template")
                         .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                 }.padding(14)
@@ -237,49 +297,30 @@ struct EditorView: View {
         tool = item
     }
 
-    private func desktopTool(_ item: Tool) -> some View {
-        Button { openTool(item) } label: {
-            Label(item.rawValue.capitalized, systemImage: item.icon)
-                .foregroundStyle(tool == item ? Color.brass : Color.ink)
-                .padding(.horizontal, 10).frame(height: 34)
-                .background(tool == item ? Color.brassSoft : .clear, in: .capsule)
-                .contentShape(.rect)
+    private var desktopTools: some View {
+        HStack(spacing: 6) {
+            filmTool("Split", "square.split.2x1", "Split at the playhead (⌘B)") { model.split() }.disabled(!model.canSplit)
+            filmTool("Remove", "trash", "Remove this part (⌘⌫)") { model.removeScene() }.disabled(model.removableScene == nil)
+            if model.project.deferredSpeech != true && model.project.template == nil {
+                tightness { filmLabel("Pauses", "scissors") }
+            }
+            Spacer(minLength: 0)
+            Button("Fit") { fitFilm += 1 }.padding(.horizontal, 12).frame(height: 32).contentShape(.rect).help("Show the whole video")
+            Image(systemName: "minus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+            // Even steps along the slider feel even to the eye.
+            Slider(value: Binding(get: { log(timelineScale) }, set: { timelineScale = exp($0) }), in: log(8)...log(240))
+                .controlSize(.small).tint(Color.brass).frame(width: 130).accessibilityLabel("Timeline zoom")
+            Image(systemName: "plus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
         }
-        .accessibilityAddTraits(tool == item ? .isSelected : [])
+        .font(.subheadline.weight(.medium)).lineLimit(1).buttonStyle(.plain)
     }
 
-    private var desktopTools: some View {
-        HStack(spacing: 10) {
-            Text("Timeline").font(.headline).accessibilityAddTraits(.isHeader)
-            Divider().frame(height: 22).padding(.horizontal, 4)
-            Button("Split", systemImage: "square.split.2x1") { model.split() }
-                .disabled(!model.canSplit).help("Split at the playhead (⌘B)")
-            Button("Remove", systemImage: "trash") { model.removeScene() }
-                .disabled(model.removableScene == nil)
-            desktopTool(.text)
-            desktopTool(.sound)
-            desktopTool(.captions)
-            Menu {
-                ForEach([Tool.look, .scenes, .length, .brief], id: \.self) { item in
-                    Button(item.rawValue.capitalized, systemImage: item.icon) { openTool(item) }
-                }
-                Button("Cover", systemImage: "photo.badge.plus") { model.pause(); showsCover = true }
-                if model.project.deferredSpeech != true && model.project.template == nil {
-                    tightness { Label("Pauses", systemImage: "scissors") }
-                }
-            } label: { Label("More", systemImage: "ellipsis.circle") }
-            .flatMenu()
-            Spacer(minLength: 0)
-            desktopTool(.studio)
-            Divider().frame(height: 20)
-            Button { timelineScale = max(8, timelineScale / 1.5) } label: {
-                Image(systemName: "minus.magnifyingglass").frame(width: 30, height: 32)
-            }.accessibilityLabel("Zoom out").help("Zoom out").disabled(timelineScale <= 8)
-            Button { timelineScale = min(240, timelineScale * 1.5) } label: {
-                Image(systemName: "plus.magnifyingglass").frame(width: 30, height: 32)
-            }.accessibilityLabel("Zoom in").help("Zoom in").disabled(timelineScale >= 240)
-        }
-        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8).buttonStyle(.plain)
+    private func filmTool(_ title: String, _ symbol: String, _ help: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { filmLabel(title, symbol) }.help(help)
+    }
+
+    private func filmLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).padding(.horizontal, 10).frame(height: 32).contentShape(.rect)
     }
 
     enum Tool: String, CaseIterable, Identifiable {
@@ -428,7 +469,7 @@ struct EditorView: View {
             if onMac { openTool(.sound) } else { tool = .sound }
         }, tall: onMac ? hasVisibleLanes : byHand, addText: {
             if onMac { openTool(.text) } else { model.pause(); tool = .text }
-        })
+        }, fit: fitFilm)
     }
 
     private var controls: some View {

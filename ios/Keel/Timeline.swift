@@ -12,6 +12,8 @@ struct Timeline: View {
     /// Taller film with a lane each for sound and text, for editing by hand.
     var tall = false
     var addText: () -> Void = {}
+    /// Changes when the whole video should come back into view.
+    var fit = 0
     private var film: Double { onMac ? 64 : tall ? 76 : 56 }
     private var step: Double { tall ? 42 : 28 }
     @State private var scaleBefore: Double?
@@ -120,6 +122,7 @@ struct Timeline: View {
                 fitted = true
                 scale = min(120, max(8, (box.size.width - 24) / model.length))
             }
+            .onChange(of: fit) { scale = min(240, max(8, (box.size.width - 24) / max(0.1, model.length))) }
         }
         .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
         .task(id: model.project.clips.map(\.file)) {
