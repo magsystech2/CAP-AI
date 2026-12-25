@@ -7,6 +7,7 @@ import SwiftUI
 struct CameraView: View {
     /// Opens the script first.
     var prompting = false
+    var photoLimit = 10
     /// Where each part goes the moment it is filmed, so nothing that happens later can lose it.
     @State var recording: Recording
     /// Gets the take, with the script it was read from.
@@ -415,7 +416,7 @@ struct CameraView: View {
             Spacer()
             Group {
                 if state == .recording || state == .counting { Color.clear } else if parts.isEmpty {
-                    PhotosPicker(selection: $picked, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) { side("photo.on.rectangle", "Photos") }
+                    PhotosPicker(selection: $picked, maxSelectionCount: photoLimit, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) { side("photo.on.rectangle", "Photos") }
                 } else {
                     Button { finish() } label: {
                         VStack(spacing: 3) {

@@ -44,7 +44,7 @@ extension Color {
     static let ivory = pair(light: rgb(0.105, 0.11, 0.16), dark: rgb(0.97, 0.957, 0.937))
     static let onIvory = pair(light: rgb(0.98, 0.97, 0.955), dark: rgb(0.07, 0.066, 0.078))
     /// The ember of the icon. An accent only: what is chosen, cut or recording. Deeper on a light page, to stay readable.
-    static let brass = pair(light: rgb(0.75, 0.25, 0.07), dark: rgb(1, 0.50, 0.27))
+    static let brass = pair(light: rgb(0.68, 0.21, 0.05), dark: rgb(1, 0.50, 0.27))
     /// Behind the chosen tab, solid enough for its orange name to read over warm pictures.
     static let chosen = pair(light: rgb(1, 0.90, 0.84, 0.88), dark: rgb(0.24, 0.12, 0.08, 0.85))
     static let brassSoft = pair(light: rgb(1, 0.50, 0.20, 0.20), dark: rgb(1, 0.50, 0.27, 0.16))
@@ -97,8 +97,18 @@ private struct Gloss<S: InsettableShape>: ViewModifier {
     let shape: S
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sunk) private var sunk
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         let light = scheme == .light, drop: CGFloat = sunk ? 1 : 4
+        if contrast == .increased {
+            content.background(strong ? Color(red: 0.63, green: 0.18, blue: 0.03) : Color.surface, in: shape)
+                .overlay { shape.strokeBorder(Color.ink, lineWidth: sunk ? 3 : 1).allowsHitTesting(false) }
+        } else {
+            glossy(content, light: light, drop: drop)
+        }
+    }
+
+    private func glossy(_ content: Content, light: Bool, drop: CGFloat) -> some View {
         content.offset(y: sunk ? 3 : 0).background {
             ZStack {
                 // The side of the button, seen under its face.
@@ -128,8 +138,9 @@ extension EnvironmentValues {
 
 /// For buttons that draw their own face: it sinks while held.
 struct SinkButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.environment(\.sunk, configuration.isPressed).animation(.snappy(duration: 0.15), value: configuration.isPressed)
+        configuration.label.environment(\.sunk, configuration.isPressed && !still).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 

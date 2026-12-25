@@ -35,6 +35,7 @@ struct HomeView: View {
     @State private var selecting = false
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var renaming: Project?
     @State private var newName = ""
@@ -90,7 +91,7 @@ struct HomeView: View {
                 if tab == .projects && !library.projects.isEmpty {
                     if !selecting { ToolbarItem(placement: .primaryAction) { arrangeMenu } }
                     ToolbarItem(placement: .primaryAction) {
-                        Button(selecting ? "Done" : "Select") { withAnimation { selecting.toggle() }; chosen = []; search = "" }
+                        Button(selecting ? "Done" : "Select") { withAnimation(reduceMotion ? nil : .default) { selecting.toggle() }; chosen = []; search = "" }
                     }
                 }
             }
@@ -146,8 +147,8 @@ struct HomeView: View {
         .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
             AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
         }
-        .fullScreenCover(isPresented: $filming, onDismiss: { library.findRecordings(); afterFilming?(); afterFilming = nil }) { [prompting] in // captured, or the cover opens with the old value
-            CameraView(prompting: prompting, recording: library.shelf.start()) { take in
+        .fullScreenCover(isPresented: $filming, onDismiss: { library.findRecordings(); afterFilming?(); afterFilming = nil }) { [prompting, intent, pending] in // captured, or the cover opens with the old value
+            CameraView(prompting: prompting, photoLimit: intent.photoLimit(for: pending), recording: library.shelf.start()) { take in
                 afterFilming = { finish(take) }
             } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
         }
@@ -210,7 +211,8 @@ struct HomeView: View {
     }
 
     private func take(_ items: [PhotosPickerItem]) {
-        if items.count == 1 { start(PickedVideo.load(items[0])) }
+        guard let first = items.first else { return }
+        if items.count == 1 { start(PickedVideo.load(first)) }
         else {
             batch = items.enumerated().map { ImportClip(name: "Clip \($0.offset + 1)", item: $0.element) }
             arranging = true
@@ -293,7 +295,7 @@ struct HomeView: View {
             Spacer(minLength: 0)
             Group {
                 HStack(spacing: 8) {
-                    Button { withAnimation(.easeInOut(duration: 0.3)) { look = scheme == .dark ? .light : .dark } } label: {
+                    Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { look = scheme == .dark ? .light : .dark } } label: {
                         Image(systemName: scheme == .dark ? "sun.max" : "moon").font(.body.weight(.medium)).contentTransition(.symbolEffect(.replace))
                             .frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
                     }
@@ -681,7 +683,7 @@ struct HomeView: View {
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Menu {
-                Button("Smart Bulk Studio", systemImage: "rectangle.split.3x1") { exportingBatch = true }
+                Button("Batch export", systemImage: "rectangle.split.3x1") { exportingBatch = true }
                 Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
