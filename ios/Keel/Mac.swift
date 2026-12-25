@@ -80,6 +80,11 @@ extension View {
         if onMac { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) } else { self }
     }
 
+    /// A short sheet that shows everything at once, on a solid page.
+    @ViewBuilder func fitsMac(height: CGFloat) -> some View {
+        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.paper) } else { self }
+    }
+
     /// Keeps a page from stretching across a wide window.
     @ViewBuilder func readable(_ width: CGFloat) -> some View {
         if onMac { frame(maxWidth: width).frame(maxWidth: .infinity) } else { self }
@@ -156,6 +161,28 @@ struct ScrollPan: UIGestureRecognizerRepresentable {
         switch pan.state {
         case .began, .changed: moved(abs(move.x) > abs(move.y) ? move.x : move.y, pan.state == .began)
         case .ended, .cancelled, .failed: ended()
+        default: break
+        }
+    }
+}
+
+/// A two-finger swipe either way, with how far it was heading when the fingers left.
+struct ScrollSwipe: UIGestureRecognizerRepresentable {
+    let moved: (CGSize) -> Void
+    let ended: (CGSize, CGSize) -> Void
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.allowedScrollTypesMask = .all
+        pan.allowedTouchTypes = []
+        return pan
+    }
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let at = pan.translation(in: pan.view), speed = pan.velocity(in: pan.view)
+        let move = CGSize(width: at.x, height: at.y)
+        switch pan.state {
+        case .began, .changed: moved(move)
+        case .ended: ended(move, CGSize(width: at.x + speed.x * 0.2, height: at.y + speed.y * 0.2))
+        case .cancelled, .failed: ended(.zero, .zero)
         default: break
         }
     }

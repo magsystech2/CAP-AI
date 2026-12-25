@@ -127,12 +127,11 @@ struct TemplatesSheet: View {
         NavigationLink(value: Step.look(template, Template.allCases)) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(template.title).font(.display(.largeTitle))
-                Text(template.detail).font(.subheadline).opacity(0.9).multilineTextAlignment(.leading)
                 Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
                     .foregroundStyle(.white).gloss(true, in: .capsule).padding(.top, 10)
             }
             .foregroundStyle(.white).padding(20).environment(\.colorScheme, .dark)
-            .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: 300, alignment: .bottomLeading)
             .background {
                 LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
                     .background {
@@ -172,19 +171,10 @@ struct TemplatesSheet: View {
                 NavigationLink(value: Step.look(template, templates)) {
                     VStack(alignment: .leading, spacing: 8) {
                         TemplatePreview(template: template, corner: 0)
-                            .overlay(alignment: .bottom) {
-                                HStack {
-                                    Label(template.count, systemImage: "photo")
-                                    Spacer(minLength: 4)
-                                    Text("\(template.seconds)s").monospacedDigit()
-                                }
-                                .font(.caption.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6).padding(12).padding(.top, 34)
-                                .background { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom) }
-                            }
                             .framed(22)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(template.title).font(.headline).foregroundStyle(Color.ink)
-                            Text(template.detail).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.leading)
+                            Text(template.count).font(.footnote).foregroundStyle(Color.muted)
                         }
                     }
                     .contentShape(.rect).accessibilityElement(children: .combine)
@@ -219,6 +209,7 @@ private struct TemplateViewer: View {
     @State private var dragging = false
     /// The dark band under the video. The button sits in its middle and the title stays on the picture.
     @State private var below: CGFloat = 0
+    @State private var room = CGSize.zero
 
     init(first: Template, all: [Template], fill: @escaping (Template, [PhotosPickerItem]) -> Void) {
         self.all = all
@@ -232,9 +223,47 @@ private struct TemplateViewer: View {
     /// The arrow keys do on a Mac what a swipe does on an iPhone.
     private var arrows: some View {
         ForEach([(KeyEquivalent.leftArrow, -1), (.upArrow, -1), (.rightArrow, 1), (.downArrow, 1)], id: \.0.character) { key, step in
-            Button("") { let at = place - 1 + step; if all.indices.contains(at) { withAnimation(.snappy(duration: 0.3)) { now = all[at] } } }
+            Button("") { go(step) }
                 .keyboardShortcut(key, modifiers: []).opacity(0).accessibilityHidden(true)
         }
+    }
+
+    /// Slides to the one before or after.
+    private func go(_ step: Int) {
+        let at = place - 1 + step
+        guard all.indices.contains(at) else { return }
+        (upright, now) = (false, all[at])
+        pull = CGFloat(step) * room.width
+        withAnimation(.snappy(duration: 0.3)) { pull = 0 }
+    }
+
+    /// Someone with a mouse can't swipe, so a Mac shows where to click.
+    private func turn(_ step: Int, _ symbol: String, _ label: String) -> some View {
+        let ends = !all.indices.contains(place - 1 + step)
+        return Button { go(step) } label: {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white).frame(width: 52, height: 52)
+                .glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
+        }
+        .buttonStyle(.plain).disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
+    }
+
+    private func follow(_ move: CGSize) {
+        if !dragging { (dragging, upright) = (true, abs(move.height) > abs(move.width)) }
+        let along = upright ? move.height : move.width
+        // Past the first or last there is only a little give.
+        pull = (place == 1 && along > 0) || (place == all.count && along < 0) ? along / 4 : along
+    }
+
+    private func settle(_ move: CGSize, thrown: CGSize, enough: CGFloat? = nil) {
+        let along = upright ? move.height : move.width, thrown = upright ? thrown.height : thrown.width
+        let length = upright ? room.height : room.width, at = place - 1 + (thrown < 0 ? 1 : -1)
+        if abs(thrown) > enough ?? length * 0.35, along * thrown > 0, all.indices.contains(at) {
+            // The next one takes over where it is, then slides the rest of the way.
+            now = all[at]
+            pull += thrown < 0 ? length : -length
+        }
+        dragging = false
+        withAnimation(.snappy(duration: 0.3)) { pull = 0 }
     }
 
     var body: some View {
@@ -258,25 +287,10 @@ private struct TemplateViewer: View {
             .frame(width: size.width, height: size.height, alignment: .top)
             .clipped().contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 12)
-                .onChanged { drag in
-                    if !dragging { (dragging, upright) = (true, abs(drag.translation.height) > abs(drag.translation.width)) }
-                    let along = upright ? drag.translation.height : drag.translation.width
-                    // Past the first or last there is only a little give.
-                    pull = (place == 1 && along > 0) || (place == all.count && along < 0) ? along / 4 : along
-                }
-                .onEnded { drag in
-                    let along = upright ? drag.translation.height : drag.translation.width
-                    let thrown = upright ? drag.predictedEndTranslation.height : drag.predictedEndTranslation.width
-                    let length = upright ? size.height : size.width, at = place - 1 + (thrown < 0 ? 1 : -1)
-                    if abs(thrown) > length * 0.35, along * thrown > 0, all.indices.contains(at) {
-                        // The next one takes over where it is, then slides the rest of the way.
-                        now = all[at]
-                        pull += thrown < 0 ? length : -length
-                    }
-                    dragging = false
-                    withAnimation(.snappy(duration: 0.3)) { pull = 0 }
-                })
+                .onChanged { follow($0.translation) }
+                .onEnded { settle($0.translation, thrown: $0.predictedEndTranslation) })
             .ignoresSafeArea()
+            .onChange(of: size, initial: true) { room = size }
         }
         .background { if onMac { arrows } }
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
@@ -284,6 +298,14 @@ private struct TemplateViewer: View {
         // Keeps the counter readable over a bright picture.
         .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
         .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
+        .overlay {
+            if onMac {
+                HStack { turn(-1, "chevron.left", "Previous template"); Spacer(); turn(1, "chevron.right", "Next template") }
+                    .frame(maxWidth: 760).padding(.horizontal, 24).environment(\.colorScheme, .dark)
+            }
+        }
+        // Two fingers on a trackpad.
+        .gesture(ScrollSwipe(moved: follow) { settle($0, thrown: $1, enough: 120) })
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).shadow(radius: 3) } }
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -300,13 +322,8 @@ private struct TemplateViewer: View {
         VStack(alignment: .leading, spacing: max(14, below / 2 - 27 + 12)) {
             HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(now.title).font(.display(.title3))
-                Text(now.detail).font(.subheadline)
-                HStack(spacing: 14) {
-                    Label("\(now.seconds) sec", systemImage: "clock")
-                    Label(now.count, systemImage: "photo.stack")
-                }
-                .font(.footnote.weight(.semibold)).opacity(0.85).padding(.top, 2)
+                Text(now.title).font(.display(.title))
+                Text("\(now.count), \(now.seconds) seconds").font(.subheadline).opacity(0.9)
             }
             .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
             .accessibilityElement(children: .combine)
@@ -317,11 +334,8 @@ private struct TemplateViewer: View {
             }
                 Spacer(minLength: 0)
                 Button { saved.toggle(now) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title2.weight(.semibold)).contentTransition(.symbolEffect(.replace))
-                        Text(saved.has(now) ? "Saved" : "Save").font(.caption.weight(.semibold))
-                    }
-                    .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4).frame(minWidth: 52, minHeight: 56).contentShape(.rect)
+                    Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
                 }
                 .buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")

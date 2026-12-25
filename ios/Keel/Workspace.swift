@@ -69,8 +69,7 @@ private struct GlassBead: View {
             .overlay(alignment: .top) { Ellipse().fill(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0)], startPoint: .top, endPoint: .bottom)).frame(width: 40, height: 24).blur(radius: 1.5).padding(.top, 2) }
             .overlay { Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.12), .white.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
             .overlay { Circle().fill(.clear.shadow(.inner(color: Color(red: 0.45, green: 0.10, blue: 0).opacity(0.45), radius: 5, y: -4))) }
-            .background { Circle().fill(Color(red: 0.50, green: 0.13, blue: 0.02)).offset(y: 3) }
-            .shadow(color: Color(red: 0.95, green: 0.42, blue: 0.14).opacity(0.45), radius: 10, y: 5)
+            .shadow(color: Color(red: 0.95, green: 0.42, blue: 0.14).opacity(0.32), radius: 7, y: 3)
     }
 }
 

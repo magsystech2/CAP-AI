@@ -2,7 +2,8 @@ import AVFoundation
 import KeelCore
 import SwiftUI
 
-/// The cut as a strip of film. The white line stays put and the film slides under it. Pinch to see more or less.
+/// The cut as a strip of film. On an iPhone the white line stays put and the film slides under it.
+/// On a Mac the film stays put and the line moves, until the film is wider than the window. Pinch to see more or less.
 struct Timeline: View {
     let model: EditorModel
     @Binding var scale: Double // points per second
@@ -10,13 +11,27 @@ struct Timeline: View {
     let openSound: () -> Void
     /// Taller film with a lane each for sound and text, for editing by hand.
     var tall = false
+    /// Taller film alone, before there is any sound or text.
+    var roomy = false
     var addText: () -> Void = {}
-    private var film: Double { onMac ? 64 : tall ? 76 : 56 }
+    /// Changes when the whole video should come back into view.
+    var fit = 0
+    private var film: Double { onMac ? 64 : tall || roomy ? 76 : 56 }
     private var step: Double { tall ? 42 : 28 }
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
+    /// Where the film starts while it is dragged over, so it doesn't slide away under the pointer.
+    @State private var held: Double?
+    @State private var fitted = false
 
     @State private var peaks: [String: [Float]] = [:]
+
+    private func left(_ width: Double) -> Double {
+        let middle = width / 2 - model.time * scale
+        guard onMac else { return middle }
+        let edge = 12.0
+        return held ?? min(edge, max(middle, width - edge - max(model.length * scale, width - edge * 2)))
+    }
 
     private struct Shot: Identifiable { var id: Int; var clip: Int; var start: Double; var length: Double; var span: Span; var gap: Span? }
 
@@ -42,13 +57,12 @@ struct Timeline: View {
         }
     }
 
-    /// Only draw the visible time marks. The center is always the current output time.
+    /// Only draw the visible time marks.
     private var ruler: some View {
-        let position = model.time
         let duration = model.length
         let spacing = [1.0, 2, 5, 10, 15].first { $0 * scale >= 72 } ?? 15
         return GeometryReader { box in
-            let origin = box.size.width / 2 - position * scale
+            let origin = left(box.size.width)
             Canvas { context, size in
                 let first = max(0, Int(floor(-origin / (scale * spacing))))
                 let count = Int(ceil(size.width / (spacing * scale))) + 2
@@ -67,10 +81,7 @@ struct Timeline: View {
                 }
             }
             .contentShape(.rect)
-            .onTapGesture { point in
-                model.pause()
-                model.seek((point.x - origin) / scale)
-            }
+            .gesture(scrub(box.size.width))
         }
         .frame(height: 24).clipped().accessibilityHidden(true)
     }
@@ -78,7 +89,7 @@ struct Timeline: View {
     private var track: some View {
         let shots = shots, rows = tall ? 2 : (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
         return GeometryReader { box in
-            let left = box.size.width / 2 - model.time * scale
+            let left = left(box.size.width)
             ZStack(alignment: .topLeading) {
                 strip(shots, left: left).frame(height: film)
                 if model.showsCut {
@@ -89,15 +100,16 @@ struct Timeline: View {
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
                 Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
-                    .position(x: box.size.width / 2, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
+                    .position(x: left + model.time * scale, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
             .contentShape(.rect)
             .clipped()
+            .gesture(scrub(box.size.width), isEnabled: onMac)
             .gesture(DragGesture(minimumDistance: 4).onChanged { drag in
                 if dragFrom == nil { dragFrom = model.time; model.pause(); model.scrubbing = true }
                 model.seek((dragFrom ?? 0) - drag.translation.width / scale)
-            }.onEnded { _ in dragFrom = nil; model.scrubbing = false })
+            }.onEnded { _ in dragFrom = nil; model.scrubbing = false }, isEnabled: !onMac)
             .simultaneousGesture(MagnifyGesture().onChanged { pinch in
                 if scaleBefore == nil { scaleBefore = scale }
                 scale = min(240, max(8, (scaleBefore ?? 44) * pinch.magnification))
@@ -106,6 +118,13 @@ struct Timeline: View {
                 if began || dragFrom == nil { dragFrom = model.time; model.pause(); model.scrubbing = true }
                 model.seek((dragFrom ?? 0) - move / scale)
             } ended: { dragFrom = nil; model.scrubbing = false })
+            // A project opens with the whole video in view.
+            .onChange(of: onMac && !fitted && model.length > 0 && box.size.width > 100, initial: true) { _, ready in
+                guard ready else { return }
+                fitted = true
+                scale = min(120, max(8, (box.size.width - 24) / model.length))
+            }
+            .onChange(of: fit) { scale = min(240, max(8, (box.size.width - 24) / max(0.1, model.length))) }
         }
         .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
         .task(id: model.project.clips.map(\.file)) {
@@ -120,6 +139,14 @@ struct Timeline: View {
             Slider(value: Binding(get: { model.time }, set: { model.seek($0) }), in: 0...max(0.1, model.length)) { Text("Position") }
                 .accessibilityValue(clock(model.time))
         }
+    }
+
+    /// A click or a drag moves the line to the pointer.
+    private func scrub(_ width: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0).onChanged { drag in
+            if held == nil { held = left(width); model.pause(); model.scrubbing = true }
+            model.seek((drag.location.x - (held ?? 0)) / scale)
+        }.onEnded { _ in held = nil; model.scrubbing = false }
     }
 
     private func strip(_ shots: [Shot], left: Double) -> some View {
@@ -168,7 +195,7 @@ struct Timeline: View {
             Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.onIvory)
                 .padding(.horizontal, 6).padding(.vertical, 3).background(Color.brass, in: .capsule)
                 .overlay { Capsule().stroke(Color.paper, lineWidth: 1.5) }
-                .frame(minWidth: 36, minHeight: film).contentShape(.rect)
+                .frame(minWidth: onMac ? nil : 36, minHeight: onMac ? 24 : film).contentShape(.rect)
         }
         .buttonStyle(.plain)
     }

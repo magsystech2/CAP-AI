@@ -48,6 +48,8 @@ extension Color {
     static let ink = pair(light: rgb(0.105, 0.105, 0.155), dark: rgb(0.97, 0.957, 0.937))
     static let muted = pair(light: rgb(0.40, 0.385, 0.40), dark: rgb(0.68, 0.665, 0.655))
     static let hairline = pair(light: rgb(0.07, 0.06, 0.08, 0.11), dark: rgb(1, 1, 1, 0.13))
+    /// Behind the picture in the Mac editor.
+    static let stage = pair(light: rgb(0.90, 0.895, 0.925), dark: rgb(0.075, 0.072, 0.088))
     /// The one main button of a screen: ivory with dark words, or the reverse on a light page.
     static let ivory = pair(light: rgb(0.105, 0.11, 0.16), dark: rgb(0.97, 0.957, 0.937))
     static let onIvory = pair(light: rgb(0.98, 0.97, 0.955), dark: rgb(0.07, 0.066, 0.078))
@@ -74,7 +76,7 @@ extension View {
     func plainButton() -> some View { buttonStyle(GlossButton(strong: false)) }
 }
 
-/// A raised, glossy pill: light along the top edge, a side you can see, and a shadow under it.
+/// A slim, glossy pill.
 struct GlossButton: ButtonStyle {
     let strong: Bool
     func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration, strong: strong) }
@@ -96,7 +98,7 @@ struct GlossButton: ButtonStyle {
 }
 
 extension View {
-    /// The raised, shiny face of the buttons, in the app's orange or in pale glass.
+    /// The polished face of the buttons, in the app's orange or in clear glass.
     func gloss(_ strong: Bool, in shape: some InsettableShape) -> some View { modifier(Gloss(strong: strong, shape: shape)) }
 }
 
@@ -107,35 +109,54 @@ private struct Gloss<S: InsettableShape>: ViewModifier {
     @Environment(\.sunk) private var sunk
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
-        let light = scheme == .light, drop: CGFloat = sunk ? 1 : 4
         if contrast == .increased {
             content.background(strong ? Color(red: 0.63, green: 0.18, blue: 0.03) : Color.surface, in: shape)
                 .overlay { shape.strokeBorder(Color.ink, lineWidth: sunk ? 3 : 1).allowsHitTesting(false) }
         } else {
-            glossy(content, light: light, drop: drop)
+            content.background { sheet(scheme == .light) }.scaleEffect(sunk ? 0.98 : 1)
         }
     }
 
-    private func glossy(_ content: Content, light: Bool, drop: CGFloat) -> some View {
-        content.offset(y: sunk ? 3 : 0).background {
-            ZStack {
-                // The side of the button, seen under its face.
-                shape.fill(strong ? Color(red: 0.50, green: 0.13, blue: 0.02) : light ? Color(red: 0.76, green: 0.75, blue: 0.82) : Color(red: 0.03, green: 0.03, blue: 0.045))
-                    .offset(y: 4)
-                    .shadow(color: strong ? Color(red: 0.86, green: 0.32, blue: 0.10).opacity(0.38) : Color(red: 0.16, green: 0.12, blue: 0.30).opacity(light ? 0.20 : 0.6), radius: sunk ? 4 : 11, y: sunk ? 2 : 8)
-                shape.fill(face(light))
-                    .overlay { shape.inset(by: 1.5).fill(LinearGradient(colors: [.white.opacity(strong ? 0.34 : light ? 1 : 0.14), .clear], startPoint: .top, endPoint: .center)) }
-                    // Shade gathers inside the lower edge, which rounds the face off.
-                    .overlay { shape.fill(.clear.shadow(.inner(color: .black.opacity(strong ? 0.28 : light ? 0.10 : 0.35), radius: 5, y: -4))).allowsHitTesting(false) }
-                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(strong ? 0.75 : light ? 1 : 0.45), .white.opacity(light ? 0.4 : 0.06)], startPoint: .top, endPoint: .bottom), lineWidth: 1.2) }
-                    .offset(y: 4 - drop)
-            }
-        }
+    /// One thin sheet of glass: the page shows through, light lies across its upper half, and a fine bright line runs round it.
+    private func sheet(_ light: Bool) -> some View {
+        shape.fill(face(light))
+            .shadow(color: strong ? Color(red: 0.80, green: 0.28, blue: 0.08).opacity(0.26) : Color(red: 0.16, green: 0.12, blue: 0.30).opacity(light ? 0.10 : 0.35), radius: sunk ? 3 : 8, y: sunk ? 1 : 3)
+            .overlay { Sheen(strong ? 0.46 : light ? 1 : 0.26, in: shape) }
+            // Light that went through the glass and gathers at its foot.
+            .overlay { shape.inset(by: 1).fill(LinearGradient(colors: [.clear, strong ? Color(red: 1, green: 0.62, blue: 0.32).opacity(0.45) : .white.opacity(light ? 0.55 : 0.07)], startPoint: .init(x: 0.5, y: 0.62), endPoint: .bottom)) }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(strong ? 0.80 : light ? 1 : 0.50), .white.opacity(strong ? 0.15 : light ? 0.5 : 0.08), .white.opacity(strong ? 0.40 : light ? 0.9 : 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
+            .overlay { if light && !strong { shape.stroke(Color(red: 0.30, green: 0.26, blue: 0.45).opacity(0.16), lineWidth: 0.5) } }
     }
     private func face(_ light: Bool) -> LinearGradient {
-        let colors = strong ? [Color(red: 0.90, green: 0.39, blue: 0.15), Color(red: 0.74, green: 0.23, blue: 0.05)]
-            : light ? [.white, Color(red: 0.91, green: 0.91, blue: 0.95)] : [Color(red: 0.27, green: 0.26, blue: 0.31), Color(red: 0.14, green: 0.135, blue: 0.17)]
+        let colors = strong ? [Color(red: 0.90, green: 0.38, blue: 0.14), Color(red: 0.76, green: 0.24, blue: 0.05)]
+            : light ? [Color(red: 0.96, green: 0.96, blue: 1).opacity(0.46), Color(red: 0.86, green: 0.86, blue: 0.96).opacity(0.42)] : [.white.opacity(0.13), .white.opacity(0.07)]
         return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+extension View {
+    /// The same polish over one solid color.
+    func polished(_ color: Color, in shape: some InsettableShape) -> some View {
+        background {
+            shape.fill(color)
+                .overlay { Sheen(0.32, in: shape) }
+                .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
+                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+        }
+    }
+}
+
+/// The reflection that makes a surface look polished: a bright curve over its upper half, with a clean edge.
+struct Sheen<S: InsettableShape>: View {
+    let strength: Double
+    let shape: S
+    init(_ strength: Double, in shape: S) { (self.strength, self.shape) = (strength, shape) }
+    var body: some View {
+        GeometryReader { box in
+            Ellipse().fill(LinearGradient(colors: [.white.opacity(strength), .white.opacity(strength * 0.28)], startPoint: .center, endPoint: .bottom))
+                .frame(width: box.size.width * 1.7, height: box.size.height * 1.1).position(x: box.size.width / 2, y: -box.size.height * 0.06)
+        }
+        .clipShape(shape.inset(by: 1)).allowsHitTesting(false)
     }
 }
 
@@ -144,7 +165,7 @@ extension EnvironmentValues {
     @Entry var sunk = false
 }
 
-/// For buttons that draw their own face: it sinks while held.
+/// For buttons that draw their own face: it gives a little while held.
 struct SinkButton: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
