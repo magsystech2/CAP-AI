@@ -14,6 +14,8 @@ struct KeelApp: App {
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 32, weight: .bold))]
     }
 
+    @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
+
     var body: some Scene {
         WindowGroup { HomeView().sharing(library).preferredColorScheme(look.scheme).macWindow() }
             #if targetEnvironment(macCatalyst)

@@ -51,22 +51,26 @@ struct HomeView: View {
     @State private var moving: Project?
     @State private var folderName = ""
     @State private var dropping = false
+    private var arrivals: [URL] { OpenedFiles.shared.urls }
 
     var body: some View {
         // The notice takes its own room, so it never covers the buttons of the screen below it.
         VStack(spacing: 0) {
             if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
+            else if !path.isEmpty, let next = arrivals.first {
+                notice(arrivals.count == 1 ? "“\(next.lastPathComponent)” is waiting. It opens when you leave this project." : "\(arrivals.count) videos are waiting. They open when you leave this project.", "Open now", close: { OpenedFiles.shared.urls = [] }) { path = [] }
+            }
             else if path.isEmpty, let take = library.recordings.first { notice("A take you filmed isn't in a project yet. It's safe on this \(thisDevice).", "Choose") { waiting = take } }
             screen
         }
         .backdrop()
         .takesVideos($dropping, drop)
-        // "Open With" in Finder, or a video dragged onto the Dock icon.
-        .onOpenURL { url in
-            guard url.isFileURL, canStart else { return }
-            (intent, pending) = (onMac ? .manual : .auto, nil)
-            start { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value }
+        // "Open With" in Finder, or videos dragged onto the Dock icon. They wait for whatever is under way.
+        .task(id: Arrivals(count: arrivals.count, ready: canStart)) {
+            guard canStart, !arrivals.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(0.4))
+            if !Task.isCancelled { openArrivals() }
         }
         .overlay {
             if dropping && canStart {
@@ -80,6 +84,18 @@ struct HomeView: View {
 
     /// Nothing else is open or being made.
     private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+
+    private struct Arrivals: Equatable { let count: Int, ready: Bool }
+
+    private func openArrivals() {
+        let loads: [(String, Library.Load)] = arrivals.map { url in
+            (url.lastPathComponent, { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value })
+        }
+        OpenedFiles.shared.urls = []
+        (intent, pending) = (onMac ? .manual : .auto, nil)
+        if loads.count == 1 { start(loads[0].1) }
+        else { tab = .batch; library.enqueue(loads, combine: false, manual: onMac, plain: onMac) }
+    }
 
     /// One video opens in the editor. Several become a project each.
     private func drop(_ items: [PickedVideo]) -> Bool {
@@ -102,10 +118,11 @@ struct HomeView: View {
         return true
     }
 
-    private func notice(_ text: String, _ title: String, _ act: @escaping () -> Void) -> some View {
+    private func notice(_ text: String, _ title: String, close: (() -> Void)? = nil, _ act: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Text(text).frame(maxWidth: .infinity, alignment: .leading)
             Button(title, action: act).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44)
+            if let close { Button("Don't open", systemImage: "xmark", action: close).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44) }
         }
         .font(.subheadline).foregroundStyle(Color.ink)
         .padding(.horizontal, 20).padding(.vertical, 8)

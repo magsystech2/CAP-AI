@@ -29,6 +29,31 @@ extension PickedVideo {
 }
 
 /// Copies a file the person chose in Files, keeping its type.
+/// Videos opened from Finder or Files that CapAI hasn't started on yet.
+/// SwiftUI's onOpenURL passes on only one of a group, so the window's delegate collects them.
+@MainActor @Observable final class OpenedFiles {
+    static let shared = OpenedFiles()
+    var urls: [URL] = []
+
+    private func add(_ contexts: Set<UIOpenURLContext>) {
+        let new = contexts.map(\.url).filter { $0.isFileURL && !urls.contains($0) }
+        urls += new.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    final class Delegate: NSObject, UIApplicationDelegate {
+        func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+            let setup = UISceneConfiguration(name: nil, sessionRole: session.role)
+            setup.delegateClass = Window.self
+            return setup
+        }
+    }
+
+    final class Window: NSObject, UIWindowSceneDelegate {
+        func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) { OpenedFiles.shared.add(options.urlContexts) }
+        func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { OpenedFiles.shared.add(contexts) }
+    }
+}
+
 func copyIn(_ url: URL, to folder: URL) throws -> URL {
     let open = url.startAccessingSecurityScopedResource()
     defer { if open { url.stopAccessingSecurityScopedResource() } }
@@ -339,17 +364,24 @@ final class Library {
 
     // MARK: Export
 
-    /// The one finished video kept for sharing. The next export replaces it, so they don't pile up.
-    private var lastExport: URL?
+    /// The finished video each open cut keeps for sharing. Its next export replaces it, so they don't pile up,
+    /// and an export in another window leaves it alone.
+    private var kept: [UUID: URL] = [:]
+    /// Finished videos whose cut was closed. The next export clears them.
+    private var loose: [URL] = []
 
-    func export(_ project: Project, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
+    func letGo(_ owner: UUID) { if let url = kept.removeValue(forKey: owner) { loose.append(url) } }
+
+    func export(_ project: Project, for owner: UUID? = nil, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
         try Task.checkCancellation()
-        if let lastExport { ProjectStore.removeExport(lastExport) }
+        loose.forEach(ProjectStore.removeExport)
+        loose = []
+        if let owner, let old = kept.removeValue(forKey: owner) { ProjectStore.removeExport(old) }
         let url = try ProjectStore.exportURL()
-        lastExport = url
+        if let owner { kept[owner] = url }
         do {
             try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
             try Task.checkCancellation()
@@ -359,6 +391,7 @@ final class Library {
             return (url, inPhotos)
         } catch {
             ProjectStore.removeExport(url)
+            if let owner, kept[owner] == url { kept[owner] = nil }
             throw error
         }
     }
