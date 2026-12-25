@@ -207,8 +207,7 @@ final class EditorModel {
                 maker.appliesPreferredTrackTransform = true
                 maker.maximumSize = CGSize(width: 160, height: 160)
                 (maker.requestedTimeToleranceBefore, maker.requestedTimeToleranceAfter) = (CMTime(value: 1, timescale: 2), CMTime(value: 1, timescale: 2))
-                let step = max(0.75, clip.info.duration / 100)
-                let times = stride(from: step / 2, to: clip.info.duration, by: step).map { CMTime(seconds: $0, preferredTimescale: 600) }
+                let times = Filmstrip.moments(in: clip.info.duration).map { CMTime(seconds: $0, preferredTimescale: 600) }
                 for await result in maker.images(for: times) {
                     if Task.isCancelled { maker.cancelAllCGImageGeneration(); return }
                     if case .success(let asked, let image, _) = result { thumbs.append((clip.start + asked.seconds, Image(decorative: image, scale: 1))) }
