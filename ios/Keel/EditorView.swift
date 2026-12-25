@@ -151,7 +151,7 @@ struct EditorView: View {
         .foregroundStyle(Color.ink)
         .padding(.vertical, 5)
         .clipShape(.rect(cornerRadius: 30))
-        .glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 30))
+        .controlSurface(.regular.tint(Color.glaze), in: .rect(cornerRadius: 30))
         .padding(.horizontal, 12).padding(.top, 6)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
@@ -201,23 +201,48 @@ struct EditorView: View {
         }
     }
 
+    private var playbackTime: some View {
+        let elapsed = clock(model.time)
+        let total = clock(model.length)
+        return ViewThatFits(in: .horizontal) {
+            Text("\(elapsed) / \(total)").fixedSize()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(elapsed)
+                Text(total).foregroundStyle(Color.muted)
+            }
+        }
+        .font(.footnote.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playback time")
+        .accessibilityValue("\(elapsed) of \(total)")
+    }
+
     private var controls: some View {
         VStack(spacing: 4) {
-            GlassEffectContainer(spacing: 6) { HStack(spacing: 10) {
-                icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.glassEffect(.regular.interactive(), in: .circle)
-                Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
-                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+            // Equal side columns reserve space for Play even when the time wraps.
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+                            .controlSurface(.regular.interactive(), in: .circle)
+                        playbackTime
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { model.toggle() } label: {
+                        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title2).contentTransition(.symbolEffect(.replace))
+                            .frame(width: 54, height: 54).contentShape(.circle)
+                    }
+                    .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+                    .controlSurface(.regular.interactive(), in: .circle)
+                    HStack(spacing: 0) {
+                        icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+                        icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                    }
+                    .padding(.horizontal, 4).controlSurface(.regular.interactive(), in: .capsule)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 4).glassEffect(.regular.interactive(), in: .capsule)
             }
-            .overlay {
-                Button(model.isPlaying ? "Pause" : "Play", systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
-                    .labelStyle(.iconOnly).font(.title2).contentTransition(.symbolEffect(.replace)).frame(width: 54, height: 54).contentShape(.circle)
-                    .glassEffect(.regular.interactive(), in: .circle)
-            } }
             .buttonStyle(.plain).foregroundStyle(Color.ink)
             .padding(.horizontal, 16).padding(.vertical, 6)
             Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
@@ -246,7 +271,8 @@ struct EditorView: View {
                 Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .opacity(on ? 1 : 0.4)
-            .frame(width: 68, height: 60).contentShape(.rect)
+            .padding(.horizontal, 5).frame(minWidth: 68, minHeight: 60).contentShape(.rect)
+            .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
         }
     }
 
@@ -262,7 +288,9 @@ struct EditorView: View {
     }
 
     private func icon(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(name, systemImage: symbol, action: action).labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(.rect)
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(.rect)
+        }.accessibilityLabel(name)
     }
 
     private var transcript: some View {

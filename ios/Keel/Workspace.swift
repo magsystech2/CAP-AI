@@ -4,7 +4,7 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", projects = "Projects", camera = "Film", batch = "Bulk", profile = "You"
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You"
     var icon: String {
         switch self {
         case .home: "house"
@@ -21,12 +21,13 @@ struct WorkspaceBar: View {
     let busy: Bool
     let record: () -> Void
     @Namespace private var marks
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Workspace.allCases, id: \.self) { item in
                 Button {
-                    if item == .camera { record() } else { withAnimation(.snappy(duration: 0.25)) { selection = item } }
+                    if item == .camera { record() } else { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
                         Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
@@ -35,7 +36,7 @@ struct WorkspaceBar: View {
                     } else {
                         VStack(spacing: 3) {
                             Image(systemName: item.icon).symbolVariant(selection == item ? .fill : .none).font(.body.weight(.semibold)).frame(height: 24)
-                            Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1)
+                            Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background { if selection == item { Capsule().fill(Color.chosen.shadow(.inner(color: .black.opacity(0.16), radius: 3, y: 1.5))).overlay { Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.7)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }.matchedGeometryEffect(id: "tab", in: marks) } }
@@ -50,7 +51,7 @@ struct WorkspaceBar: View {
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
         }.padding(5)
-            .glassEffect(.regular.tint(Color.glaze).interactive(), in: .capsule)
+            .controlSurface(.regular.tint(Color.glaze).interactive(), in: .capsule)
             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.08), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1).allowsHitTesting(false) }
             .padding(.horizontal, 20).padding(.bottom, 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.

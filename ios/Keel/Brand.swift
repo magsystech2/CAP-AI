@@ -51,23 +51,50 @@ extension View {
     func backdrop() -> some View { background { Backdrop() } }
 }
 
+/// Preserve button boundaries when the user asks for opaque or higher-contrast controls.
+private struct ControlSurface<S: InsettableShape>: ViewModifier {
+    let glass: Glass
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        if solid || contrast == .increased {
+            content.background(Color.surface, in: shape)
+                .overlay { shape.strokeBorder(Color.muted, lineWidth: 1).allowsHitTesting(false) }
+        } else {
+            content.glassEffect(glass, in: shape)
+        }
+    }
+}
+
+extension View {
+    func controlSurface(_ glass: Glass, in shape: some InsettableShape) -> some View {
+        modifier(ControlSurface(glass: glass, shape: shape))
+    }
+}
+
 private struct Card: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
     let radius: Double
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.background { RoundedRectangle(cornerRadius: radius).fill(solid ? Color.surface : Color.frost).shadow(color: Color(red: 0.16, green: 0.12, blue: 0.30).opacity(scheme == .light ? 0.13 : 0), radius: 12, y: 7) }
+        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.16, green: 0.12, blue: 0.30).opacity(scheme == .light ? 0.13 : 0), radius: 12, y: 7) }
             // Light from above catches the upper edge.
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [Color.hairline, Color.hairline.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: contrast == .increased ? [Color.muted, Color.muted] : [Color.hairline, Color.hairline.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
     }
 }
 
 /// A quiet room with a little warm light from above.
 struct Backdrop: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Group {
-            if scheme == .light {
+            if contrast == .increased {
+                Color.paper
+            } else if scheme == .light {
                 // Peach where the light comes in, lilac across from it.
                 MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.5, 0.45], [1, 0.4], [0, 1], [0.5, 1], [1, 1]],
                              colors: [Color(red: 1, green: 0.80, blue: 0.69), Color(red: 0.98, green: 0.90, blue: 0.86), Color(red: 0.91, green: 0.90, blue: 0.96),
@@ -85,12 +112,24 @@ struct Backdrop: View {
 
 extension View {
     /// Quiets what shows through a glass sheet, so its words stay easy to read.
-    func dimSheet() -> some View { background { Color.paper.opacity(0.62).ignoresSafeArea() } }
+    func dimSheet() -> some View { background { SheetBacking() } }
+}
+
+private struct SheetBacking: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        Color.paper.opacity(solid || contrast == .increased ? 1 : 0.62).ignoresSafeArea()
+    }
 }
 
 /// What the person came to do with the next video.
 enum Intent: String, Identifiable {
     case auto, manual, describe
+
+    func photoLimit(for tool: AppTool?) -> Int {
+        self == .describe || tool != nil ? 1 : 10
+    }
     var id: Self { self }
     var title: String {
         switch self { case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe an edit" }
@@ -112,26 +151,51 @@ struct AddVideoSheet: View {
     let film: () -> Void
     let files: () -> Void
     let pick: ([PhotosPickerItem]) -> Void
-    @State private var one: [PhotosPickerItem] = []
-    @State private var many: [PhotosPickerItem] = []
+    @State private var selection: [PhotosPickerItem] = []
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
+    private var limit: Int { intent.photoLimit(for: tool) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(tool?.title ?? intent.title).font(.display(.title2)).accessibilityAddTraits(.isHeader)
-                    Text(tool?.detail ?? intent.detail).font(.subheadline).foregroundStyle(Color.muted)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tool?.title ?? intent.title).font(.display(.title2)).accessibilityAddTraits(.isHeader)
+                        Text(tool?.detail ?? intent.detail).font(.subheadline).foregroundStyle(Color.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Button { dismiss() } label: {
+                        // The circle keeps its size, so its cross does too.
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
+                            .gloss(false, in: .circle).contentShape(.circle)
+                    }
+                    .buttonStyle(SinkButton())
+                    .accessibilityLabel("Close")
                 }
-                let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-                layout {
-                    PhotosPicker(selection: $one, maxSelectionCount: 1, matching: .videos, preferredItemEncoding: .current) { tile("One video", "From Photos", "play.rectangle.fill") }
-                    if intent != .describe && tool == nil {
-                        PhotosPicker(selection: $many, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
-                            tile("Several videos", "Join up to 10, or keep apart", "square.stack.fill")
+                PhotosPicker(selection: $selection, maxSelectionCount: limit, selectionBehavior: .ordered,
+                             matching: .videos, preferredItemEncoding: .current) {
+                    // Beside its icons the largest text has no room for whole words.
+                    let big = textSize.isAccessibilitySize
+                    let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        Image(systemName: "photo.on.rectangle.angled").font(.title2).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Choose from Photos").font(.headline)
+                            Text(limit == 1 ? "Pick one video" : "Pick up to \(limit) videos").font(.subheadline)
+                        }
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        if !big {
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
                         }
                     }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white)
+                    .gloss(true, in: .rect(cornerRadius: 22))
+                    .contentShape(.rect).accessibilityElement(children: .combine)
                 }
+                .buttonStyle(SinkButton())
                 VStack(spacing: 0) {
                     row("Film a take", "video", film)
                     Divider().padding(.leading, 52)
@@ -146,31 +210,20 @@ struct AddVideoSheet: View {
         .dimSheet()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onChange(of: one) { _, items in if !items.isEmpty { pick(items) } }
-        .onChange(of: many) { _, items in if !items.isEmpty { pick(items) } }
-    }
-
-    private func tile(_ title: String, _ detail: String, _ symbol: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(.largeTitle)).foregroundStyle(Color.ink)
-                .frame(maxWidth: .infinity, minHeight: 84).background(Color.lift, in: .rect(cornerRadius: 16)).accessibilityHidden(true)
-            VStack(spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-            }
-            Spacer(minLength: 0)
+        .onChange(of: selection) { _, items in
+            if !items.isEmpty { pick(items) }
         }
-        .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity).card()
-        .contentShape(.rect).accessibilityElement(children: .combine)
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
-                Text(title).font(.body.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(Color.brass).frame(minWidth: 24).accessibilityHidden(true)
+                Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if !textSize.isAccessibilitySize {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 14).frame(minHeight: 54).contentShape(.rect)
         }
