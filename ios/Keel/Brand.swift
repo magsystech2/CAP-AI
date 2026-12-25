@@ -48,7 +48,17 @@ extension View {
         scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
     /// The soft colors behind every screen. Glass needs something to bend.
-    func backdrop() -> some View { background { Backdrop() } }
+    func backdrop() -> some View { modifier(BehindPage()) }
+}
+
+extension EnvironmentValues {
+    /// Set where one backdrop already runs behind the page and what is beside it, so their colors meet without a line.
+    @Entry var sharesBackdrop = false
+}
+
+private struct BehindPage: ViewModifier {
+    @Environment(\.sharesBackdrop) private var shared
+    func body(content: Content) -> some View { content.background { if !shared { Backdrop() } } }
 }
 
 /// Preserve button boundaries when the user asks for opaque or higher-contrast controls.

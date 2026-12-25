@@ -5,14 +5,14 @@ import SwiftUI
 /// The cut as a strip of film. The white line stays put and the film slides under it. Pinch to see more or less.
 struct Timeline: View {
     let model: EditorModel
+    @Binding var scale: Double // points per second
     let openOverlay: (UUID) -> Void
     let openSound: () -> Void
     /// Taller film with a lane each for sound and text, for editing by hand.
     var tall = false
     var addText: () -> Void = {}
-    private var film: Double { tall ? 76 : 56 }
+    private var film: Double { onMac ? 64 : tall ? 76 : 56 }
     private var step: Double { tall ? 42 : 28 }
-    @State private var scale = 44.0 // points per second
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
 
@@ -32,8 +32,52 @@ struct Timeline: View {
     }
 
     var body: some View {
+        if onMac {
+            VStack(spacing: 4) {
+                ruler
+                track
+            }
+        } else {
+            track
+        }
+    }
+
+    /// Only draw the visible time marks. The center is always the current output time.
+    private var ruler: some View {
+        let position = model.time
+        let duration = model.length
+        let spacing = [1.0, 2, 5, 10, 15].first { $0 * scale >= 72 } ?? 15
+        return GeometryReader { box in
+            let origin = box.size.width / 2 - position * scale
+            Canvas { context, size in
+                let first = max(0, Int(floor(-origin / (scale * spacing))))
+                let count = Int(ceil(size.width / (spacing * scale))) + 2
+                for index in first..<(first + count) {
+                    let at = Double(index) * spacing
+                    if at > duration { break }
+                    let x = origin + at * scale
+                    var label = context.resolve(Text(clock(at)).font(.caption.monospacedDigit()))
+                    label.shading = .color(Color.muted)
+                    context.draw(label, at: CGPoint(x: x, y: 9))
+                    for tick in 0..<4 where at + Double(tick) * spacing / 4 <= duration {
+                        let mark = x + Double(tick) * spacing * scale / 4
+                        let height: CGFloat = tick == 0 ? 7 : 3
+                        context.fill(Path(CGRect(x: mark, y: size.height - height, width: 1, height: height)), with: .color(.muted))
+                    }
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { point in
+                model.pause()
+                model.seek((point.x - origin) / scale)
+            }
+        }
+        .frame(height: 24).clipped().accessibilityHidden(true)
+    }
+
+    private var track: some View {
         let shots = shots, rows = tall ? 2 : (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
-        GeometryReader { box in
+        return GeometryReader { box in
             let left = box.size.width / 2 - model.time * scale
             ZStack(alignment: .topLeading) {
                 strip(shots, left: left).frame(height: film)
@@ -44,7 +88,7 @@ struct Timeline: View {
                     }
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
-                Capsule().fill(Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
+                Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
                     .position(x: box.size.width / 2, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)

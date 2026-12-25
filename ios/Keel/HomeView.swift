@@ -65,21 +65,21 @@ struct HomeView: View {
         // "Open With" in Finder, or a video dragged onto the Dock icon.
         .onOpenURL { url in
             guard url.isFileURL, canStart else { return }
-            (intent, pending) = (.auto, nil)
+            (intent, pending) = (onMac ? .manual : .auto, nil)
             start { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value }
         }
         .overlay {
-            if dropping {
+            if dropping && canStart {
                 RoundedRectangle(cornerRadius: 24).fill(Color.paper.opacity(0.8)).strokeBorder(Color.brass, lineWidth: 3)
                     .overlay { Label("Drop to auto cut", systemImage: "scissors").font(.display(.title2)).foregroundStyle(Color.ink) }
                     .padding(12).allowsHitTesting(false)
             }
         }
-        .focusedSceneValue(\.home, canStart ? HomeActions(open: { (intent, pending) = (.auto, nil); choosingFile = true }, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }) : nil)
+        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }) : nil)
     }
 
     /// Nothing else is open or being made.
-    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced }
+    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting }
 
     /// One video opens in the editor. Several become a project each.
     private func drop(_ urls: [URL]) {
@@ -99,7 +99,28 @@ struct HomeView: View {
         .background(Color.brassSoft, ignoresSafeAreaEdges: .top)
     }
 
+    @State private var sidebarVisible = true
+
+    private var sidebarToggle: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() }
+        } label: {
+            Image(systemName: "sidebar.left").frame(width: 36, height: 40).contentShape(.rect)
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.ink)
+        .accessibilityLabel(sidebarVisible ? "Hide sidebar" : "Show sidebar")
+        .help(sidebarVisible ? "Hide sidebar" : "Show sidebar")
+        .keyboardShortcut("s", modifiers: [.command, .control])
+    }
+
     private var pages: some View {
+        HStack(spacing: 0) {
+            if onMac && sidebarVisible { desktopSidebar }
+            pageContent.environment(\.sharesBackdrop, onMac)
+        }
+    }
+
+    private var pageContent: some View {
         NavigationStack(path: onMac ? .constant([]) : $path) {
             VStack(spacing: 0) {
                 if onMac && tab != .home { macHeader }
@@ -107,11 +128,12 @@ struct HomeView: View {
                 case .profile: PreferencesView(replay: { introduced = false })
                 case .projects: projects
                 case .batch: batchTab
-                default: home
+                default: if onMac { desktopHome } else { home }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .backdrop()
+            .containerBackground(onMac ? AnyShapeStyle(.clear) : AnyShapeStyle(.background), for: .navigation)
             .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbarVisibility(tab == .home || onMac ? .hidden : .automatic, for: .navigationBar)
@@ -125,7 +147,7 @@ struct HomeView: View {
             }
             .safeAreaBar(edge: .bottom) {
                 if selecting { manyButtons.padding(.horizontal, 20).padding(.vertical, 10) }
-                else { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
+                else if !onMac { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
             .navigationDestination(for: UUID.self) { [opening] id in
                 if let project = library.projects.first(where: { $0.id == id }) {
@@ -307,27 +329,168 @@ struct HomeView: View {
 
     // MARK: Home
 
+    // Keep the project window outside the navigation stack used by the tool panels.
+    @ViewBuilder private func projectLink<LabelContent: View>(_ project: Project, @ViewBuilder label: () -> LabelContent) -> some View {
+        if onMac {
+            Button { opening = nil; path = [project.id] } label: { label() }
+        } else {
+            NavigationLink(value: project.id) { label() }
+        }
+    }
+
+    private func openFromFinder() {
+        (intent, pending) = (.manual, nil)
+        choosingFile = true
+    }
+
+    private var desktopSidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                WaveMark(height: 22, rests: true)
+                Text("CapAI").font(.title.bold())
+            }
+            .padding(.horizontal, 12).padding(.vertical, 24)
+            sidebarRow("Home", "house", .home) { tab = .home }
+            sidebarRow("Projects", "folder", .projects) { tab = .projects }
+            sidebarRow("TrendFrame", "square.grid.2x2") { templates = TemplateChoice() }
+                .disabled(!canStart)
+            sidebarRow("Multi", "square.stack", .batch) { tab = .batch }
+            Divider().padding(.vertical, 10)
+            sidebarRow("Record", "video") { film() }.disabled(!canStart)
+            sidebarRow("All tools", "slider.horizontal.3") { showsTools = true }.disabled(!canStart)
+            Spacer(minLength: 12)
+            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }
+        }
+        .foregroundStyle(Color.ink).padding(12).frame(width: 210)
+        .controlSurface(.regular.tint(Color.glaze), in: .rect(cornerRadius: 24))
+        .padding(14)
+    }
+
+    private func sidebarRow(_ title: String, _ icon: String, _ destination: Workspace? = nil,
+                            action: @escaping () -> Void) -> some View {
+        let active = destination == tab
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
+                Text(title).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            .font(.body.weight(active ? .semibold : .medium))
+            .foregroundStyle(active ? Color.brass : Color.ink)
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var desktopHome: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 14) {
+                    sidebarToggle
+                    Text("Home").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { look = scheme == .dark ? .light : .dark } label: {
+                        Image(systemName: scheme == .dark ? "sun.max" : "moon")
+                            .frame(width: 40, height: 40).gloss(false, in: .circle)
+                    }
+                    .buttonStyle(SinkButton()).accessibilityLabel("Switch appearance")
+                    Button(action: openFromFinder) {
+                        Label("Import video", systemImage: "square.and.arrow.down")
+                            .font(.headline).foregroundStyle(Color.onIvory)
+                            .padding(.horizontal, 20).frame(height: 44).background(Color.ivory, in: .capsule)
+                    }
+                    .buttonStyle(.plain).disabled(!canStart).help("Open in Manual edit (⌘O)")
+                }
+                .padding(.horizontal, 20)
+                HStack(spacing: 18) {
+                    autoCard
+                    VStack(spacing: 14) {
+                        desktopChoice(.manual, "slider.horizontal.3", "Trim and arrange clips")
+                        desktopChoice(.describe, "sparkles", "Ask CapAI")
+                    }
+                    .frame(maxWidth: 320)
+                }
+                .padding(.horizontal, 20)
+                if !library.queue.isEmpty { jobs.padding(.horizontal, 20) }
+                if !library.projects.isEmpty {
+                    VStack(spacing: 8) {
+                        heading("Recent projects", "See all projects") { tab = .projects }
+                        HStack(spacing: 16) {
+                            ForEach(library.projects.prefix(2)) { project in
+                                recentCover(project)
+                            }
+                        }.padding(.horizontal, 20)
+                    }
+                }
+                templateRow
+            }
+            .foregroundStyle(Color.ink).padding(.vertical, 24).padding(.trailing, 12)
+            .frame(maxWidth: 1180).frame(maxWidth: .infinity)
+        }
+        .scrollEdgeEffectHidden(true, for: .top) // it drew a strip beside the sidebar
+    }
+
+    private func desktopChoice(_ kind: Intent, _ icon: String, _ detail: String) -> some View {
+        Button { add(kind) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title2).foregroundStyle(kind == .manual ? Color.ink : Color.brass)
+                    .frame(width: 32).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(kind == .manual ? "Manual edit" : "Describe").font(.title3.bold())
+                    Text(detail).font(.subheadline).foregroundStyle(Color.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right").foregroundStyle(Color.muted).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading).padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, minHeight: 104).contentShape(.rect)
+        }
+        .buttonStyle(.plain).controlSurface(.regular.interactive(), in: .rect(cornerRadius: 22))
+        .disabled(!canStart)
+    }
+
+    private func recentCover(_ project: Project) -> some View {
+        Button { opening = nil; path = [project.id] } label: {
+            Color.ink.frame(height: 180)
+                .overlay {
+                    if let image = UIImage(contentsOfFile: library.poster(project).path) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
+                }
+                .overlay { LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom) }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(project.title).font(.title3.bold()).lineLimit(1)
+                        Text("\(project.created.formatted(.relative(presentation: .named)))  ·  \(clock(project.plan.length))")
+                            .font(.subheadline.monospacedDigit())
+                    }
+                    .foregroundStyle(.white).padding(18)
+                }
+                .framed()
+        }
+        .buttonStyle(.plain).contextMenu { actions(project) }
+        .accessibilityLabel("Open \(project.title)")
+        .overlay(alignment: .topTrailing) {
+            Menu { actions(project) } label: {
+                Image(systemName: "ellipsis").foregroundStyle(.white)
+                    .frame(width: 36, height: 36).background(.black.opacity(0.6), in: .circle)
+            }
+            .flatMenu().padding(10).accessibilityLabel("Options for \(project.title)")
+        }
+    }
+
     private var home: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
                     top
-                    if onMac {
-                        HStack(spacing: 16) {
-                            autoCard
-                            VStack(spacing: 14) {
-                                choice(.manual, "slider.horizontal.3", "Manual edit", "Trim and arrange", Color.ink)
-                                choice(.describe, "sparkles", "Describe", "Ask CapAI", Color.brass)
-                            }
-                            .frame(maxWidth: 320)
-                        }
-                    } else {
                     autoCard
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         choice(.manual, "slider.horizontal.3", "Manual edit", "Trim and arrange", Color.ink)
                         choice(.describe, "sparkles", "Describe", "Ask CapAI", Color.brass)
-                    }
                     }
                     shortcuts.padding(.top, 6)
                 }
@@ -336,8 +499,7 @@ struct HomeView: View {
                 if !library.projects.isEmpty {
                     VStack(spacing: 12) {
                         heading("Recent projects", "See all projects") { tab = .projects }
-                        if onMac { grid(Array(library.projects.prefix(5))).padding(.horizontal, 20) }
-                        else { ForEach(library.projects.prefix(2)) { entry($0).padding(.horizontal, 20) } }
+                        ForEach(library.projects.prefix(2)) { entry($0).padding(.horizontal, 20) }
                     }
                 }
                 templateRow
@@ -380,7 +542,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "scissors").font(.title2.weight(.medium)).padding(.bottom, 8).accessibilityHidden(true)
                     Text("Auto cut").font(.largeTitle.bold())
-                    Text(onMac ? "Remove pauses, filler words and retakes. Drop a video here to start." : "Remove pauses, filler words and retakes.").font(.subheadline).foregroundStyle(.white.opacity(0.9)).frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 210, alignment: .leading)
+                    Text(onMac ? "Remove pauses, filler words and retakes. Drop a video here to start." : "Remove pauses, filler words and retakes.").font(.subheadline).foregroundStyle(.white.opacity(0.9)).frame(maxWidth: onMac || textSize.isAccessibilitySize ? .infinity : 210, alignment: .leading)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -556,7 +718,8 @@ struct HomeView: View {
     /// The page's name and buttons, which an iPhone keeps in its navigation bar.
     private var macHeader: some View {
         HStack(spacing: 12) {
-            Text(selecting ? "\(chosen.count) selected" : tab.rawValue).font(.largeTitle.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            sidebarToggle
+            Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(.largeTitle.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             Spacer()
             if tab == .projects && !library.projects.isEmpty {
                 if !selecting { arrangeMenu.flatMenu().labelStyle(.iconOnly).frame(width: 40, height: 40).gloss(false, in: .circle).help("Sort, filter and view") }
@@ -591,7 +754,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             } else {
-                NavigationLink(value: project.id) { entryLabel(project) }.buttonStyle(.plain)
+                projectLink(project) { entryLabel(project) }.buttonStyle(.plain)
                 Menu { actions(project) } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 48, height: 60).contentShape(.rect)
                 }
@@ -641,7 +804,7 @@ struct HomeView: View {
     }
 
     private func grid(_ list: [Project]) -> some View {
-        let columns = textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)]
+        let columns = textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: onMac ? 212 : 150), spacing: 14, alignment: .top)]
         return LazyVGrid(columns: columns, spacing: 20) {
             ForEach(list) { project in
                 if selecting {
@@ -649,7 +812,7 @@ struct HomeView: View {
                     Button { if on { chosen.remove(project.id) } else { chosen.insert(project.id) } } label: { card(project, picked: on) }
                         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 } else {
-                    NavigationLink(value: project.id) { card(project, picked: nil) }
+                    projectLink(project) { card(project, picked: nil) }
                         .buttonStyle(.plain)
                         .contextMenu { actions(project) }
                         .overlay(alignment: .topTrailing) {
@@ -677,7 +840,7 @@ struct HomeView: View {
     /// `picked` is nil outside selection.
     private func card(_ project: Project, picked: Bool?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Color.surface.aspectRatio(0.8, contentMode: .fit)
+            Color.surface.aspectRatio(onMac ? 1.6 : 0.8, contentMode: .fit)
                 .overlay {
                     if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() }
                     else { Image(systemName: "film").font(.title).foregroundStyle(Color.muted) }
