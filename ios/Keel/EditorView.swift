@@ -271,7 +271,7 @@ struct EditorView: View {
                 Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .opacity(on ? 1 : 0.4)
-            .frame(minWidth: 68, minHeight: 60).contentShape(.rect)
+            .padding(.horizontal, 5).frame(minWidth: 68, minHeight: 60).contentShape(.rect)
             .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
         }
     }

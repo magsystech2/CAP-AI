@@ -4,7 +4,7 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", projects = "Projects", camera = "Film", batch = "Batch", profile = "You"
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You"
     var icon: String {
         switch self {
         case .home: "house"

@@ -153,6 +153,7 @@ struct AddVideoSheet: View {
     let pick: ([PhotosPickerItem]) -> Void
     @State private var selection: [PhotosPickerItem] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     private var limit: Int { intent.photoLimit(for: tool) }
 
     var body: some View {
@@ -166,27 +167,35 @@ struct AddVideoSheet: View {
                     }
                     Spacer(minLength: 0)
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                        // The circle keeps its size, so its cross does too.
+                        Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
                             .gloss(false, in: .circle).contentShape(.circle)
                     }
+                    .buttonStyle(SinkButton())
                     .accessibilityLabel("Close")
                 }
                 PhotosPicker(selection: $selection, maxSelectionCount: limit, selectionBehavior: .ordered,
                              matching: .videos, preferredItemEncoding: .current) {
-                    HStack(spacing: 12) {
+                    // Beside its icons the largest text has no room for whole words.
+                    let big = textSize.isAccessibilitySize
+                    let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
                         Image(systemName: "photo.on.rectangle.angled").font(.title2).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Choose from Photos").font(.headline)
                             Text(limit == 1 ? "Pick one video" : "Pick up to \(limit) videos").font(.subheadline)
                         }
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                        if !big {
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
+                        }
                     }
-                    .padding(18).foregroundStyle(Color.onIvory)
-                    .background(Color.ivory, in: .rect(cornerRadius: 22))
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white)
+                    .gloss(true, in: .rect(cornerRadius: 22))
                     .contentShape(.rect).accessibilityElement(children: .combine)
                 }
+                .buttonStyle(SinkButton())
                 VStack(spacing: 0) {
                     row("Film a take", "video", film)
                     Divider().padding(.leading, 52)
@@ -209,10 +218,12 @@ struct AddVideoSheet: View {
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
-                Text(title).font(.body.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(Color.brass).frame(minWidth: 24).accessibilityHidden(true)
+                Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if !textSize.isAccessibilitySize {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 14).frame(minHeight: 54).contentShape(.rect)
         }

@@ -683,7 +683,7 @@ struct HomeView: View {
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Menu {
-                Button("Batch export", systemImage: "rectangle.split.3x1") { exportingBatch = true }
+                Button("Multi export", systemImage: "rectangle.split.3x1") { exportingBatch = true }
                 Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }

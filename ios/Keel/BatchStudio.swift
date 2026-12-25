@@ -61,7 +61,7 @@ struct BatchStudio: View {
             Form {
                 if jobs.isEmpty { options } else { queue }
             }
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Batch export")
+            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Done") {
