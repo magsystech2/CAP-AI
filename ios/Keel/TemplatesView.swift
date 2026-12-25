@@ -220,20 +220,12 @@ private struct TemplateViewer: View {
     private var saved = SavedTemplates()
     private var place: Int { (all.firstIndex(of: now) ?? 0) + 1 }
 
-    /// The arrow keys do on a Mac what a swipe does on an iPhone.
-    private var arrows: some View {
-        ForEach([(KeyEquivalent.leftArrow, -1), (.upArrow, -1), (.rightArrow, 1), (.downArrow, 1)], id: \.0.character) { key, step in
-            Button("") { go(step) }
-                .keyboardShortcut(key, modifiers: []).opacity(0).accessibilityHidden(true)
-        }
-    }
-
-    /// Slides to the one before or after.
-    private func go(_ step: Int) {
+    /// Slides to the one before or after, along the way asked for.
+    private func go(_ step: Int, upright way: Bool = false) {
         let at = place - 1 + step
         guard all.indices.contains(at) else { return }
-        (upright, now) = (false, all[at])
-        pull = CGFloat(step) * room.width
+        (upright, now) = (way, all[at])
+        pull = CGFloat(step) * (way ? room.height : room.width)
         withAnimation(.snappy(duration: 0.3)) { pull = 0 }
     }
 
@@ -292,7 +284,8 @@ private struct TemplateViewer: View {
             .ignoresSafeArea()
             .onChange(of: size, initial: true) { room = size }
         }
-        .background { if onMac { arrows } }
+        // The arrow keys do on a Mac what a swipe does on an iPhone.
+        .background { if onMac { ArrowKeys { go($0, upright: $1) }.accessibilityHidden(true) } }
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .background(Color.black.ignoresSafeArea())
         // Keeps the counter readable over a bright picture.

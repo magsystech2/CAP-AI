@@ -199,3 +199,32 @@ struct ScrollSwipe: UIGestureRecognizerRepresentable {
         }
     }
 }
+
+/// The four arrow keys, as a step back or on and whether it is up and down.
+/// The system can use plain arrows to move its own focus, so this asks for them first.
+struct ArrowKeys: UIViewRepresentable {
+    let pressed: (Int, Bool) -> Void
+    func makeUIView(context: Context) -> Host { Host() }
+    func updateUIView(_ host: Host, context: Context) { host.pressed = pressed }
+
+    final class Host: UIView {
+        var pressed: ((Int, Bool) -> Void)?
+        override var canBecomeFirstResponder: Bool { true }
+        override var keyCommands: [UIKeyCommand]? {
+            [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
+                let command = UIKeyCommand(input: $0, modifierFlags: [], action: #selector(arrow))
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            // Once the page has settled, so it isn't handed straight back.
+            if window != nil { Task { [weak self] in self?.becomeFirstResponder() } }
+        }
+        @objc private func arrow(_ command: UIKeyCommand) {
+            let upright = [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].contains(command.input)
+            pressed?([UIKeyCommand.inputLeftArrow, UIKeyCommand.inputUpArrow].contains(command.input) ? -1 : 1, upright)
+        }
+    }
+}
