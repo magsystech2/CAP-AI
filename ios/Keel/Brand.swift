@@ -41,6 +41,9 @@ struct WaveMark: View {
 }
 
 extension View {
+    /// Hides what a page is made of from the page around it. An iPhone gives the main thread 1 MB, and one screen
+    /// described as a single nested type can use all of it and crash as the app opens. The simulator allows more.
+    func sealed() -> AnyView { AnyView(self) }
     /// A frosted card for things to read. It isn't glass, which is kept for things to press.
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
     /// A form without its gray page. In a half-height sheet the glass still shows through.

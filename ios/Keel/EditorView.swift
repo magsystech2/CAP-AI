@@ -49,11 +49,11 @@ struct EditorView: View {
 
     var body: some View {
         Group {
-            if onMac { desk } else {
+            if onMac { desk.sealed() } else {
                 VStack(spacing: 0) {
-                    player
-                    controls
-                    if byHand { handHint } else { transcript }
+                    player.sealed()
+                    controls.sealed()
+                    if byHand { handHint } else { transcript.sealed() }
                 }
             }
         }
@@ -86,7 +86,8 @@ struct EditorView: View {
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
         .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { tools } }
+        .sealed()
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { tools.sealed() } }
         .onChange(of: tool) { _, now in if onMac && now == nil { leaveTool() } }
         .onChange(of: model.project.deferredSpeech) { before, after in
             if onMac && before == true && after != true && model.project.take.hasWords { inspectorVisible = true }

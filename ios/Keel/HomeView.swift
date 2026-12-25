@@ -115,20 +115,20 @@ struct HomeView: View {
 
     private var pages: some View {
         HStack(spacing: 0) {
-            if onMac && sidebarVisible { desktopSidebar }
-            pageContent.environment(\.sharesBackdrop, onMac)
+            if onMac && sidebarVisible { desktopSidebar.sealed() }
+            pageContent.sealed().environment(\.sharesBackdrop, onMac)
         }
     }
 
     private var pageContent: some View {
         NavigationStack(path: onMac ? .constant([]) : $path) {
             VStack(spacing: 0) {
-                if onMac && tab != .home { macHeader }
+                if onMac && tab != .home { macHeader.sealed() }
                 switch tab {
                 case .profile: PreferencesView(replay: { introduced = false })
-                case .projects: projects
-                case .batch: batchTab
-                default: if onMac { desktopHome } else { home }
+                case .projects: projects.sealed()
+                case .batch: batchTab.sealed()
+                default: if onMac { desktopHome.sealed() } else { home.sealed() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,8 +162,9 @@ struct HomeView: View {
             // Its tools are pages with a stack of their own, and beside the video they can't sit inside this one.
             if onMac, let project = library.projects.first(where: { $0.id == path.last }) {
                 EditorView(project: project, library: library, start: opening) { path = [] }.id(project.id)
-            } else { pages }
+            } else { pages.sealed() }
         }
+        .sealed()
         .onChange(of: library.projects.map(\.id)) { _, ids in
             if ids.isEmpty { selecting = false; chosen = [] }
             if !folder.isEmpty && !folders.contains(folder) { folder = "" }
@@ -189,6 +190,7 @@ struct HomeView: View {
             }
             .sharing(library)
         }
+        .sealed()
         .alert("Move to folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), presenting: moving) { project in
             TextField("Folder name", text: $folderName)
             Button("Move") { assign(project, to: folderName) }
@@ -219,6 +221,7 @@ struct HomeView: View {
             } files: { afterFilming = { choosingFile = true } } photos: { items in afterFilming = { take(items) } }
             .sharing(library)
         }
+        .sealed()
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.movie]) { result in
             guard case .success(let url) = result else { return }
             start { try await Task.detached { try copyIn(url, to: .temporaryDirectory) }.value }
@@ -485,8 +488,8 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
-                    top
-                    autoCard
+                    top.sealed()
+                    autoCard.sealed()
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         choice(.manual, "slider.horizontal.3", "Manual edit", Color.ink)
@@ -504,7 +507,7 @@ struct HomeView: View {
                         .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }
                 }
-                templateRow
+                templateRow.sealed()
                 Label(savedTime >= 1 ? "\(clock(savedTime)) cut so far. Your videos stay on this \(thisDevice)." : "Your videos stay on this \(thisDevice).", systemImage: "lock")
                     .font(.footnote).foregroundStyle(Color.muted).padding(.horizontal, 20)
             }
