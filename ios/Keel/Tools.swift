@@ -11,6 +11,7 @@ struct ToolSheet<Content: View>: View {
     var message = ""
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePanel) private var closePanel
     var body: some View {
         NavigationStack {
             // Without its own gray page, the sheet stays glass over the video.
@@ -18,7 +19,7 @@ struct ToolSheet<Content: View>: View {
                 .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if let closePanel { closePanel() } else { dismiss() } } } }
         }
     }
 }
@@ -184,7 +185,7 @@ struct LengthSheet: View {
                         Task {
                             guard let smart = await model.shorten(to: target) else { working = false; return }
                             result = model.cutLength > target + 0.05 ? "This is as short as it goes without cutting your last line, your brief or anything locked."
-                                : smart ? "Apple's on-device model chose the lines to keep." : "Kept the opening, the ending and the lines that say the most. This iPhone's AI model isn't available."
+                                : smart ? "Apple's on-device model chose the lines to keep." : "Kept the opening, the ending and the lines that say the most. This \(thisDevice)'s AI model isn't available."
                             working = false
                         }
                     }
@@ -208,7 +209,7 @@ struct LengthSheet: View {
             if left.isEmpty { Text(all.isEmpty ? "No asides found." : "No asides left.").foregroundStyle(Color.muted) }
             ForEach(left) { aside in row(aside, "Cut this") { model.set(aside, kept: false) } }
         } header: { Text("Asides") } footer: {
-            if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This iPhone's AI model isn't available.") }
+            if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This \(thisDevice)'s AI model isn't available.") }
         }
         if !cut.isEmpty {
             Section("Cut") { ForEach(cut) { aside in row(aside, "Put it back") { model.set(aside, kept: true) } } }

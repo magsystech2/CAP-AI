@@ -100,9 +100,9 @@ struct TemplatesSheet: View {
                         if search.isEmpty { ContentUnavailableView("Nothing saved yet", systemImage: "bookmark", description: Text("Open a template and tap the bookmark to keep it here.")) }
                         else { ContentUnavailableView.search(text: search) }
                     }
-                    Label("Free, no watermark, and made on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+                    Label("Free, no watermark, and made on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
                 }
-                .padding(20)
+                .padding(20).readable(1040)
             }
             .backdrop()
             .searchable(text: $search, prompt: "Birthday, recap, beat")
@@ -166,7 +166,7 @@ struct TemplatesSheet: View {
     }
 
     private func grid(_ templates: [Template]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 26) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: onMac ? 4 : textSize.isAccessibilitySize ? 1 : 2), spacing: 26) {
             ForEach(templates) { template in
                 // Swiping then stays within what is listed here.
                 NavigationLink(value: Step.look(template, templates)) {
@@ -229,6 +229,14 @@ private struct TemplateViewer: View {
     private var saved = SavedTemplates()
     private var place: Int { (all.firstIndex(of: now) ?? 0) + 1 }
 
+    /// The arrow keys do on a Mac what a swipe does on an iPhone.
+    private var arrows: some View {
+        ForEach([(KeyEquivalent.leftArrow, -1), (.upArrow, -1), (.rightArrow, 1), (.downArrow, 1)], id: \.0.character) { key, step in
+            Button("") { let at = place - 1 + step; if all.indices.contains(at) { withAnimation(.snappy(duration: 0.3)) { now = all[at] } } }
+                .keyboardShortcut(key, modifiers: []).opacity(0).accessibilityHidden(true)
+        }
+    }
+
     var body: some View {
         GeometryReader { safe in
             let edges = safe.safeAreaInsets
@@ -270,6 +278,7 @@ private struct TemplateViewer: View {
                 })
             .ignoresSafeArea()
         }
+        .background { if onMac { arrows } }
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .background(Color.black.ignoresSafeArea())
         // Keeps the counter readable over a bright picture.
@@ -322,7 +331,9 @@ private struct TemplateViewer: View {
                 Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 54).gloss(true, in: .capsule).contentShape(.capsule)
             }
+            .buttonStyle(.plain)
         }
+        .readable(500)
         .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))
         .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.6)).padding(.top, -50).ignoresSafeArea().allowsHitTesting(false) }
     }
@@ -532,6 +543,7 @@ private struct TemplatePage: View {
                             .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
                             .opacity(index < spots ? 1 : 0.35)
                     }
+                    .flatMenu()
                     .disabled(fixing != nil || loading != nil)
                     .accessibilityValue(fixing == item.id ? "Working" : item.fixes.map(\.title).sorted().joined(separator: ", "))
                     .accessibilityLabel("\(item.isPhoto ? "Photo" : "Video") \(index + 1) of \(items.count)")

@@ -170,7 +170,7 @@ struct AllToolsSheet: View {
                         }
                     }
                 }
-                Label("Free, and everything runs on this iPhone.", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+                Label("Free, and everything runs on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
             }
             .buttonStyle(SinkButton()).padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24)
         }

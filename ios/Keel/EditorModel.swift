@@ -26,7 +26,7 @@ final class EditorModel {
     private(set) var problem: String?
     private(set) var export = Export.idle
 
-    private let library: Library
+    let library: Library
     /// What the preview holds now: the cut, or the original.
     private(set) var playing = CutPlan(pieces: [])
     private(set) var thumbs: [(time: Double, image: Image)] = []
@@ -382,7 +382,7 @@ final class EditorModel {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { if run == exportRun { UIApplication.shared.isIdleTimerDisabled = false } }
             do {
-                let (url, inPhotos) = try await library.export(project, shortSide: shortSide) { done in
+                let (url, inPhotos) = try await library.export(project, shortSide: shortSide, toPhotos: !onMac) { done in
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
                 guard run == exportRun else { return }
@@ -393,6 +393,15 @@ final class EditorModel {
                 export = error is CancellationError ? .idle : .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// The finished video is somewhere the person can find it.
+    func markExported() { project.exported = .now; library.save(project) }
+
+    func addExportToPhotos(_ url: URL) async -> Bool {
+        guard await library.addToPhotos(url) else { return false }
+        markExported()
+        return true
     }
 
     func cancelExport() {

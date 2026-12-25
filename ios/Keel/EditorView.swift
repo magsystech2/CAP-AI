@@ -21,7 +21,11 @@ struct EditorView: View {
     @State private var showsCover = false
     @State private var byHand: Bool
 
-    init(project: Project, library: Library, start: EditorStart? = nil) {
+    /// Leaves the editor where it isn't part of a stack of pages.
+    private let back: (() -> Void)?
+
+    init(project: Project, library: Library, start: EditorStart? = nil, back: (() -> Void)? = nil) {
+        self.back = back
         _start = State(initialValue: start)
         switch start {
         case .tool(let tool): _tool = State(initialValue: tool)
@@ -37,13 +41,20 @@ struct EditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            player
-            controls
-            if byHand { handHint } else { transcript }
+        Group {
+            if onMac { desk } else {
+                VStack(spacing: 0) {
+                    player
+                    controls
+                    if byHand { handHint } else { transcript }
+                }
+            }
         }
         .backdrop()
+        .focusedSceneValue(\.editor, model)
+        .focusedSceneValue(\.export, { model.pause(); showsExport = true })
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Version", selection: $model.showsCut) {
@@ -68,30 +79,20 @@ struct EditorView: View {
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
         .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
-        .safeAreaInset(edge: .bottom, spacing: 0) { tools }
-        .sheet(item: $tool, onDismiss: { model.placing = nil; start = nil; model.readingNote = nil }) { tool in
-            Group {
-                switch tool {
-                case .studio: StudioSheet(model: model, focus: start)
-                case .scenes: SceneSheet(model: model)
-                case .brief: BriefSheet(model: model)
-                case .length: LengthSheet(model: model)
-                case .captions: CaptionSheet(model: model)
-                case .text: OverlaySheet(model: model)
-                case .sound: SoundSheet(model: model)
-                case .look: LookSheet(model: model, focus: start)
-                }
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { tools } }
+        .onChange(of: tool) { _, now in if onMac && now == nil { leaveTool() } }
+        .sheet(item: onMac ? .constant(nil) : $tool, onDismiss: leaveTool) { tool in
+            page(tool)
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationContentInteraction(.scrolls) // keeps the preview in sight; the grabber still makes it taller
         }
-        .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model) }
-        .sheet(isPresented: $showsCover) { CoverSheet(model: model).interactiveDismissDisabled() }
-        .sheet(isPresented: $comparing) { CutComparison(model: model) }
-        .sheet(isPresented: $advanced) { OutputView(model: model) }
+        .fullScreenCover(isPresented: $fullScreen) { FullPreview(model: model).sharing(model.library) }
+        .sheet(isPresented: $showsCover) { CoverSheet(model: model).interactiveDismissDisabled().sharing(model.library) }
+        .sheet(isPresented: $comparing) { CutComparison(model: model).sharing(model.library) }
+        .sheet(isPresented: $advanced) { OutputView(model: model).sharing(model.library) }
         .sheet(isPresented: $reviewCut) {
-            NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }
+            NavigationStack { ReviewTools(model: model).toolbar { Button("Done") { reviewCut = false } } }.sharing(model.library)
         }
         .sheet(isPresented: $showsExport, onDismiss: {
             if case .working = model.export { model.cancelExport() }
@@ -113,6 +114,50 @@ struct EditorView: View {
         } message: { _ in Text("This changes the caption only. The cut stays the same.") }
     }
 
+    private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
+
+    @ViewBuilder private func page(_ tool: Tool) -> some View {
+        switch tool {
+        case .studio: StudioSheet(model: model, focus: start)
+        case .scenes: SceneSheet(model: model)
+        case .brief: BriefSheet(model: model)
+        case .length: LengthSheet(model: model)
+        case .captions: CaptionSheet(model: model)
+        case .text: OverlaySheet(model: model)
+        case .sound: SoundSheet(model: model)
+        case .look: LookSheet(model: model, focus: start)
+        }
+    }
+
+    /// On a Mac the words, or the tool in use, sit beside the video.
+    private var desk: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Button { back?() } label: { Label("Projects", systemImage: "chevron.left").labelStyle(.iconOnly).frame(width: 40, height: 40).gloss(false, in: .circle).contentShape(.circle) }
+                        .buttonStyle(SinkButton()).keyboardShortcut("[").accessibilityLabel("Back").help("Back")
+                    Text(model.project.title).font(.headline).lineLimit(1).truncationMode(.middle).padding(.leading, 6)
+                    Spacer(minLength: 12)
+                    Picker("Version", selection: $model.showsCut) { Text("Cut").tag(true); Text("Original").tag(false) }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    Button("Export") { model.pause(); showsExport = true }.mainButton()
+                }
+                .foregroundStyle(Color.ink).padding(.horizontal, 20).padding(.top, 8)
+                Color.clear.overlay { screen }.padding(.horizontal, 20).padding(.vertical, 8)
+                controls
+                tools.padding(.bottom, 14)
+            }
+            Group {
+                if let tool { page(tool).environment(\.closePanel) { self.tool = nil }.id(tool) }
+                else if model.project.template != nil { VStack { Spacer(); handHint; Spacer() } }
+                else { transcript }
+            }
+            .frame(width: 380).frame(maxHeight: .infinity)
+            .background(Color.frost).clipShape(.rect(cornerRadius: 22)).overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Color.hairline) }
+            .padding(.trailing, 14).padding(.vertical, 10)
+        }
+    }
+
     enum Tool: String, CaseIterable, Identifiable {
         case studio, captions, text, sound, look, scenes, length, brief
         var id: Self { self }
@@ -128,7 +173,7 @@ struct EditorView: View {
     private var tools: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
-                if byHand {
+                if byHand || onMac {
                     Button { model.split() } label: { ToolTile(title: "Split", symbol: "square.split.2x1") }.buttonStyle(.plain).disabled(!model.canSplit)
                     Button { model.removeScene() } label: { ToolTile(title: "Remove", symbol: "trash") }.buttonStyle(.plain).disabled(model.removableScene == nil)
                 }
@@ -136,7 +181,7 @@ struct EditorView: View {
                     Button { model.pause(); comparing = true } label: {
                         ToolTile(title: "Compare", symbol: "rectangle.stack")
                     }.buttonStyle(.plain).accessibilityLabel("Compare three cuts")
-                    if byHand { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
+                    if byHand || onMac { tightness { ToolTile(title: "Pauses", symbol: "scissors") } }
                 }
                 ForEach(Tool.allCases) { item in
                     Button { tool = item } label: {
@@ -245,9 +290,12 @@ struct EditorView: View {
             }
             .buttonStyle(.plain).foregroundStyle(Color.ink)
             .padding(.horizontal, 16).padding(.vertical, 6)
-            Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
-                .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
-            Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound }, tall: byHand, addText: { model.pause(); tool = .text })
+            // A Mac's window has room for both.
+            if !onMac {
+                Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
+                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
+            }
+            Timeline(model: model, openOverlay: { model.pause(); model.placing = $0; tool = .text }, openSound: { tool = .sound }, tall: byHand || onMac, addText: { model.pause(); tool = .text })
         }
         .padding(.bottom, 8)
         // Bigger than this and the controls push the transcript off the screen. The words still grow fully.
@@ -284,6 +332,7 @@ struct EditorView: View {
                 Text("Tight, shortest pauses").tag(Tightness.tight)
             }
         } label: { label() }
+        .flatMenu()
         .accessibilityLabel("Pauses, \(model.edits.tightness.rawValue)")
     }
 
@@ -301,7 +350,7 @@ struct EditorView: View {
                     summary
                     if let note { notice(note) }
                     if !knowsWords {
-                        Label("Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
+                        Label(onMac ? "Click a word to cut it or put it back. Right-click it for more." : "Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }
                     ForEach(model.lines) { line in
@@ -314,7 +363,7 @@ struct EditorView: View {
                 }
                 .padding(16) }
             }
-            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.frost).ignoresSafeArea(edges: .bottom) }
+            .background { if !onMac { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.frost).ignoresSafeArea(edges: .bottom) } }
             .onChange(of: currentLine) { _, line in
                 guard model.isPlaying || model.scrubbing, let line else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
@@ -341,6 +390,7 @@ struct EditorView: View {
                         Button(item.text) { model.update { $0.putBack(item.reason) } }
                     }
                 }
+                .flatMenu()
                 .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
                 .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule)
             }
@@ -410,7 +460,7 @@ struct ReadWords: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("The words haven't been read yet").font(.headline).foregroundStyle(Color.ink)
-            Text("Captions and cutting by words need them. It happens on your iPhone, you can keep editing, and your cuts stay as they are.")
+            Text("Captions and cutting by words need them. It happens on your \(thisDevice), you can keep editing, and your cuts stay as they are.")
                 .font(.subheadline).foregroundStyle(Color.muted)
             if let note = model.readingNote { Label(note, systemImage: "exclamationmark.bubble").font(.footnote).foregroundStyle(Color.ink) }
             Button { model.startReading() } label: {

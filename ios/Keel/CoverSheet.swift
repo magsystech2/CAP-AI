@@ -117,7 +117,7 @@ struct CoverSheet: View {
 
     private var actions: some View {
         VStack(spacing: 8) {
-            if let result, !result.inPhotos { Text("CapAI can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
+            if let result, !result.inPhotos { Text(onMac ? "CapAI can't add to Photos. Save the picture to a folder instead." : "CapAI can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
             HStack(spacing: 12) {
                 Button { save() } label: {
                     Label(result?.inPhotos == true ? "Saved to Photos" : saving ? "Saving…" : "Save cover", systemImage: result?.inPhotos == true ? "checkmark" : "square.and.arrow.down")
@@ -127,6 +127,7 @@ struct CoverSheet: View {
                 if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.plainButton() }
             }
             .controlSize(.large)
+            if onMac, let result { SaveToFolder(url: result.url) }
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)

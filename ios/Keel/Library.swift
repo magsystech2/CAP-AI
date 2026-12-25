@@ -53,8 +53,8 @@ final class Library {
         }
         var detail: String {
             switch self {
-            case .copying: "The original in Photos stays as it is."
-            case .listening, .reading, .looking, .part, .making: "This happens on your iPhone. Nothing is uploaded."
+            case .copying: onMac ? "The original stays as it is." : "The original in Photos stays as it is."
+            case .listening, .reading, .looking, .part, .making: "This happens on your \(thisDevice). Nothing is uploaded."
             case .downloading(let done): "\(Int(done * 100))%. This is only needed once."
             }
         }
@@ -341,7 +341,7 @@ final class Library {
     /// The one finished video kept for sharing. The next export replaces it, so they don't pile up.
     private var lastExport: URL?
 
-    func export(_ project: Project, shortSide: Double, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
+    func export(_ project: Project, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
@@ -352,7 +352,7 @@ final class Library {
         do {
             try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
             try Task.checkCancellation()
-            let inPhotos = await addToPhotos(url)
+            let inPhotos = toPhotos ? await addToPhotos(url) : false
             // Stopped before Photos had it: nothing was saved. Afterwards it is there, so it counts.
             if !inPhotos { try Task.checkCancellation() }
             return (url, inPhotos)
