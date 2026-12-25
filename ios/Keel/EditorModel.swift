@@ -99,7 +99,12 @@ final class EditorModel {
 
     private func tick(_ seconds: Double) {
         guard seconds.isFinite, building == nil else { return }
-        time = min(seconds, length)
+        setPosition(seconds)
+    }
+
+    // Split and Remove can be invoked before AVPlayer reports the next tick.
+    private func setPosition(_ seconds: Double) {
+        time = min(max(0, seconds), length)
         let at = sourceTime
         let next = project.take.words.last { $0.start <= at + 0.02 }?.id
         if next != current { current = next }
@@ -115,7 +120,8 @@ final class EditorModel {
     }
 
     func seek(_ to: Double) {
-        time = min(max(0, to), length)
+        guard to.isFinite else { return }
+        setPosition(to)
         player.seek(to: CMTime(seconds: time, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
@@ -342,6 +348,7 @@ final class EditorModel {
             guard !next.pieces.isEmpty else {
                 player.replaceCurrentItem(with: nil)
                 (playing, length, time, isPlaying, building) = (next, 0, 0, false, nil)
+                current = nil
                 problem = "Everything is cut. Tap a word to bring it back."
                 return
             }
