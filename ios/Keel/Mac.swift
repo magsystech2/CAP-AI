@@ -31,7 +31,20 @@ extension EnvironmentValues {
     @Entry var closePanel: (() -> Void)?
 }
 
+/// Whether someone is typing. A bare Space, or ⌘Delete, then belongs to the text and not to the video.
+@MainActor @Observable final class Typing {
+    static let shared = Typing()
+    private(set) var isOn = false
+    private init() {
+        for (name, on) in [(UITextField.textDidBeginEditingNotification, true), (UITextView.textDidBeginEditingNotification, true),
+                           (UITextField.textDidEndEditingNotification, false), (UITextView.textDidEndEditingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Typing.shared.isOn = on } }
+        }
+    }
+}
+
 struct MenuCommands: Commands {
+    private let typing = Typing.shared
     @FocusedValue(\.home) private var home
     @FocusedValue(\.editor) private var editor
     @FocusedValue(\.export) private var export
@@ -48,13 +61,13 @@ struct MenuCommands: Commands {
             Button("Export…") { export?() }.keyboardShortcut("e").disabled(export == nil)
         }
         CommandMenu("Cut") {
-            Button("Play or Pause") { editor?.toggle() }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil)
+            Button("Play or Pause") { editor?.toggle() }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil || typing.isOn)
             Divider()
             Button("Undo Edit") { editor?.undo() }.keyboardShortcut("z", modifiers: [.command, .option]).disabled(editor?.canUndo != true)
             Button("Redo Edit") { editor?.redo() }.keyboardShortcut("z", modifiers: [.command, .option, .shift]).disabled(editor?.canRedo != true)
             Divider()
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(editor?.canSplit != true)
-            Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(editor?.removableScene == nil)
+            Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(editor?.removableScene == nil || typing.isOn)
         }
     }
 }

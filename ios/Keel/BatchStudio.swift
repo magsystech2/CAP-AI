@@ -165,7 +165,7 @@ struct BatchStudio: View {
                     ShareLink(items: ready, preview: { url in
                         SharePreview(url.lastPathComponent, image: Image(systemName: "film"))
                     }) { Label(ready.count == 1 ? "Share or save 1 file" : "Share or save \(ready.count) files", systemImage: "square.and.arrow.up") }
-                    Text("Tap a file to preview it. Save to Files before closing.").font(.footnote)
+                    Text(onMac ? "Click a file to preview it. Save your files before closing." : "Tap a file to preview it. Save to Files before closing.").font(.footnote)
                 } else {
                     Button("Change settings") { jobs = []; errors = [:] }
                 }

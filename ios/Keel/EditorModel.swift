@@ -95,6 +95,7 @@ final class EditorModel {
         thumbing = nil
         reading?.cancel()
         cancelExport()
+        library.letGo(exportOwner)
     }
 
     private func tick(_ seconds: Double) {
@@ -378,6 +379,9 @@ final class EditorModel {
     /// The shorter side of the sharpest clip, which decides whether 4K is worth offering.
     var sharpest: Double { project.clips.map { min($0.info.width, $0.info.height) }.max() ?? 1080 }
 
+    /// Keeps this page's finished video apart from another window's.
+    private let exportOwner = UUID()
+
     func startExport(shortSide: Double) {
         if case .working = export { return }
         player.pause()
@@ -389,7 +393,7 @@ final class EditorModel {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { if run == exportRun { UIApplication.shared.isIdleTimerDisabled = false } }
             do {
-                let (url, inPhotos) = try await library.export(project, shortSide: shortSide, toPhotos: !onMac) { done in
+                let (url, inPhotos) = try await library.export(project, for: exportOwner, shortSide: shortSide, toPhotos: !onMac) { done in
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
                 guard run == exportRun else { return }
