@@ -116,7 +116,7 @@ struct HomeView: View {
     private var pages: some View {
         HStack(spacing: 0) {
             if onMac && sidebarVisible { desktopSidebar }
-            pageContent
+            pageContent.environment(\.sharesBackdrop, onMac)
         }
     }
 
@@ -133,6 +133,7 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .backdrop()
+            .containerBackground(onMac ? AnyShapeStyle(.clear) : AnyShapeStyle(.background), for: .navigation)
             .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbarVisibility(tab == .home || onMac ? .hidden : .automatic, for: .navigationBar)
@@ -428,6 +429,7 @@ struct HomeView: View {
             .foregroundStyle(Color.ink).padding(.vertical, 24).padding(.trailing, 12)
             .frame(maxWidth: 1180).frame(maxWidth: .infinity)
         }
+        .scrollEdgeEffectHidden(true, for: .top) // it drew a strip beside the sidebar
     }
 
     private func desktopChoice(_ kind: Intent, _ icon: String, _ detail: String) -> some View {

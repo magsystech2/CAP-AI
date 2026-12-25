@@ -147,7 +147,7 @@ struct EditorView: View {
                 if inspectorVisible || tool != nil {
                     inspector
                         .frame(minWidth: 320, idealWidth: 380, maxWidth: 420, maxHeight: .infinity)
-                        .card(18)
+                        .clipShape(.rect(cornerRadius: 18)).card(18)
                 }
             }
             VStack(spacing: 8) {
@@ -212,11 +212,6 @@ struct EditorView: View {
                     Text(model.project.template == nil ? "Transcript" : "Scenes")
                         .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button { openTool(.studio) } label: {
-                        Label("AI Studio", systemImage: "sparkles").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.brass).padding(.horizontal, 12).frame(height: 34)
-                            .background(Color.brassSoft, in: .capsule)
-                    }.buttonStyle(.plain)
                 }.padding(14)
                 Divider()
                 if model.project.template != nil {
