@@ -902,7 +902,7 @@ struct HomeView: View {
         .overlay {
             if library.projects.isEmpty && library.queue.isEmpty {
                 ContentUnavailableView {
-                    Label("No projects yet", systemImage: "rectangle.stack")
+                    VStack(spacing: 14) { Beaver(mood: .calm); Text("No projects yet") }
                 } description: { Text("Film or import a video and it appears here.") } actions: {
                     Button("Start one") { tab = .home }.plainButton()
                 }
@@ -1256,7 +1256,7 @@ struct WorkingView: View {
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
-            if problem == nil { WaveMark(height: 90, loops: true).padding(.bottom, 12) }
+            if problem == nil { Beaver(mood: .cutting, height: 130).padding(.bottom, 12) }
             Text(problem == nil ? stage.title : "That didn't open").font(.display(.title2)).foregroundStyle(Color.ink)
             Text(problem ?? stage.detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Spacer()

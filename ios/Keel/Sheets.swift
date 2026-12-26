@@ -145,12 +145,13 @@ struct ExportSheet: View {
                 .card(20)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
+                Beaver(mood: .cutting, height: 96).padding(.top, 6)
                 title("Saving your video", "Keep LineCut open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
                     .saysOnReturn { "Still saving your video, \(Int(done * 100)) percent" }
                 Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
             case .done(let url, _) where onMac:
-                Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
+                Beaver(mood: .happy, height: 96).padding(.top, 6)
                 title("Your video is ready", "\(clock(model.cutLength)) long. Choose where to keep it.")
                 SaveToFolder(url: url) { model.markExported() }
                 HStack(spacing: 12) {
@@ -161,7 +162,7 @@ struct ExportSheet: View {
                 next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .done(let url, let inPhotos):
-                Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
+                Beaver(mood: .happy, height: 96).padding(.top, 6)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
                                : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
@@ -180,7 +181,7 @@ struct ExportSheet: View {
         .frame(maxWidth: .infinity) }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
-        .fitsMac(height: isDone ? 530 : 440)
+        .fitsMac(height: isDone ? 600 : 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
     }
