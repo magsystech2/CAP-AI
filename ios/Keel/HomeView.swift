@@ -208,6 +208,13 @@ struct HomeView: View {
             } else { pages.sealed() }
         }
         .sealed()
+        .onChange(of: library.wantsAnother) { _, wants in
+            guard wants else { return }
+            library.wantsAnother = false
+            (path, tab) = ([], .home)
+            // The editor has to be gone before Home can show anything.
+            Task { try? await Task.sleep(for: .seconds(0.6)); if path.isEmpty { add(.auto) } }
+        }
         .onChange(of: library.projects.map(\.id)) { _, ids in
             if ids.isEmpty { selecting = false; chosen = [] }
             if !folder.isEmpty && !folders.contains(folder) { folder = "" }
@@ -821,7 +828,12 @@ struct HomeView: View {
                 } description: { Text("Film or import a video and it appears here.") } actions: {
                     Button("Start one") { tab = .home }.plainButton()
                 }
-            } else if !search.isEmpty, found.isEmpty { ContentUnavailableView.search(text: search) }
+            } else if !search.isEmpty, found.isEmpty {
+                ContentUnavailableView { Label("No project called “\(search)”", systemImage: "magnifyingglass") } actions: {
+                    ForEach(Nearest.words(to: search, in: library.projects.flatMap { $0.title.split(separator: " ").map(String.init) }), id: \.self) { word in Button("Try “\(word)”") { search = word }.plainButton() }
+                    Button("Show all projects") { search = "" }.plainButton()
+                }
+            }
             else if found.isEmpty, filter != "all" {
                 ContentUnavailableView { Label("Nothing here", systemImage: "line.3.horizontal.decrease") } actions: { Button("Show all") { filter = "all" }.plainButton() }
             }

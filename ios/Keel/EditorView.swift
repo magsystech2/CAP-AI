@@ -115,6 +115,9 @@ struct EditorView: View {
             switch afterExport {
             case .check: reviewCut = true
             case .files: advanced = true
+            case .shorts: start = .shorts; openTool(.studio)
+            case .cover: showsCover = true
+            case .another: model.library.wantsAnother = true
             case nil: break
             }
             afterExport = nil
@@ -776,11 +779,12 @@ struct EditorView: View {
                 if model.project.deferredSpeech == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
                     if !model.isPreviewing { summary }
                     if let note { notice(note) }
+                    if !model.isPreviewing, finding.isEmpty, model.library.startedUsual == model.project.id, Usual.saved?.isUsed(by: model.project) == true { usualNote }
                     if !knowsWords {
                         Label(onMac ? "Click a word to cut it or put it back. Right-click it for more." : "Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }
-                    if lines.isEmpty && !finding.isEmpty { Text("Nobody says “\(finding)” in this video.").foregroundStyle(Color.muted).padding(.vertical, 12) }
+                    if lines.isEmpty && !finding.isEmpty { nobodySays }
                     ForEach(lines) { line in lineRow(line, kept: kept) }
                 }
                 .padding(16) }
@@ -795,6 +799,39 @@ struct EditorView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroll.scrollTo(line.id, anchor: .center) }
             }
         }
+    }
+
+    /// Offers words that were said and look alike.
+    private var nobodySays: some View {
+        let near = Nearest.words(to: finding, in: model.project.take.words.filter { $0.kind == .word }.map { model.edits.text($0) })
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Nobody says “\(finding)” in this video.").foregroundStyle(Color.ink)
+            if !near.isEmpty {
+                Text("These are close:").font(.footnote).foregroundStyle(Color.muted)
+                FlowLayout(gap: 8) { ForEach(near, id: \.self) { word in pick(word) { finding = word } } }
+            }
+            pick("Show all the words") { finding = "" }
+        }
+        .padding(.vertical, 12)
+    }
+
+    private var usualNote: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Started with your usual captions and pause length.").font(.footnote).foregroundStyle(Color.ink)
+            HStack(spacing: 8) {
+                pick("Keep them") { withAnimation(reduceMotion ? nil : .default) { model.library.startedUsual = nil } }
+                pick("Start plain") { withAnimation(reduceMotion ? nil : .default) { model.update { UsualStyle.clear(&$0) }; model.library.startedUsual = nil } }
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Color.brassSoft, in: .rect(cornerRadius: 12))
+    }
+
+    private func pick(_ title: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).lineLimit(1).padding(.horizontal, 12).frame(minHeight: onMac ? 30 : 44)
+                .background(Color.surface, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     /// What is said, line by line, or only the lines with the word being looked for.

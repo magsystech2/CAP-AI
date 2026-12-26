@@ -467,7 +467,7 @@ final class EditorModel {
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
                 guard run == exportRun else { return }
-                if inPhotos { project.exported = .now; library.save(project) }
+                if inPhotos { markExported() }
                 export = .done(url, inPhotos: inPhotos)
             } catch {
                 guard run == exportRun else { return }
@@ -477,7 +477,7 @@ final class EditorModel {
     }
 
     /// The finished video is somewhere the person can find it.
-    func markExported() { project.exported = .now; library.save(project) }
+    func markExported() { project.exported = .now; library.save(project); Usual.learn(from: project) }
 
     func addExportToPhotos(_ url: URL) async -> Bool {
         guard await library.addToPhotos(url) else { return false }

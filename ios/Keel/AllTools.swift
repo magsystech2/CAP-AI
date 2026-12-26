@@ -148,7 +148,7 @@ struct AllToolsSheet: View {
             let results = matches
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
-            if results.isEmpty && found.isEmpty { ContentUnavailableView.search(text: search) }
+            if results.isEmpty && found.isEmpty { nothing { if $0.start != nil { path = [$0] } else { run($0, nil) } } }
             ForEach(AppTool.groups, id: \.name) { group in
                 let items = group.tools.filter { results.contains($0) }
                 if !items.isEmpty {
@@ -197,6 +197,22 @@ struct AllToolsSheet: View {
         }
     }
 
+    private func nothing(_ go: @escaping (AppTool) -> Void) -> some View {
+        let titles = AppTool.allCases.flatMap { $0.title.split(separator: " ").map(String.init) }
+        let near = Nearest.words(to: search, in: titles)
+        let close = AppTool.allCases.filter { tool in near.contains { tool.title.localizedCaseInsensitiveContains($0) } }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("No tool called “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”").font(.headline).foregroundStyle(Color.ink)
+            Text(close.isEmpty ? "People often start with these:" : "Did you mean:").font(.subheadline).foregroundStyle(Color.muted)
+            VStack(spacing: 10) {
+                ForEach(close.isEmpty ? [.auto, .captions, .templates] : Array(close.prefix(3))) { tool in
+                    ToolButton(title: tool.title, symbol: tool.symbol) { go(tool) }
+                }
+            }
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+    }
+
     private var matches: [AppTool] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return AppTool.allCases.filter { tool in
@@ -226,7 +242,7 @@ struct AllToolsSheet: View {
                 let results = matches
                 let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
                 let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
-                if results.isEmpty && found.isEmpty { ContentUnavailableView.search(text: search) }
+                if results.isEmpty && found.isEmpty { nothing { if $0.start != nil { path = [$0] } else { run($0, nil) } } }
                 ForEach(AppTool.groups, id: \.name) { group in
                     let items = group.tools.filter { results.contains($0) }
                     if !items.isEmpty {

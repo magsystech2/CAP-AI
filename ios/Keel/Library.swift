@@ -197,6 +197,11 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
+    /// The newest project that began with the person's usual captions and pauses, so the editor can say so once.
+    var startedUsual: UUID?
+    /// Asks Home for another video once the editor has closed.
+    var wantsAnother = false
+
     func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false, plain: Bool = false) async throws -> Project {
         stage = .copying
         defer { stage = nil }
@@ -233,7 +238,11 @@ final class Library {
         }
         try Task.checkCancellation()
         if manual { project.keepEverything() }
-        // Manual edit starts plain. Every other way in uses the saved style.
+        if let usual = Usual.saved, Usual.isOn {
+            usual.apply(to: &project)
+            if !usual.isStandard { startedUsual = project.id }
+        }
+        // A chosen brand wins over the usual style. Manual edit doesn't get its shape or color.
         if !plain {
             let destination = folder(project)
             do { try CreatorDefaults.apply(to: &project, folder: destination) }
@@ -558,5 +567,16 @@ final class Library {
         await Sight.look(asset, clip: &clip, take: &take)
         try Task.checkCancellation()
         return (clip, take, reading.recognized ? reading.hearsFillers : nil)
+    }
+}
+
+/// Learned from finished videos, kept on this device.
+enum Usual {
+    static let key = "usualStyle.v1", onKey = "usualStyle.on"
+    static var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
+    static var saved: UsualStyle? { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(UsualStyle.self, from: $0) } }
+    static func learn(from project: Project) {
+        guard project.template == nil, isOn, let data = try? JSONEncoder().encode(UsualStyle(project)) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 }

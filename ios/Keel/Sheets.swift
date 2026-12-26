@@ -110,7 +110,7 @@ struct CaptionList: View {
 }
 
 struct ExportSheet: View {
-    enum Next { case check, files }
+    enum Next { case check, files, shorts, cover, another }
     let model: EditorModel
     /// Closes this sheet and opens another in its place.
     let open: (Next) -> Void
@@ -128,7 +128,7 @@ struct ExportSheet: View {
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 VStack(spacing: 0) {
                     row("Check the cut first", "checkmark.seal") { open(.check) }
                     Divider()
@@ -157,19 +157,21 @@ struct ExportSheet: View {
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }.plainButton()
                 }
                 if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
+                next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
                                : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
+                next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button { start() } label: { Text("Try again").foregroundStyle(Color.white) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(Color.onWalnut) }.mainButton().controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }
@@ -177,9 +179,27 @@ struct ExportSheet: View {
         .frame(maxWidth: .infinity) }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
-        .fitsMac(height: 440)
+        .fitsMac(height: isDone ? 530 : 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
+    }
+
+    private var isDone: Bool { if case .done = model.export { true } else { false } }
+
+    /// What people often do with a finished video. Done stays the way out.
+    private var next: some View {
+        VStack(spacing: 0) {
+            if model.project.template == nil, model.project.take.hasWords, model.cutLength >= 20 {
+                row("Make a short from this", "iphone") { open(.shorts) }
+                Divider()
+            }
+            if model.project.cover == nil {
+                row("Make a cover", "photo.badge.plus") { open(.cover) }
+                Divider()
+            }
+            row("Edit another video", "plus.rectangle.on.rectangle") { open(.another) }
+        }
+        .card(20)
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {

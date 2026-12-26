@@ -142,7 +142,8 @@ struct IntroView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Wordmark(size: 24)
                     Text("Keep the line.\nCut the rest.").font(.display(.title))
-                    Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
+                    Text("You filmed it. Now comes the part you put off.").font(.headline)
+                    Text("LineCut reads what you said and finds the pauses, ums and retakes, so you never face a blank timeline. Switch to Cut to see it.")
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("Sample", selection: $edited) {
                             Text("Original").tag(false)
@@ -155,8 +156,8 @@ struct IntroView: View {
                         Text("the new studio.")
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
-                    Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                    Text("Anything it takes out, you can put back with a tap. Your videos stay on this \(thisDevice).")
+                    Button(action: finish) { Text("Cut my first video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 }.padding(24)
             }.backdrop()
             .toolbar { Button("Skip", action: finish) }
@@ -169,6 +170,7 @@ struct PreferencesView: View {
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
+    @AppStorage(Usual.onKey) private var usual = true
     @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
@@ -181,6 +183,10 @@ struct PreferencesView: View {
             } header: { Text("Appearance").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             Section {
+                Toggle(isOn: $usual) {
+                    Text("Start with my usual style")
+                    Text("New projects use the captions and pause length of your last finished video.").font(.footnote).foregroundStyle(Color.muted)
+                }
                 Toggle("Camera grid", isOn: $grid)
                 Picker("Language you speak", selection: $language) {
                     ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in

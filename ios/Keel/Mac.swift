@@ -247,7 +247,7 @@ struct SaveToFolder: View {
                     try FileManager.default.copyItem(at: url, to: place)
                     (copy, choosing, note) = (place, true, "")
                 } catch { note = "Couldn't get the file ready. Free up space, then try again." }
-            } label: { Label("Save to a folder", systemImage: "folder").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+            } label: { Label("Save to a folder", systemImage: "folder").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().controlSize(.large)
             if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
         }
