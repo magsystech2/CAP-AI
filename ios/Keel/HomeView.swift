@@ -89,7 +89,7 @@ struct HomeView: View {
         .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { showsCredits = false; tab = $0 }, find: find, keys: { showsKeys = true },
                                                             add: { add($0) }, last: lastProject.map { id in { opening = nil; path = [id] } }, pick: library.projects.isEmpty ? nil : { tab = .projects; (selecting, chosen, search) = (true, [], "") }, layout: { tab = .projects; asGrid.toggle() }, sidebar: { withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() } }) : nil)
         .focusedSceneValue(\.picks, picks)
-        .keyHints()
+        .keyHints(leading: path.isEmpty && sidebarVisible ? 240 : 0)
         .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
         .onChange(of: adding) { _, kind in if onMac && kind == nil { afterAdding?(); afterAdding = nil } }
@@ -174,7 +174,7 @@ struct HomeView: View {
         }
         .quietButton().foregroundStyle(Color.ink)
         .accessibilityLabel(sidebarVisible ? "Hide sidebar" : "Show sidebar")
-        .help(sidebarVisible ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
+        .keyTag("⌃⌘S", .foot).help(sidebarVisible ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
     }
 
     private var pages: some View {
@@ -228,7 +228,7 @@ struct HomeView: View {
             // Its tools are pages with a stack of their own, and beside the video they can't sit inside this one.
             if onMac, let project = library.projects.first(where: { $0.id == path.last }) {
                 EditorView(project: project, library: library, start: opening) { path = [] }.id(project.id)
-            } else { pages.sealed() }
+            } else { pages.sealed().environment(\.keysAway, adding != nil || showsTools) }
         }
         .sealed()
         .onChange(of: library.wantsAnother) { _, wants in
@@ -479,7 +479,7 @@ struct HomeView: View {
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.keyTag("⌘,")
             HStack {
-                Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).accessibilityHidden(true)
+                Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).keyTag("⇧⌘L", .above).accessibilityHidden(true)
                 Spacer(minLength: 6)
                 LookPicker()
             }
@@ -537,7 +537,7 @@ struct HomeView: View {
                             TextField("Search projects", text: $search, prompt: Text("Search projects").foregroundStyle(Color.muted)).autocorrectionDisabled().onSubmit { if !search.isEmpty { tab = .projects } }
                         }
                         .font(.system(size: 14)).padding(.horizontal, 14).frame(height: 40).frame(maxWidth: 260)
-                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.keyTag("⌘F")
                     }
                     Menu {
                         Button("From Finder…", systemImage: "folder") { openFromFinder() }
@@ -549,12 +549,12 @@ struct HomeView: View {
                             .background(dark ? .clear : Color.walnut, in: .rect(cornerRadius: dark ? 10 : 12))
                             .overlay { if dark { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.brass, lineWidth: 1) } }.contentShape(.rect)
                     }
-                    .flatMenu().disabled(!canStart).help("Open a video in the editor")
+                    .flatMenu().keyTag("⌘I", .corner).disabled(!canStart).help("Open a video in the editor")
                 }
                 if !dark, let latest = library.projects.first {
-                    HStack(spacing: 20) { continueCard(latest); quickStart.frame(width: 300) }.frame(height: 312).padding(.top, 28)
+                    HStack(spacing: 20) { continueCard(latest).keyTag(latest.id == lastProject ? "⌘↩" : nil, .low); quickStart.frame(width: 300) }.frame(height: 312).padding(.top, 28)
                 } else {
-                    HStack(alignment: .top, spacing: dark ? 18 : 20) { autoCard; manualCard; trendCard }
+                    HStack(alignment: .top, spacing: dark ? 18 : 20) { autoCard.keyTag("⇧⌘A", .top); manualCard.keyTag("⇧⌘E", .top); trendCard.keyTag("⌘T", .top) }
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 28)
                 }
                 jobs.padding(.top, library.queue.isEmpty ? 0 : 24)
@@ -609,9 +609,9 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Quick start").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
             VStack(spacing: 12) {
-                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }
-                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }
-                quick("TrendFrame", "chart.line.uptrend.xyaxis", "Templates for your photos") { templates = TemplateChoice() }
+                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }.keyTag("⇧⌘A", .corner)
+                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }.keyTag("⇧⌘E", .corner)
+                quick("TrendFrame", "chart.line.uptrend.xyaxis", "Templates for your photos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
             }
         }
         .padding(18).frame(maxHeight: .infinity, alignment: .top).modifier(HomeCard())
@@ -927,7 +927,7 @@ struct HomeView: View {
             Label(title, systemImage: symbol).font(.subheadline.weight(.medium)).foregroundStyle(asGrid == large ? Color.brass : Color.muted)
                 .padding(.horizontal, 14).frame(height: 44).background(asGrid == large ? Color.chosen : .clear, in: .rect(cornerRadius: 10)).contentShape(.rect)
         }
-        .quietButton().accessibilityAddTraits(asGrid == large ? .isSelected : [])
+        .quietButton().keyTag(asGrid == large ? nil : "⌥⌘G", .corner).accessibilityAddTraits(asGrid == large ? .isSelected : [])
     }
 
     /// In the page, because the system places its own search field over the projects at the bottom.
@@ -956,10 +956,10 @@ struct HomeView: View {
             }
             Spacer()
             if tab == .projects {
-                if !selecting && !library.projects.isEmpty { searchField.frame(maxWidth: 280) }
-                if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton() }
+                if !selecting && !library.projects.isEmpty { searchField.frame(maxWidth: 280).keyTag(search.isEmpty ? "⌘F" : nil) }
+                if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton().keyTag("⌥⌘S", .corner) }
                 if !selecting {
-                    Button { add(.auto) } label: { Label("New cut", systemImage: "plus") }.mainButton().disabled(!canStart)
+                    Button { add(.auto) } label: { Label("New cut", systemImage: "plus") }.mainButton().keyTag("⇧⌘A", .corner).disabled(!canStart)
                 }
             }
         }
@@ -1181,9 +1181,9 @@ struct HomeView: View {
             } label: {
                 Label(chosen.isEmpty ? "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
             }
-            .mainButton()
+            .mainButton().keyTag("⌘E")
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
-                .labelStyle(.iconOnly).plainButton()
+                .labelStyle(.iconOnly).plainButton().keyTag("⌘⌫", .corner)
         }
         .controlSize(.large)
         .disabled(chosen.isEmpty)

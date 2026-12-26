@@ -41,8 +41,8 @@ struct CutReviewBar: View {
                     step("Next cut", "chevron.right", to: at + 1)
                 }
                 HStack(spacing: 10) {
-                    quiet("Hear it", "play") { model.hear(item) }.accessibilityHint("Plays the video around this cut")
-                    quiet(cut ? "Put back" : "Cut it", cut ? "arrow.uturn.backward" : "scissors") { move { model.flip(item) } }
+                    quiet("Hear it", "play") { model.hear(item) }.keyTag("⌥H").accessibilityHint("Plays the video around this cut")
+                    quiet(cut ? "Put back" : "Cut it", cut ? "arrow.uturn.backward" : "scissors") { move { model.flip(item) } }.keyTag("⌥↩")
                 }
                 HStack(spacing: 10) {
                     quiet("Not now") { move { model.leaveReview() } }.accessibilityHint("Closes the review. You can't export until it's done")
@@ -50,7 +50,7 @@ struct CutReviewBar: View {
                         Text(left == 0 ? "Looks right" : "Looks right, skip \(left)").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48).background(Color.walnut, in: .rect(cornerRadius: 11)).contentShape(.rect)
                     }
-                    .accessibilityLabel(left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
+                    .keyTag("⌥⌘↩", .corner).accessibilityLabel(left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
                     .accessibilityHint("Confirms the cuts so you can export")
                 }
             }
@@ -68,7 +68,7 @@ struct CutReviewBar: View {
         return Button { move { model.look(at: index) } } label: {
             Image(systemName: symbol).fontWeight(.semibold).foregroundStyle(Color.brass).frame(width: 44, height: 44).contentShape(.rect)
         }
-        .disabled(!there).opacity(there ? 1 : 0.3).accessibilityLabel(name).help("\(name) (\(symbol == "chevron.left" ? "⌥←" : "⌥→"))")
+        .keyTag(symbol == "chevron.left" ? "⌥←" : "⌥→", .foot).disabled(!there).opacity(there ? 1 : 0.3).accessibilityLabel(name).help("\(name) (\(symbol == "chevron.left" ? "⌥←" : "⌥→"))")
     }
 
     private func quiet(_ title: String, _ symbol: String? = nil, _ act: @escaping () -> Void) -> some View {

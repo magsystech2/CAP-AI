@@ -262,9 +262,9 @@ struct EditorView: View {
                     }
                 }
                 .padding(.horizontal, 12).frame(height: 40)
-                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.keyTag(finding.isEmpty ? "⌘F" : nil)
                 icon(small ? "Show the picture" : "Hide the picture", small ? "rectangle.righthalf.inset.filled" : "rectangle") { resize() }
-                    .help(small ? "Show the picture (⌥⌘V)" : "Hide the picture, for more room to read (⌥⌘V)")
+                    .keyTag("⌥⌘V", .foot).help(small ? "Show the picture (⌥⌘V)" : "Hide the picture, for more room to read (⌥⌘V)")
             }
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
             passBar.padding(.horizontal, 14).padding(.top, 10)
@@ -295,7 +295,7 @@ struct EditorView: View {
                 .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 11))
                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.brass.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
             }
-            .quietButton().help("Say what to change, and see it first (⌘J)")
+            .quietButton().keyTag("⌘J").help("Say what to change, and see it first (⌘J)")
         }
     }
 
@@ -307,7 +307,7 @@ struct EditorView: View {
             CutReviewBar(model: model)
         } else if model.needsReview {
             Button { finish() } label: { passLabel("Review the cuts", "checklist") }
-                .quietButton().help("Look at what LineCut cut. You can export after that").accessibilityHint("Steps through what LineCut cut. You can export after that")
+                .quietButton().keyTag("⌘E").help("Look at what LineCut cut. You can export after that").accessibilityHint("Steps through what LineCut cut. You can export after that")
         } else if let pass = model.pass, model.isPreviewing {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -321,7 +321,7 @@ struct EditorView: View {
                         Text("Not now").fontWeight(.medium).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48)
                             .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
                     }
-                    Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these", "scissors") }.disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
+                    Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these", "scissors") }.keyTag("⌥⌘↩", .corner).disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
                 }
             }
             .quietButton()
@@ -331,7 +331,7 @@ struct EditorView: View {
                 else if let pass = model.pass { passLabel("First pass, −\(max(0.1, model.cutLength - pass.length).formatted(.number.precision(.fractionLength(1))))s", "scissors") }
                 else { passLabel("First pass", "scissors") }
             }
-            .quietButton().disabled(model.isReading)
+            .quietButton().keyTag("⌥⌘F").disabled(model.isReading)
             .help("Marks the pauses, ums and retakes, and cuts them when you say so")
             .accessibilityHint(model.pass == nil ? "Reads the words, then shows what it would cut" : "Shows what it would cut first")
         } else if let note = model.passNote {
@@ -367,17 +367,17 @@ struct EditorView: View {
                 Text("\(clock(model.time)) / \(clock(model.length))").font(.callout.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
                     .accessibilityLabel("Playback time").accessibilityValue("\(Spoken.time(model.time)) of \(Spoken.time(model.length))")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                icon("Back 5 seconds", "gobackward.5") { model.seek(max(0, model.time - 5)) }.help("Back 5 seconds")
+                icon("Back 5 seconds", "gobackward.5") { model.seek(max(0, model.time - 5)) }.keyTag("⇧←", .foot).help("Back 5 seconds (⇧←)")
                 Button { model.toggle() } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Color.onWalnut)
                         .contentTransition(.symbolEffect(.replace)).frame(width: 42, height: 42).background(Color.walnut, in: .circle).contentShape(.circle)
                 }
-                .accessibilityLabel(model.isPlaying ? "Pause" : "Play").help("Play or pause (Space)")
-                icon("Forward 5 seconds", "goforward.5") { model.seek(min(model.length, model.time + 5)) }.help("Forward 5 seconds")
+                .accessibilityLabel(model.isPlaying ? "Pause" : "Play").keyTag("Space", .foot).help("Play or pause (Space)")
+                icon("Forward 5 seconds", "goforward.5") { model.seek(min(model.length, model.time + 5)) }.keyTag("⇧→", .foot).help("Forward 5 seconds (⇧→)")
                 HStack(spacing: 0) {
                     icon(muted ? "Sound on" : "Sound off", muted ? "speaker.slash" : "speaker.wave.2") { muted.toggle(); model.player.isMuted = muted }
-                        .help(muted ? "Sound on (⇧⌘M)" : "Sound off, in this preview only (⇧⌘M)")
-                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.help("Full screen (⇧⌘F)")
+                        .keyTag("⇧⌘M", .foot).help(muted ? "Sound on (⇧⌘M)" : "Sound off, in this preview only (⇧⌘M)")
+                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.keyTag("⇧⌘F", .foot).help("Full screen (⇧⌘F)")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -399,7 +399,7 @@ struct EditorView: View {
                 Button { back?() } label: {
                     Image(systemName: "chevron.left").frame(width: 32, height: 36).contentShape(.rect)
                 }
-                .accessibilityLabel("Back").help("Back (⌘[)")
+                .keyTag("⌘[", .foot).accessibilityLabel("Back").help("Back (⌘[)")
                 Wordmark(size: 20)
                 Rectangle().fill(Color.hairline).frame(width: 1, height: 30)
                 VStack(alignment: .leading, spacing: 2) {
@@ -411,8 +411,8 @@ struct EditorView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
-                icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo).help("Undo (⌘Z)")
-                icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo).help("Redo (⇧⌘Z)")
+                icon("Undo", "arrow.uturn.backward") { model.undo() }.keyTag("⌘Z", .foot).disabled(!model.canUndo).help("Undo (⌘Z)")
+                icon("Redo", "arrow.uturn.forward") { model.redo() }.keyTag("⇧⌘Z", .foot).disabled(!model.canRedo).help("Redo (⇧⌘Z)")
             }
             HStack(spacing: 12) {
                 Menu {
@@ -427,17 +427,17 @@ struct EditorView: View {
                     }
                     .font(.subheadline.weight(.medium)).fixedSize().padding(.horizontal, 12).frame(height: 36).gloss(false, in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
-                .flatMenu().help("Shape of the video (⌥⌘R)").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
+                .flatMenu().keyTag("⌥⌘R", .corner).help("Shape of the video (⌥⌘R)").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
                 Picker("Version", selection: $model.showsCut) {
                     Text("Original").tag(false)
                     Text("Cut").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+                .pickerStyle(.segmented).labelsHidden().frame(width: 150).keyTag("⇧⌘O", .corner)
                 Button { finish() } label: {
                     Label(finishTitle, systemImage: finishTitle == "Review" ? "checklist" : "square.and.arrow.up")
                         .font(.headline).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted).padding(.horizontal, 18)
                         .frame(height: 40).gloss(model.reviewAt == nil, in: .rect(cornerRadius: 9)).contentShape(.rect)
-                }.disabled(model.reviewAt != nil)
+                }.keyTag("⌘E", .corner).disabled(model.reviewAt != nil)
                 .help(model.reviewAt != nil ? "Say the cuts look right first" : model.needsReview ? "Look at the cuts, then export (⌘E)" : "Export the edited video (⌘E)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -451,21 +451,21 @@ struct EditorView: View {
         let other = open.map { !Tool.tabs.contains($0) } ?? true
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { listing = false; openTool(item) } }
+                ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { listing = false; openTool(item) }.keyTag(item.keys, .foot) }
                 tab("Tools", on: other) { listing = true; folded = false; tool = nil }
-                if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.help("Shrink the tools to icons (⌥⌘I)") }
+                if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.keyTag("⌥⌘I", .foot).help("Shrink the tools to icons (⌥⌘I)") }
             }
-            .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).quietButton()
+            .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).quietButton().zIndex(1)
             Divider()
             if let open {
                 page(open).environment(\.closePanel) { tool = nil }.environment(\.docked, wide && !other && !folded).id(open)
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
-                        toolRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }
-                        ForEach(Tool.rail.filter { !Tool.tabs.contains($0) }) { item in toolRow(item.title, item.icon) { openTool(item) } }
-                        toolRow("Cover", "photo.badge.plus") { model.pause(); showsCover = true }
-                        if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true } }
+                        toolRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.keyTag("⌘J")
+                        ForEach(Tool.rail.filter { !Tool.tabs.contains($0) }) { item in toolRow(item.title, item.icon) { openTool(item) }.keyTag(item.keys) }
+                        toolRow("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.keyTag("⌥⌘0")
+                        if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⇧⌘C") }
                     }
                     .padding(14)
                 }
@@ -503,11 +503,11 @@ struct EditorView: View {
     private func slimTools(wide: Bool) -> some View {
         ScrollView {
             VStack(spacing: 2) {
-                if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools (⌥⌘I)"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
-                icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.help("Ask LineCut (⌘J)")
-                ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
-                icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
-                if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
+                if wide { icon("Show the tools", "sidebar.right") { fold(false) }.keyTag("⌥⌘I", .foot).help("Show the tools (⌥⌘I)"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.keyTag("⌘J", .foot).help("Ask LineCut (⌘J)")
+                ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.keyTag(item.keys, .foot).help(item.title) }
+                icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.keyTag("⌥⌘0", .foot).help("Cover")
+                if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⇧⌘C", .foot).help("Compare cuts") }
             }
             .quietButton().padding(.vertical, 8)
         }
@@ -523,18 +523,18 @@ struct EditorView: View {
 
     private var desktopTools: some View {
         HStack(spacing: 6) {
-            filmTool("Split", "square.split.2x1", "Split at the playhead (⌘B)") { model.split() }.disabled(!model.canSplit)
-            filmTool("Remove", "trash", "Remove this part (⌘⌫)") { model.removeScene() }.disabled(model.removableScene == nil)
+            filmTool("Split", "square.split.2x1", "Split at the playhead (⌘B)") { model.split() }.keyTag("⌘B", .corner).disabled(!model.canSplit)
+            filmTool("Remove", "trash", "Remove this part (⌘⌫)") { model.removeScene() }.keyTag("⌘⌫", .corner).disabled(model.removableScene == nil)
             if model.project.deferredSpeech != true && model.project.template == nil {
-                tightness { filmLabel("Pauses", "arrow.right.and.line.vertical.and.arrow.left") }
+                tightness { filmLabel("Pauses", "arrow.right.and.line.vertical.and.arrow.left") }.keyTag("⌥⌘P", .corner)
             }
             Spacer(minLength: 0)
-            Button("Fit") { fitFilm += 1 }.fixedSize().padding(.horizontal, 8).frame(height: 32).contentShape(.rect).help("Show the whole video (⌘0)")
-            Image(systemName: "minus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+            Button("Fit") { fitFilm += 1 }.fixedSize().padding(.horizontal, 8).frame(height: 32).contentShape(.rect).keyTag("⌘0", .corner).help("Show the whole video (⌘0)")
+            Image(systemName: "minus.magnifyingglass").foregroundStyle(Color.muted).keyTag("⌘−", .above).accessibilityHidden(true)
             // Even steps along the slider feel even to the eye.
             Slider(value: Binding(get: { log(timelineScale) }, set: { timelineScale = exp($0) }), in: log(8)...log(240))
                 .controlSize(.small).tint(Color.brass).frame(minWidth: 40, maxWidth: 130).accessibilityLabel("Timeline zoom")
-            Image(systemName: "plus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+            Image(systemName: "plus.magnifyingglass").foregroundStyle(Color.muted).keyTag("⌘=", .above).accessibilityHidden(true)
         }
         .font(.subheadline.weight(.medium)).lineLimit(1).quietButton()
     }
@@ -548,6 +548,10 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
+        /// What opens it on a Mac.
+        var keys: String? {
+            switch self { case .layouts: "⌥⌘L"; case .brand: "⌥⌘B"; case .ask: "⌘J"; default: Tool.rail.firstIndex(of: self).map { "⌥⌘\($0 + 2)" } }
+        }
         case ask, studio, captions, text, sound, look, scenes, length, brief, layouts, brand
         /// Always in sight beside the picture on a Mac.
         static let tabs = [Tool.captions, .layouts, .brand]
@@ -944,7 +948,7 @@ struct EditorView: View {
                         Image(systemName: stays ? "scissors" : "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(Color.brass)
                             .frame(width: onMac ? 32 : 44, height: onMac ? 26 : 44).contentShape(.rect)
                     }
-                    .quietButton().help(stays ? "Cut this line (⌘D when it is playing)" : "Put this line back")
+                    .quietButton().keyTag(line.id == currentLine && showsWords ? "⌘D" : nil, .before).help(stays ? "Cut this line (⌘D when it is playing)" : "Put this line back")
                     .accessibilityLabel(stays ? "Cut the line at \(shown)" : "Put back the line at \(shown)")
                 }
                 }

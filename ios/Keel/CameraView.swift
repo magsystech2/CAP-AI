@@ -96,7 +96,6 @@ struct CameraView: View {
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
         .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: keys).accessibilityHidden(true) } }
-        .keyHints(.camera)
         .statusBarHidden(light && isFront)
         .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
@@ -283,7 +282,7 @@ struct CameraView: View {
     private var top: some View {
         HStack {
             if state == .recording || state == .counting { Color.clear.frame(width: 48, height: 48) } else {
-                Button("Close", systemImage: "xmark") { leave() }.disabled(state == .saving).accessibilityLabel("Close")
+                Button("Close", systemImage: "xmark") { leave() }.keyTag("Esc", .foot).disabled(state == .saving).accessibilityLabel("Close")
             }
             Spacer()
             if state == .recording {
@@ -306,19 +305,19 @@ struct CameraView: View {
     /// The tools down the side, as in other video cameras.
     private var rail: some View {
         VStack(spacing: 2) {
-            tool("Switch camera", "arrow.triangle.2.circlepath") { turn() }
+            tool("Switch camera", "arrow.triangle.2.circlepath") { turn() }.keyTag("F", .foot)
             if DuoCamera.isSupported { tool(wantsDuo ? "Second camera on" : "Second camera off", wantsDuo ? "pip.fill" : "pip", on: wantsDuo) { wantsDuo.toggle() } }
-            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.disabled(!isFront && !lens.hasLight)
+            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.keyTag("L", .foot).disabled(!isFront && !lens.hasLight)
             Menu {
                 Picker("Timer", selection: $delay) { Text("No timer").tag(0); Text("3 seconds").tag(3); Text("10 seconds").tag(10) }
             } label: {
                 Image(systemName: "timer").railIcon(delay > 0)
                     .overlay(alignment: .bottomTrailing) { if delay > 0 { Text("\(delay)").font(.caption2.bold()).foregroundStyle(.white).shadow(radius: 2).padding(6) } }
             }
-            .flatMenu()
+            .flatMenu().keyTag("T", .foot)
             .accessibilityLabel("Timer, \(delay == 0 ? "off" : "\(delay) seconds")")
-            tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }
-            tool("Grid", "grid", on: grid) { grid.toggle() }.accessibilityAddTraits(grid ? .isSelected : [])
+            tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }.keyTag("S", .foot)
+            tool("Grid", "grid", on: grid) { grid.toggle() }.keyTag("G", .foot).accessibilityAddTraits(grid ? .isSelected : [])
             if duo == nil { // two cameras film in HD at 30
             Button { uhd.toggle() } label: {
                 VStack(spacing: -1) { Text(uhd && lens.has4K ? "4K" : "HD").font(.subheadline.bold()); Text("\(fps == 60 && lens.has60 ? 60 : 30)").font(.caption2.bold()) }
@@ -326,7 +325,7 @@ struct CameraView: View {
             }
             .disabled(!lens.has4K).accessibilityLabel("Quality, \(uhd && lens.has4K ? "4K" : "HD")")
             }
-            tool("Camera settings", "gearshape.fill") { sheet = .settings }
+            tool("Camera settings", "gearshape.fill") { sheet = .settings }.keyTag(",", .foot)
         }
         .quietButton()
         .disabled(!isReady)
@@ -413,7 +412,7 @@ struct CameraView: View {
                 if state == .recording || state == .counting { Color.clear } else if parts.isEmpty {
                     Button { closed = true; files(); dismiss() } label: { side("folder", "Files") }.accessibilityLabel("Choose from Files")
                 } else {
-                    Button { redoing = true } label: { side("delete.backward", "Redo") }.accessibilityLabel("Delete the last part")
+                    Button { redoing = true } label: { side("delete.backward", "Redo") }.keyTag("⌫", .corner).accessibilityLabel("Delete the last part")
                 }
             }
             .frame(width: 64, height: 64).disabled(!isReady)
@@ -429,7 +428,7 @@ struct CameraView: View {
                             Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle)
                             Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                         }
-                    }
+                    }.keyTag("Return", .above)
                 }
             }
             .frame(width: 64, height: 64).disabled(!isReady)
@@ -457,7 +456,7 @@ struct CameraView: View {
             }
             .frame(width: 84, height: 84).contentShape(.circle)
         }
-        .disabled(!canPress)
+        .keyTag("Space", .foot).disabled(!canPress)
         .accessibilityLabel(state == .recording ? "Pause filming" : state == .counting ? "Cancel the timer" : parts.isEmpty ? "Start filming" : "Film the next part")
     }
 

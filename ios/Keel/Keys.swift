@@ -1,7 +1,7 @@
 import GameController
 import SwiftUI
 
-// Every shortcut, and the list that shows while ⌘, ⌥ or ⌃ is held.
+// Every shortcut, and how each shows on its button while ⌘, ⌥ or ⌃ is held.
 
 struct Shortcut: Hashable {
     let keys: String, does: String
@@ -45,6 +45,12 @@ enum KeyPlace: String, CaseIterable, Identifiable {
     static let shared = HeldKeys()
     /// Empty until a key has been down for a moment, so a quick ⌘Z shows nothing.
     private(set) var shown: Set<Character> = []
+    /// Whether Settings leaves the list on.
+    static let listKey = "showsKeyList"
+    /// Keys that a button in sight already shows, so the list leaves them out.
+    var onButtons: Set<String> { Set(buttons.values) }
+    private var buttons: [UUID: String] = [:]
+    func put(_ keys: String?, _ id: UUID) { if buttons[id] != keys { buttons[id] = keys } }
     @ObservationIgnored private var down: [GCKeyCode: Character] = [:]
     @ObservationIgnored private var wait: Task<Void, Never>?
     /// The shortcut was used, so the list stays away until every key is up.
@@ -87,11 +93,12 @@ enum KeyPlace: String, CaseIterable, Identifiable {
     private func show(_ held: Set<Character>) { wait?.cancel(); wait = nil; if shown != held { shown = held } }
 }
 
-/// The shortcuts that go with the keys being held, for the page in front.
-struct KeyHints: View {
-    /// A page that lies over everything else names itself.
-    var only: KeyPlace?
+/// The shortcuts for the page in front that have no button in sight. A button shows its own.
+private struct KeyHints: View {
+    /// The sidebar, which has keys of its own to show.
+    let leading: CGFloat
     private let keys = HeldKeys.shared
+    @AppStorage(HeldKeys.listKey) private var wanted = true
     @FocusedValue(\.home) private var home
     @FocusedValue(\.picks) private var picks
     @FocusedValue(\.surprise) private var surprise
@@ -101,7 +108,6 @@ struct KeyHints: View {
     @Environment(\.appearsActive) private var isFront
 
     private var places: [KeyPlace] {
-        if let only { return [only] }
         var here: [KeyPlace] = []
         if picks != nil { here.append(.picking) }
         if surprise != nil { here.append(.surprise) }
@@ -114,21 +120,23 @@ struct KeyHints: View {
         return here.isEmpty ? [] : here + [.always]
     }
 
-    /// Everything that needs the keys held. The rest waits for its own key, so the list stays short.
-    private func matches(_ place: KeyPlace) -> [Shortcut] {
-        guard only == nil else { return place.shortcuts }
-        let held = keys.shown
+    private var list: [Shortcut] {
+        guard wanted, isFront, !keys.shown.isEmpty else { return [] }
+        return places.flatMap { place in place.shortcuts.filter { matches($0, place) } }
+            // Where two pages use the same keys, the one in front has them.
+            .reduce(into: [Shortcut]()) { list, key in if !list.contains(where: { $0.keys == key.keys }) { list.append(key) } }
+            .filter { key in !key.keys.components(separatedBy: "  ").allSatisfy(keys.onButtons.contains) }
+    }
+
+    private func matches(_ key: Shortcut, _ place: KeyPlace) -> Bool {
         // The review has the word keys while it is open.
-        return place.shortcuts.filter { (key: Shortcut) -> Bool in
-            if place == .words, editor?.reviewAt != nil, key.keys.hasPrefix("⌥←") || key.keys == "⌥↩" { return false }
-            let more = key.held.subtracting(held), free: Set<Character> = held.contains("⌘") ? ["⇧"] : ["⇧", "⌘"]
-            return held.isSubset(of: key.held) && more.isSubset(of: free)
-        }
+        if place == .words, editor?.reviewAt != nil, key.keys.hasPrefix("⌥←") || key.keys == "⌥↩" { return false }
+        let held = keys.shown, more = key.held.subtracting(held), free: Set<Character> = held.contains("⌘") ? ["⇧"] : ["⇧", "⌘"]
+        return held.isSubset(of: key.held) && more.isSubset(of: free)
     }
 
     var body: some View {
-        // Where two pages use the same keys, the one in front has them.
-        let list = isFront && !keys.shown.isEmpty ? places.flatMap(matches).reduce(into: [Shortcut]()) { list, key in if !list.contains(where: { $0.keys == key.keys }) { list.append(key) } } : []
+        let list = list
         ZStack {
             if !list.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -136,49 +144,102 @@ struct KeyHints: View {
                         ForEach(list, id: \.self) { key in
                             HStack(spacing: 10) {
                                 KeyCap(key.keys)
-                                Text(key.does).font(.system(size: 13)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
+                                Text(key.does).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).modifier(Halo())
                             }
                         }
                     }
-                    if only == nil {
-                        Text(keys.shown == ["⌘"] ? "Hold ⌥ or ⌃ as well for more" : "⌘/ shows every shortcut").font(.system(size: 12)).foregroundStyle(Color.muted)
+                    .allowsHitTesting(false)
+                    HStack {
+                        Spacer()
+                        Button { wanted = false } label: {
+                            Text("Don't show this again").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.brass)
+                                .padding(.horizontal, 10).frame(height: 26).background(Color.surface, in: .capsule).contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain).hoverGlow(13).help("Turn it back on in Settings")
                     }
                 }
-                .padding(18).frame(maxWidth: 860)
-                .background(Color.surface, in: .rect(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1) }
-                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
-                .padding(20).transition(.opacity)
+                .foregroundStyle(Color.ink).padding(18).frame(maxWidth: 860)
+                .background {
+                    // Mostly see-through, and blurred so the words behind don't mix with these.
+                    RoundedRectangle(cornerRadius: 16).fill(.ultraThinMaterial).overlay { RoundedRectangle(cornerRadius: 16).fill(Color.surface.opacity(0.25)) }.allowsHitTesting(false)
+                }
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .padding(20).padding(.leading, leading).transition(.opacity)
             }
         }
         .animation(still ? nil : .easeOut(duration: 0.12), value: keys.shown)
-        .allowsHitTesting(false).accessibilityHidden(true)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Keeps words readable over whatever shows through behind them.
+private struct Halo: ViewModifier {
+    func body(content: Content) -> some View {
+        content.shadow(color: .surface, radius: 1).shadow(color: .surface, radius: 2).shadow(color: .surface, radius: 4)
     }
 }
 
 /// One shortcut, drawn as keys.
 struct KeyCap: View {
-    let keys: String
-    init(_ keys: String) { self.keys = keys }
+    let keys: String, small: Bool
+    init(_ keys: String, small: Bool = false) { (self.keys, self.small) = (keys, small) }
     var body: some View {
-        Text(keys).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.brass).fixedSize()
-            .padding(.horizontal, 7).frame(minWidth: 30, minHeight: 22)
-            .background(Color.brassSoft.opacity(0.6), in: .rect(cornerRadius: 6))
+        Text(keys).font(.system(size: small ? 10.5 : 12, weight: .semibold)).foregroundStyle(Color.brass).fixedSize()
+            .padding(.horizontal, small ? 4 : 7).frame(minWidth: small ? 18 : 30, minHeight: small ? 17 : 22)
+            // Solid, so what is under it can't show through.
+            .background(Color.brassSoft, in: .rect(cornerRadius: small ? 5 : 6)).background(Color.surface, in: .rect(cornerRadius: small ? 5 : 6))
+            .overlay { RoundedRectangle(cornerRadius: small ? 5 : 6).strokeBorder(Color.brass.opacity(0.45), lineWidth: 0.75) }
     }
 }
 
-/// A button's own keys, shown on it while ⌘ is held.
-private struct KeyTag: ViewModifier {
-    let keys: String
-    private let held = HeldKeys.shared
-    init(keys: String) { self.keys = keys }
-    func body(content: Content) -> some View {
-        let shows = !held.shown.isEmpty && held.shown.isSubset(of: Shortcut(keys, "").held)
-        content.overlay(alignment: .trailing) { if shows { KeyCap(keys).padding(.trailing, 8).allowsHitTesting(false).accessibilityHidden(true) } }.help(keys)
+/// Where on a button its keys go, so they hide as little of it as they can.
+enum KeySpot {
+    /// Inside a wide button's end, a small one's upper corner, an icon's foot, a card's corners, over something thin, or before something small.
+    case end, corner, foot, top, low, above, before
+
+    var alignment: Alignment {
+        switch self { case .end: .trailing; case .corner, .top: .topTrailing; case .foot: .bottom; case .low: .bottomTrailing; case .above: .top; case .before: .leading }
     }
+    var inset: EdgeInsets {
+        switch self { case .end: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 8); case .top, .low: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14); default: EdgeInsets() }
+    }
+    var offset: CGSize {
+        switch self { case .corner: CGSize(width: 6, height: -9); case .above: CGSize(width: 0, height: -18); case .foot: CGSize(width: 0, height: 6); case .before: CGSize(width: -32, height: 0); default: .zero }
+    }
+}
+
+/// A button's own keys, shown on it while ⌘, ⌥ or ⌃ is held.
+private struct KeyTag: ViewModifier {
+    let keys: String, spot: KeySpot
+    private let held = HeldKeys.shared
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var isFront
+    @Environment(\.keysAway) private var away
+    @State private var id = UUID()
+    init(keys: String, spot: KeySpot) { (self.keys, self.spot) = (keys, spot) }
+
+    /// Keys that need none of the three show with any of them.
+    private var shows: Bool {
+        guard !held.shown.isEmpty, isEnabled, isFront, !away else { return false }
+        let own = Shortcut(keys, "").held
+        return own.isSubset(of: ["⇧"]) || held.shown.isSubset(of: own)
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: spot.alignment) {
+            if shows { KeyCap(keys, small: spot != .end && spot != .top && spot != .low).padding(spot.inset).offset(spot.offset).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .onAppear { held.put(keys, id) }.onDisappear { held.put(nil, id) }
+        .onChange(of: keys) { _, keys in held.put(keys, id) }
+    }
+}
+
+extension EnvironmentValues {
+    /// Something lies over the page, so its keys don't work.
+    @Entry var keysAway = false
 }
 
 extension View {
-    @ViewBuilder func keyTag(_ keys: String) -> some View { if onMac { modifier(KeyTag(keys: keys)) } else { self } }
-    @ViewBuilder func keyHints(_ only: KeyPlace? = nil) -> some View { if onMac { overlay(alignment: .bottom) { KeyHints(only: only) } } else { self } }
+    @ViewBuilder func keyTag(_ keys: String?, _ spot: KeySpot = .end) -> some View { if onMac, let keys { modifier(KeyTag(keys: keys, spot: spot)) } else { self } }
+    @ViewBuilder func keyHints(leading: CGFloat) -> some View { if onMac { overlay(alignment: .bottom) { KeyHints(leading: leading) } } else { self } }
 }

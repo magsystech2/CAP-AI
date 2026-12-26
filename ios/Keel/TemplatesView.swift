@@ -368,7 +368,7 @@ private struct TemplateViewer: View {
             Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white).frame(width: 52, height: 52)
                 .glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
         }
-        .quietButton().disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
+        .quietButton().keyTag(step < 0 ? "←" : "→", .foot).disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
     }
 
     private func follow(_ move: CGSize) {
@@ -424,7 +424,6 @@ private struct TemplateViewer: View {
         // Keeps the counter readable over a bright picture.
         .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
         .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
-        .keyHints(.trend)
         .overlay {
             if onMac {
                 HStack { turn(-1, "chevron.left", "Previous template"); Spacer(); turn(1, "chevron.right", "Next template") }
@@ -464,7 +463,7 @@ private struct TemplateViewer: View {
                     Image(systemName: saved.has(now) ? "heart.fill" : "heart").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
                 }
-                .quietButton().dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .quietButton().keyTag("S", .foot).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel(saved.has(now) ? "Remove from favorites" : "Add to favorites")
                 .sensoryFeedback(.selection, trigger: saved.has(now))
             }
@@ -472,7 +471,7 @@ private struct TemplateViewer: View {
                 Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(Color.onWalnut)
                     .frame(maxWidth: .infinity, minHeight: 54).gloss(true, in: .capsule).contentShape(.capsule)
             }
-            .quietButton()
+            .quietButton().keyTag("Return", .corner)
         }
         .readable(500)
         .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))

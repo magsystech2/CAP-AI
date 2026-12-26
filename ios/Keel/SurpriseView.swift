@@ -533,11 +533,11 @@ struct SurpriseView: View {
             HStack(spacing: 10) { editButton; styleButton }
             HStack {
                 if maker.fromLibrary, !maker.week {
-                    Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                    Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.keyTag("⇧⌘R", .corner).disabled(busy)
                     Spacer()
                     Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
                 } else {
-                    Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                    Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.keyTag("⇧⌘P", .corner).disabled(busy)
                 }
             }
             .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).quietButton()
@@ -562,7 +562,7 @@ struct SurpriseView: View {
             Text("Tall 9:16").tag(false)
             Text("Wide 16:9").tag(true)
         }
-        .pickerStyle(.segmented).labelsHidden().disabled(busy)
+        .pickerStyle(.segmented).labelsHidden().keyTag("⌥⌘R", .corner).disabled(busy)
     }
 
     private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" + (maker.week && maker.fromLibrary ? ", \(maker.mood.rawValue) mood" : "") }
@@ -579,15 +579,15 @@ struct SurpriseView: View {
 
     private var saveButton: some View {
         Button { finish(maker.order(), true) } label: { Label("Save video", systemImage: "square.and.arrow.down").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
-            .mainButton().disabled(busy || library.isWorking)
+            .mainButton().keyTag("⌘S").disabled(busy || library.isWorking)
     }
     private var editButton: some View {
         Button { finish(maker.order(), false) } label: { Label("Edit", systemImage: "pencil").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 26) }
-            .plainButton().disabled(busy || library.isWorking).help("Open it in the editor")
+            .plainButton().keyTag("⌘↩", .corner).disabled(busy || library.isWorking).help("Open it in the editor")
     }
     private var styleButton: some View {
         Button { styling = true } label: { Label("Another style", systemImage: "play.rectangle.on.rectangle").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 26) }
-            .plainButton().disabled(busy).help("Choose a different TrendFrame")
+            .plainButton().keyTag("⇧⌘T", .corner).disabled(busy).help("Choose a different TrendFrame")
     }
 
     @ViewBuilder private var more: some View {

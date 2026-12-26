@@ -219,6 +219,7 @@ struct PreferencesView: View {
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
+    @AppStorage(HeldKeys.listKey) private var showsKeyList = true
     @AppStorage(Usual.onKey) private var usual = true
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
@@ -235,6 +236,12 @@ struct PreferencesView: View {
                 Toggle(isOn: $usual) {
                     Text("Start with my usual style")
                     Text("New projects use the captions and pause length of your last finished video.").font(.footnote).foregroundStyle(Color.muted)
+                }
+                if onMac {
+                    Toggle(isOn: $showsKeyList) {
+                        Text("Shortcut list")
+                        Text("Hold ⌘, ⌥ or ⌃ to list shortcuts that have no button in sight. Buttons always show their own.").font(.footnote).foregroundStyle(Color.muted)
+                    }
                 }
                 Toggle("Camera grid", isOn: $grid)
                 Picker("Language you speak", selection: $language) {

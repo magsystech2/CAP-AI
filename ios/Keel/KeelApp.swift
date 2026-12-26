@@ -87,7 +87,7 @@ struct LookPicker: View {
             .background { if look == one { RoundedRectangle(cornerRadius: 8).fill(Color.walnut) } }
             .contentShape(.rect(cornerRadius: 8))
         }
-        .quietButton().accessibilityLabel(one.title).accessibilityAddTraits(look == one ? .isSelected : []).help(one.title)
+        .quietButton().keyTag(named ? (one == .system ? "⌃⌘1" : one == .light ? "⌃⌘2" : "⌃⌘3") : nil).accessibilityLabel(one.title).accessibilityAddTraits(look == one ? .isSelected : []).help(one.title)
     }
 }
 
