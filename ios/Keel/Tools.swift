@@ -566,7 +566,7 @@ struct LookSheet: View {
 
 struct StudioSheet: View {
     let model: EditorModel
-    /// Shows this right away, for someone who came to describe an edit or make shorts.
+    /// Shows this right away, for someone who came to make shorts.
     var focus: EditorStart?
     @AppStorage("creatorStyle.v1") private var style = Data()
     @State private var prompt = ""
@@ -589,7 +589,7 @@ struct StudioSheet: View {
         ToolSheet(title: "Studio", message: message) {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if focus == .shorts { selections }
-            if focus == .describe { assistant } else { Section { page("Describe an edit", "sparkles") { assistant } } }
+            Section { page("Quick choices and drafts", "list.bullet.rectangle") { assistant } }
             Section {
                 ForEach([(StudioAction.reel, "iphone"), (.tutorial, "rectangle"), (.review, "bag")], id: \.0.rawValue) { action, symbol in
                     Button { apply([action]) } label: { Label(action.rawValue, systemImage: symbol) }
@@ -650,7 +650,7 @@ struct StudioSheet: View {
     }
 
     private var assistant: some View {
-        Section("Describe an edit") {
+        Section("Quick choices and drafts") {
             TextField(proposal.isEmpty ? "Try “Make a vertical reel with captions”" : "What else should change?", text: $prompt, axis: .vertical)
                 .disabled(busy)
             Button(busy ? "Working…" : (proposal.isEmpty ? "Suggest edits" : "Update suggestions")) {

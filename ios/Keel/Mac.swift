@@ -109,6 +109,7 @@ struct MenuCommands: Commands {
             Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(page == nil)
             Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(page?.compare == nil)
             Divider()
+            Button("Ask CapAI…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
             Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(page == nil || editor?.removableScene == nil || typing.isOn)
             Divider()
@@ -136,7 +137,7 @@ struct ShortcutsSheet: View {
     private static let groups: [(String, [(String, String)])] = [
         ("Anywhere on Home", [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘F", "Find a project"), ("⌘1  ⌘2  ⌘3", "Home, Projects, Multi"), ("⌘,", "Settings")]),
         ("Playing a video", [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"), ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview")]),
-        ("Editing", [("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
+        ("Editing", [("⌘J", "Ask CapAI to change something"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
         ("Tools beside the video", [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) } + [("⌥⌘0", "Cover"), ("Esc", "Close the tool")]),
         ("TrendFrame", [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]),
         ("Camera", [("Space", "Start or pause filming")]),

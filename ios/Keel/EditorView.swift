@@ -44,7 +44,8 @@ struct EditorView: View {
         _start = State(initialValue: start)
         switch start {
         case .tool(let tool): _tool = State(initialValue: tool)
-        case .describe, .shorts: _tool = State(initialValue: .studio)
+        case .describe: _tool = State(initialValue: .ask)
+        case .shorts: _tool = State(initialValue: .studio)
         case .speed, .background: _tool = State(initialValue: .look)
         case .cover: _showsCover = State(initialValue: true)
         case .check: _reviewCut = State(initialValue: true)
@@ -145,6 +146,7 @@ struct EditorView: View {
 
     @ViewBuilder private func page(_ tool: Tool) -> some View {
         switch tool {
+        case .ask: AskSheet(model: model)
         case .studio: StudioSheet(model: model, focus: start)
         case .scenes: SceneSheet(model: model)
         case .brief: BriefSheet(model: model)
@@ -213,6 +215,7 @@ struct EditorView: View {
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
             Divider()
             transcript.frame(maxWidth: 820).frame(maxWidth: .infinity)
+            askBar.padding(.horizontal, 14).padding(.vertical, 10)
             if tucked { Divider(); deskTransport.padding(.top, 8) }
             Divider()
             HStack {
@@ -223,6 +226,23 @@ struct EditorView: View {
             .font(.subheadline).padding(.horizontal, 16).frame(height: 42)
         }
         .buttonStyle(.plain).clipShape(.rect(cornerRadius: 14)).card(14)
+    }
+
+    /// The way to the assistant, always beside the words.
+    @ViewBuilder private var askBar: some View {
+        if model.project.template == nil {
+            Button { openTool(.ask) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(Color.brass)
+                    Text("Ask CapAI to change something").foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }
+                .font(.callout).padding(.horizontal, 14).frame(minHeight: 44)
+                .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 11))
+                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.brass.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+            }
+            .buttonStyle(.plain).help("Say what to change, and see it first (⌘J)")
+        }
     }
 
     private func fold(_ away: Bool) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { folded = away; tool = nil; listing = false } }
@@ -338,6 +358,7 @@ struct EditorView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
+                        toolRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }
                         ForEach(Tool.rail.filter { !Tool.tabs.contains($0) }) { item in toolRow(item.title, item.icon) { openTool(item) } }
                         toolRow("Cover", "photo.badge.plus") { model.pause(); showsCover = true }
                         if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true } }
@@ -379,6 +400,7 @@ struct EditorView: View {
         ScrollView {
             VStack(spacing: 2) {
                 if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.help("Ask CapAI (⌘J)")
                 ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
                 if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
@@ -422,7 +444,7 @@ struct EditorView: View {
     }
 
     enum Tool: String, CaseIterable, Identifiable {
-        case studio, captions, text, sound, look, scenes, length, brief, layouts, brand
+        case ask, studio, captions, text, sound, look, scenes, length, brief, layouts, brand
         /// Always in sight beside the picture on a Mac.
         static let tabs = [Tool.captions, .layouts, .brand]
         /// Down the side of the Mac editor, and in its Tools menu.
@@ -430,13 +452,13 @@ struct EditorView: View {
         var id: Self { self }
         var title: String {
             switch self {
-            case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
+            case .ask: "Ask CapAI"; case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
             default: rawValue.capitalized
             }
         }
         var icon: String {
             switch self {
-            case .studio: "sparkles"; case .layouts: "aspectratio"; case .brand: "paintpalette"
+            case .ask: "sparkles"; case .studio: "wand.and.stars"; case .layouts: "aspectratio"; case .brand: "paintpalette"
             case .scenes: "rectangle.stack"; case .brief: "checklist"; case .length: "timer"; case .captions: "captions.bubble"
             case .text: "textformat"; case .sound: "music.note"; case .look: "slider.horizontal.3"
             }
@@ -455,7 +477,10 @@ struct EditorView: View {
                     timeline
                     filmTools
                     handHint
-                } else { transcript.sealed() }
+                } else {
+                    askBar.padding(.horizontal, 16).padding(.bottom, 6)
+                    transcript.sealed()
+                }
             }
             .background { UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).ignoresSafeArea(edges: .bottom) }
         }
@@ -537,6 +562,7 @@ struct EditorView: View {
                     panelRow("Timeline", "film", on: byHand) { byHand = true }
                     Divider().padding(.vertical, 8)
                     panelTitle("TOOLS").padding(.vertical, 6)
+                    panelRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }
                     ForEach(Tool.rail) { item in panelRow(item.title, item.icon) { openTool(item) } }
                     panelRow("Cover", "photo.badge.plus") { showsCover = true }
                 }
