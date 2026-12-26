@@ -51,6 +51,58 @@ final class EditorModel {
         refresh()
     }
 
+    // MARK: First pass
+
+    /// What the first pass would cut. Nil once it has been made, or when there is nothing to take out.
+    private(set) var pass: FirstPass?
+    /// True while its cuts are marked in the words, waiting for a yes.
+    private(set) var isPreviewing = false
+    private(set) var passNote: String?
+    private var leaving: Set<Int> = []
+    private var passAfterReading = false
+
+    /// Marks the cuts without making them. A video that was never read is read first.
+    func previewPass() {
+        pause()
+        passNote = nil
+        guard project.deferredSpeech != true else { passAfterReading = true; startReading(); return }
+        guard pass != nil else { passNote = "No long pauses, ums or retakes to take out."; return }
+        isPreviewing = true
+    }
+
+    /// Leaves something in, or marks it again. The words of one retake go together.
+    func leave(_ word: Word) {
+        guard isPreviewing, let pass, pass.cuts.contains(word.id) || leaving.contains(word.id) else { return }
+        var group: Set<Int> = [word.id]
+        if word.auto == .retake, let at = project.take.words.firstIndex(where: { $0.id == word.id }) {
+            let words = project.take.words
+            func joins(_ word: Word) -> Bool { word.auto == .retake || word.kind == .pause && (pass.cuts.contains(word.id) || leaving.contains(word.id)) }
+            for index in stride(from: at - 1, through: 0, by: -1) { guard joins(words[index]) else { break }; group.insert(words[index].id) }
+            for index in words.indices.dropFirst(at + 1) { guard joins(words[index]) else { break }; group.insert(words[index].id) }
+        }
+        if leaving.contains(word.id) { leaving.subtract(group) } else { leaving.formUnion(group) }
+        self.pass = project.firstPass(leaving: leaving)
+    }
+
+    func applyPass() {
+        guard isPreviewing, let pass, !pass.cuts.isEmpty else { return }
+        change { $0 = pass.edits }
+    }
+
+    func cancelPass() { refreshPass() }
+
+    private func refreshPass() {
+        (isPreviewing, leaving) = (false, [])
+        pass = project.wantsFirstPass ? project.firstPass() : nil
+        if pass?.cuts.isEmpty == true { pass = nil }
+    }
+
+    /// Cuts everything in a line that isn't locked, or brings the line back.
+    func cutLine(_ line: Line, _ cut: Bool) {
+        guard let scene = project.scenes.first(where: { $0.id == line.id }) else { return }
+        update { if cut { $0.keep(scene, false) } else { $0.restore(scene) } }
+    }
+
     var edits: Edits { project.edits }
     var cutLength: Double { plan.length }
     var rawLength: Double { project.original.length }
@@ -65,6 +117,7 @@ final class EditorModel {
         let take = project.take
         kept = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
         lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1)) }
+        refreshPass()
     }
 
     func open() {
@@ -289,12 +342,14 @@ final class EditorModel {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { UIApplication.shared.isIdleTimerDisabled = wasDisabled; reading = nil }
             await readAgain()
+            if passAfterReading, isOpen, project.deferredSpeech != true { previewPass() }
+            passAfterReading = false
         }
     }
 
     private func readAgain() async {
         readingNote = nil
-        let failed = project.deferredSpeech == true ? "CapAI couldn't read any words in this video. Nothing was changed." : "CapAI still couldn't read the words. Nothing was changed."
+        let failed = project.deferredSpeech == true ? "LineCut couldn't read any words in this video. Nothing was changed." : "LineCut still couldn't read the words. Nothing was changed."
         do {
             let reads = try await library.readAgain(project)
             guard isOpen, !Task.isCancelled else { return }
@@ -311,7 +366,7 @@ final class EditorModel {
     /// Goes into the project as it is now, with everything added while the words were being read.
     private func use(_ reads: [Library.Read]) {
         var next = project
-        guard next.use(reads) else { readingNote = "The clips changed while CapAI was reading. Try again."; return }
+        guard next.use(reads) else { readingNote = "The clips changed while LineCut was reading. Try again."; return }
         update { $0 = next }
     }
 
@@ -345,7 +400,7 @@ final class EditorModel {
 
     /// Saves the picture to Photos and shows it in the project list.
     func save(_ cover: Cover, picture: CGImage, small: CGImage) async -> CoverResult? {
-        guard let url = try? ProjectStore.exportURL("CapAI cover.jpg"), let data = UIImage(cgImage: picture).jpegData(compressionQuality: 0.95),
+        guard let url = try? ProjectStore.exportURL("LineCut cover.jpg"), let data = UIImage(cgImage: picture).jpegData(compressionQuality: 0.95),
               (try? data.write(to: url)) != nil else { return nil }
         keep(cover)
         try? UIImage(cgImage: small).jpegData(compressionQuality: 0.8)?.write(to: library.poster(project), options: .atomic)
@@ -412,7 +467,7 @@ final class EditorModel {
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
                 guard run == exportRun else { return }
-                if inPhotos { project.exported = .now; library.save(project) }
+                if inPhotos { markExported() }
                 export = .done(url, inPhotos: inPhotos)
             } catch {
                 guard run == exportRun else { return }
@@ -422,7 +477,7 @@ final class EditorModel {
     }
 
     /// The finished video is somewhere the person can find it.
-    func markExported() { project.exported = .now; library.save(project) }
+    func markExported() { project.exported = .now; library.save(project); Usual.learn(from: project) }
 
     func addExportToPhotos(_ url: URL) async -> Bool {
         guard await library.addToPhotos(url) else { return false }

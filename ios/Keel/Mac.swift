@@ -2,7 +2,7 @@ import KeelCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-// CapAI for Mac is the iPhone app, laid out for a window, a mouse and a keyboard.
+// LineCut for Mac is the iPhone app, laid out for a window, a mouse and a keyboard.
 
 #if targetEnvironment(macCatalyst)
 let onMac = true
@@ -109,6 +109,7 @@ struct MenuCommands: Commands {
             Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(page == nil)
             Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(page?.compare == nil)
             Divider()
+            Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
             Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(page == nil || editor?.removableScene == nil || typing.isOn)
             Divider()
@@ -136,7 +137,7 @@ struct ShortcutsSheet: View {
     private static let groups: [(String, [(String, String)])] = [
         ("Anywhere on Home", [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘F", "Find a project"), ("⌘1  ⌘2  ⌘3", "Home, Projects, Multi"), ("⌘,", "Settings")]),
         ("Playing a video", [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"), ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview")]),
-        ("Editing", [("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
+        ("Editing", [("⌘J", "Ask LineCut to change something"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
         ("Tools beside the video", [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) } + [("⌥⌘0", "Cover"), ("Esc", "Close the tool")]),
         ("TrendFrame", [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]),
         ("Camera", [("Space", "Start or pause filming")]),
@@ -188,7 +189,7 @@ extension View {
     /// What every page needs. A Mac doesn't pass these on to a sheet, so each one is given them.
     @ViewBuilder func sharing(_ library: Library, compact: Bool = false) -> some View {
         let page = environment(library).tint(Color.ivory).toggleStyle(SwitchToggleStyle(tint: .brass))
-        if onMac && compact { page.buttonStyle(.borderless) } else if onMac { page.buttonStyle(.borderless).presentationSizing(.page) } else { page }
+        if onMac && compact { page.buttonStyle(.borderless).environment(\.popped, true).presentationCornerRadius(16) } else if onMac { page.buttonStyle(.borderless).environment(\.popped, true).presentationSizing(.page).presentationCornerRadius(16) } else { page }
     }
 
     /// Lets a menu keep its own drawn label instead of a Mac pop-up button.
@@ -198,7 +199,7 @@ extension View {
 
     /// A short sheet that shows everything at once, on a solid page.
     @ViewBuilder func fitsMac(height: CGFloat) -> some View {
-        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.paper) } else { self }
+        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.surface).presentationCornerRadius(16) } else { self }
     }
 
     /// Keeps a page from stretching across a wide window.
@@ -246,7 +247,7 @@ struct SaveToFolder: View {
                     try FileManager.default.copyItem(at: url, to: place)
                     (copy, choosing, note) = (place, true, "")
                 } catch { note = "Couldn't get the file ready. Free up space, then try again." }
-            } label: { Label("Save to a folder", systemImage: "folder").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+            } label: { Label("Save to a folder", systemImage: "folder").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().controlSize(.large)
             if !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
         }

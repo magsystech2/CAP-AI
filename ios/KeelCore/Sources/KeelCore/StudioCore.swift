@@ -142,6 +142,13 @@ public enum StudioAction: String, CaseIterable, Sendable {
     /// Keeps what the request really mentions, one edit per group, presets first so the finer edits land on top.
     static func settle(_ picked: [StudioAction], for prompt: String) -> [StudioAction] {
         let said = prompt.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != ":" }
+        func says(_ starts: [String]) -> Bool { said.contains { word in starts.contains { word.hasPrefix($0) } } }
+        let picked = picked.map { action -> StudioAction in
+            // The model mixes up which way the pauses go.
+            if action == .loose, says(["short", "tight", "less", "fewer", "remov", "cut", "trim", "fast", "quick"]) { return .tight }
+            if action == .tight, says(["long", "more", "loose", "slow", "relax"]), !says(["short", "tight"]) { return .loose }
+            return action
+        }
         var groups = Set<Int>()
         let fit = picked.filter { action in
             guard action.cues.contains(where: { cue in said.contains { $0.hasPrefix(cue) } }) else { return false }

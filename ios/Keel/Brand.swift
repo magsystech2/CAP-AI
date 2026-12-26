@@ -1,14 +1,14 @@
 import PhotosUI
 import SwiftUI
 
-/// CapAI's own mark: sound bars with a gap where the pause was, and the pause as a dot. The gap closes when it moves.
+/// Sound bars with a gap where the pause was, and the pause as a dot. The gap closes when it moves.
 struct WaveMark: View {
     var bar = Color.ink
     var dot = Color.brass
     var height = 120.0
     /// Keeps closing and opening the gap while something is being worked on.
     var loops = false
-    /// Keeps the dot in place, as in the name at the top of Home.
+    /// Keeps the dot in place.
     var rests = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var closed = false
@@ -44,47 +44,28 @@ extension View {
     /// Hides what a page is made of from the page around it. An iPhone gives the main thread 1 MB, and one screen
     /// described as a single nested type can use all of it and crash as the app opens. The simulator allows more.
     func sealed() -> AnyView { AnyView(self) }
-    /// A frosted card for things to read. It isn't glass, which is kept for things to press.
+    /// A paper card with a fine edge.
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
         scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
-    /// The soft colors behind every screen. Glass needs something to bend.
+    /// The paper behind every screen.
     func backdrop() -> some View { modifier(BehindPage()) }
 }
 
 extension EnvironmentValues {
     /// Set where one backdrop already runs behind the page and what is beside it, so their colors meet without a line.
     @Entry var sharesBackdrop = false
+    /// Set where a tool is always in sight, so it needs no Done.
+    @Entry var docked = false
+    /// Set on a page that opens over another, which is a shade lighter than the paper.
+    @Entry var popped = false
 }
 
 private struct BehindPage: ViewModifier {
     @Environment(\.sharesBackdrop) private var shared
     func body(content: Content) -> some View { content.background { if !shared { Backdrop() } } }
-}
-
-/// Preserve button boundaries when the user asks for opaque or higher-contrast controls.
-private struct ControlSurface<S: InsettableShape>: ViewModifier {
-    let glass: Glass
-    let shape: S
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func body(content: Content) -> some View {
-        if solid || contrast == .increased {
-            content.background(Color.surface, in: shape)
-                .overlay { shape.strokeBorder(Color.muted, lineWidth: 1).allowsHitTesting(false) }
-        } else {
-            content.glassEffect(glass, in: shape)
-        }
-    }
-}
-
-extension View {
-    func controlSurface(_ glass: Glass, in shape: some InsettableShape) -> some View {
-        modifier(ControlSurface(glass: glass, shape: shape))
-    }
 }
 
 private struct Card: ViewModifier {
@@ -93,33 +74,46 @@ private struct Card: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.16, green: 0.12, blue: 0.30).opacity(scheme == .light ? 0.13 : 0), radius: 12, y: 7) }
-            // Light from above catches the upper edge.
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: contrast == .increased ? [Color.muted, Color.muted] : [Color.hairline, Color.hairline.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.35, green: 0.22, blue: 0.08).opacity(scheme == .light ? 0.09 : 0), radius: 5, y: 2) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
     }
 }
 
-/// A quiet room with a little warm light from above.
+/// Plain paper behind every page.
 struct Backdrop: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.popped) private var popped
+    var body: some View { (popped ? Color.surface : Color.paper).ignoresSafeArea().accessibilityHidden(true) }
+}
+
+/// The app's mark beside its name.
+struct Wordmark: View {
+    var size = 22.0
+    var tagline = false
+    static let line = "Keep the line. Cut the rest."
     var body: some View {
-        Group {
-            if contrast == .increased {
-                Color.paper
-            } else if scheme == .light {
-                // Peach where the light comes in, lilac across from it.
-                MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.5, 0.45], [1, 0.4], [0, 1], [0.5, 1], [1, 1]],
-                             colors: [Color(red: 1, green: 0.80, blue: 0.69), Color(red: 0.98, green: 0.90, blue: 0.86), Color(red: 0.91, green: 0.90, blue: 0.96),
-                                      Color(red: 0.99, green: 0.94, blue: 0.93), Color(red: 0.96, green: 0.95, blue: 0.99), Color(red: 0.86, green: 0.86, blue: 1),
-                                      Color(red: 0.98, green: 0.98, blue: 0.99), Color(red: 0.97, green: 0.97, blue: 0.99), Color(red: 0.95, green: 0.95, blue: 0.99)])
-            } else {
-                Color.paper
-                    .overlay { RadialGradient(colors: [Color(red: 0.95, green: 0.42, blue: 0.25).opacity(0.22), .clear], center: .init(x: 0.08, y: -0.02), startRadius: 0, endRadius: 420) }
-                    .overlay { RadialGradient(colors: [Color(red: 0.45, green: 0.36, blue: 0.85).opacity(0.18), .clear], center: .init(x: 1.05, y: 0.35), startRadius: 0, endRadius: 460) }
+        VStack(alignment: .leading, spacing: size * 0.3) {
+            HStack(spacing: size * 0.38) {
+                CutMark().frame(width: size * 1.25, height: size * 1.25)
+                Text("LineCut").font(.system(size: size * 1.25, weight: .medium, design: .serif)).foregroundStyle(Color.ink)
             }
+            if tagline { Text(Self.line).font(.system(size: size * 0.6, design: .serif)).foregroundStyle(Color.muted) }
         }
-        .ignoresSafeArea().accessibilityHidden(true)
+        .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("LineCut")
+    }
+}
+
+/// An L drawn as one line, with its end cut off: the line is kept, the rest goes.
+struct CutMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            func shape(_ points: [(Double, Double)]) -> Path {
+                Path { path in path.addLines(points.map { CGPoint(x: $0.0 * w, y: $0.1 * h) }); path.closeSubpath() }
+            }
+            context.fill(shape([(0.13, 0.08), (0.29, 0.08), (0.29, 0.74), (0.63, 0.74), (0.55, 0.90), (0.13, 0.90)]), with: .color(.ink))
+            context.fill(shape([(0.76, 0.64), (0.98, 0.64), (0.90, 0.80), (0.68, 0.80)]), with: .color(.brass))
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -132,7 +126,7 @@ private struct SheetBacking: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
-        Color.paper.opacity(solid || contrast == .increased ? 1 : 0.62).ignoresSafeArea()
+        (onMac ? Color.surface : Color.paper).opacity(onMac || solid || contrast == .increased ? 1 : 0.62).ignoresSafeArea()
     }
 }
 
@@ -149,9 +143,9 @@ enum Intent: String, Identifiable {
     }
     var detail: String {
         switch self {
-        case .auto: "CapAI takes out pauses, ums and retakes."
+        case .auto: "LineCut takes out pauses, ums and retakes."
         case .manual: "Nothing is cut until you cut it."
-        case .describe: "CapAI cuts it first, then you say what to change."
+        case .describe: "LineCut cuts it first, then you say what to change."
         }
     }
 }
@@ -164,12 +158,16 @@ struct AddVideoSheet: View {
     let film: () -> Void
     let files: () -> Void
     let pick: ([PhotosPickerItem]) -> Void
+    /// Set where this is a window over the page on a Mac.
+    var close: (() -> Void)?
     @State private var selection: [PhotosPickerItem] = []
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     private var limit: Int { intent.photoLimit(for: tool) }
 
-    var body: some View {
+    var body: some View { if let close { window(close) } else { sheet } }
+
+    private var sheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
@@ -204,8 +202,8 @@ struct AddVideoSheet: View {
                             Image(systemName: "arrow.right").accessibilityHidden(true)
                         }
                     }
-                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white)
-                    .gloss(true, in: .rect(cornerRadius: 22))
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Color.onWalnut)
+                    .gloss(true, in: .rect(cornerRadius: 16))
                     .contentShape(.rect).accessibilityElement(children: .combine)
                 }
                 .buttonStyle(SinkButton())
@@ -229,6 +227,51 @@ struct AddVideoSheet: View {
         }
     }
 
+    private func window(_ close: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Text(tool?.title ?? intent.title).font(.system(size: 28, weight: .regular, design: .serif)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30)
+                        .overlay { Circle().strokeBorder(Color.accentSoft, lineWidth: 1) }.contentShape(.circle)
+                }
+                .keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
+            }
+            Text(tool?.detail ?? intent.detail).font(.system(size: 15)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 20)
+            PhotosPicker(selection: $selection, maxSelectionCount: limit, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
+                HStack(spacing: 18) {
+                    Image(systemName: "photo").font(.system(size: 26)).frame(width: 34).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Choose from Photos").font(.system(size: 18, weight: .medium))
+                        Text(limit == 1 ? "Pick one video" : "Pick up to \(limit) videos").font(.system(size: 14))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.onWalnut).padding(.horizontal, 20).frame(height: 80).background(Color.walnut, in: .rect(cornerRadius: 12)).contentShape(.rect).accessibilityElement(children: .combine)
+            }
+            VStack(spacing: 12) {
+                wide("Film a take", "video", film)
+                wide("Choose from Files", "folder", files)
+            }
+            .padding(.top, 14)
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(28)
+        .onChange(of: selection) { _, items in if !items.isEmpty { pick(items) } }
+    }
+
+    private func wide(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 18) {
+                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Color.brass).frame(width: 34).accessibilityHidden(true)
+                Text(title).font(.system(size: 16))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20).frame(height: 56).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentSoft.opacity(0.7), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+        }
+    }
+
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(spacing: 14) {
@@ -240,6 +283,24 @@ struct AddVideoSheet: View {
                 }
             }
             .padding(.horizontal, 14).frame(minHeight: 54).contentShape(.rect)
+        }
+    }
+}
+
+/// Done, at the top of a tool. The Mac puts white words on a pale face in dark, so there it is only the word.
+struct DoneItem: ToolbarContent {
+    let act: () -> Void
+    var body: some ToolbarContent {
+        if onMac {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: act) {
+                    Text("Done").font(.callout.weight(.semibold)).foregroundStyle(Color.brass).padding(.horizontal, 14).frame(height: 32).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .confirmationAction) { Button("Done", action: act).tint(Color.brass) }
         }
     }
 }

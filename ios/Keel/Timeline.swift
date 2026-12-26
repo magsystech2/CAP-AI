@@ -14,15 +14,18 @@ struct Timeline: View {
     /// Taller film alone, before there is any sound or text.
     var roomy = false
     var addText: () -> Void = {}
+    /// How tall the film is on a Mac, where a bigger window has room for more.
+    var macFilm = 64.0
     /// Changes when the whole video should come back into view.
     var fit = 0
-    private var film: Double { onMac ? 64 : tall || roomy ? 76 : 56 }
+    private var film: Double { onMac ? macFilm : tall || roomy ? 76 : 56 }
     private var step: Double { tall ? 42 : 28 }
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
     /// Where the film starts while it is dragged over, so it doesn't slide away under the pointer.
     @State private var held: Double?
-    @State private var fitted = false
+    /// The scale that showed the whole video, until the person zooms.
+    @State private var whole: Double?
 
     @State private var peaks: [String: [Float]] = [:]
 
@@ -31,6 +34,11 @@ struct Timeline: View {
         guard onMac else { return middle }
         let edge = 12.0
         return held ?? min(edge, max(middle, width - edge - max(model.length * scale, width - edge * 2)))
+    }
+
+    private func show(_ width: Double, atMost most: Double) {
+        scale = min(most, max(8, (width - 24) / max(0.1, model.length)))
+        whole = scale
     }
 
     private struct Shot: Identifiable { var id: Int; var clip: Int; var start: Double; var length: Double; var span: Span; var gap: Span? }
@@ -118,13 +126,12 @@ struct Timeline: View {
                 if began || dragFrom == nil { dragFrom = model.time; model.pause(); model.scrubbing = true }
                 model.seek((dragFrom ?? 0) - move / scale)
             } ended: { dragFrom = nil; model.scrubbing = false })
-            // A project opens with the whole video in view.
-            .onChange(of: onMac && !fitted && model.length > 0 && box.size.width > 100, initial: true) { _, ready in
-                guard ready else { return }
-                fitted = true
-                scale = min(120, max(8, (box.size.width - 24) / model.length))
+            // A project opens with the whole video in view, and keeps it there when the film gets more or less room.
+            .onChange(of: onMac && model.length > 0 && box.size.width > 100 ? box.size.width : 0, initial: true) { _, width in
+                guard width > 0, whole == nil || abs(scale - whole!) < 0.01 else { return }
+                show(width, atMost: 120)
             }
-            .onChange(of: fit) { scale = min(240, max(8, (box.size.width - 24) / max(0.1, model.length))) }
+            .onChange(of: fit) { show(box.size.width, atMost: 240) }
         }
         .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
         .task(id: model.project.clips.map(\.file)) {
@@ -268,11 +275,11 @@ struct SavingView: View {
         VStack(spacing: 16) {
             Spacer()
             if let now {
-                if now.blocked { words("CapAI can't add to Photos", "Allow Photos for CapAI in Settings, then try again. \(now.saved) saved.") }
+                if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.") }
                 else if now.finished {
                     words("\(now.saved) saved to Photos", now.failed.isEmpty ? "All done." : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
                 } else {
-                    words("Saving \(now.number) of \(now.count)", "Keep CapAI open until this finishes.")
+                    words("Saving \(now.number) of \(now.count)", "Keep LineCut open until this finishes.")
                     ProgressView(value: now.progress).tint(.brass)
                 }
             }
@@ -284,7 +291,7 @@ struct SavingView: View {
 
     private func words(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(title).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(title).font(.display(.title2)).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }

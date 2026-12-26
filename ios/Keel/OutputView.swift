@@ -100,7 +100,7 @@ struct OutputView: View {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")
             } else {
-                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .disabled(mode == .chapters && markers.isEmpty)
             }
@@ -141,7 +141,7 @@ struct OutputView: View {
                 var outputs: [URL] = []
                 for (index, range) in ranges.enumerated() {
                     try Task.checkCancellation()
-                    let name = String(format: "CapAI-%03d.mp4", index + 1)
+                    let name = String(format: "LineCut-%03d.mp4", index + 1)
                     let url = base.deletingLastPathComponent().appending(path: name)
                     try await video.export(to: url, segment: range) { value in
                         Task { @MainActor in

@@ -4,7 +4,7 @@ import SwiftUI
 /// Where the editor opens when someone came for one thing.
 enum EditorStart: Equatable { case tool(EditorView.Tool), describe, shorts, background, speed, cover, check, play }
 
-/// Everything CapAI can do, by the name people look for.
+/// Everything LineCut can do, by the name people look for.
 enum AppTool: String, CaseIterable, Identifiable {
     case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
     var id: Self { self }
@@ -88,15 +88,23 @@ struct AllToolsSheet: View {
     let run: (AppTool, Project?) -> Void
     private let preview: ((Template) -> Void)?
     private let only: AppTool?
+    /// Set where this is a window of its own over the page, which draws its own top.
+    private let close: (() -> Void)?
+    @FocusState private var finding: Bool
 
     /// With a tool, only the video has to be chosen.
-    init(tool: AppTool? = nil, preview: ((Template) -> Void)? = nil, run: @escaping (AppTool, Project?) -> Void) {
+    init(tool: AppTool? = nil, preview: ((Template) -> Void)? = nil, close: (() -> Void)? = nil, run: @escaping (AppTool, Project?) -> Void) {
         self.preview = preview
         only = tool
+        self.close = close
         self.run = run
     }
 
     var body: some View {
+        if let close { window(close) } else { stack }
+    }
+
+    private var stack: some View {
         NavigationStack(path: $path) {
             Group { if let only { videos(for: only) } else { grid } }
                 .navigationDestination(for: AppTool.self) { videos(for: $0) }
@@ -106,6 +114,104 @@ struct AllToolsSheet: View {
     }
 
     @State private var search = ""
+
+    private func window(_ close: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                if !path.isEmpty {
+                    Button { path = [] } label: { Image(systemName: "chevron.left").frame(width: 32, height: 36).contentShape(.rect) }.accessibilityLabel("Back to all tools")
+                }
+                Text(path.last?.title ?? "All tools").font(.system(size: 23, weight: .medium, design: .serif)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if path.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+                        TextField("Find a tool", text: $search, prompt: Text("Find a tool or template").foregroundStyle(Color.muted)).autocorrectionDisabled().focused($finding)
+                    }
+                    .font(.subheadline).padding(.horizontal, 12).frame(width: 240, height: 36)
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                }
+                Button(action: close) { Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(Color.muted).frame(width: 36, height: 36).contentShape(.rect) }
+                    .keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
+            }
+            .padding(.leading, 24).padding(.trailing, 14).padding(.top, 18).padding(.bottom, 12)
+            if let tool = path.last { videos(for: tool).frame(height: 460) } else {
+                ViewThatFits(in: .vertical) { tiles; ScrollView { tiles } }
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.ink).environment(\.popped, true)
+        .onAppear { finding = true }
+    }
+
+    private var tiles: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            let results = matches
+            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
+            if results.isEmpty && found.isEmpty { nothing { if $0.start != nil { path = [$0] } else { run($0, nil) } } }
+            ForEach(AppTool.groups, id: \.name) { group in
+                let items = group.tools.filter { results.contains($0) }
+                if !items.isEmpty {
+                    section(group.name) {
+                        ForEach(items) { tool in ToolButton(title: tool.title, symbol: tool.symbol) { if tool.start != nil { path = [tool] } else { run(tool, nil) } } }
+                    }
+                }
+            }
+            if let preview, !found.isEmpty {
+                section("TrendFrame") { ForEach(found, id: \.self) { template in ToolButton(title: template.title, symbol: "play.rectangle") { preview(template) } } }
+            }
+            Label("Free, and everything runs on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
+        }
+        .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 22)
+    }
+
+    private func section(_ name: String, @ViewBuilder _ items: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Color.muted).accessibilityAddTraits(.isHeader)
+            Grid3 { items() }
+        }
+    }
+
+    private struct Grid3<Content: View>: View {
+        @ViewBuilder let content: Content
+        var body: some View { LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) { content } }
+    }
+
+    private struct ToolButton: View {
+        let title: String
+        let symbol: String
+        let act: () -> Void
+        @State private var over = false
+        var body: some View {
+            Button(action: act) {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
+                    Text(title).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).frame(height: 48)
+                .background(over ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+            }
+            .buttonStyle(.plain).onHover { over = $0 }
+        }
+    }
+
+    private func nothing(_ go: @escaping (AppTool) -> Void) -> some View {
+        let titles = AppTool.allCases.flatMap { $0.title.split(separator: " ").map(String.init) }
+        let near = Nearest.words(to: search, in: titles)
+        let close = AppTool.allCases.filter { tool in near.contains { tool.title.localizedCaseInsensitiveContains($0) } }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("No tool called “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”").font(.headline).foregroundStyle(Color.ink)
+            Text(close.isEmpty ? "People often start with these:" : "Did you mean:").font(.subheadline).foregroundStyle(Color.muted)
+            VStack(spacing: 10) {
+                ForEach(close.isEmpty ? [.auto, .captions, .templates] : Array(close.prefix(3))) { tool in
+                    ToolButton(title: tool.title, symbol: tool.symbol) { go(tool) }
+                }
+            }
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+    }
 
     private var matches: [AppTool] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,7 +242,7 @@ struct AllToolsSheet: View {
                 let results = matches
                 let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
                 let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
-                if results.isEmpty && found.isEmpty { ContentUnavailableView.search(text: search) }
+                if results.isEmpty && found.isEmpty { nothing { if $0.start != nil { path = [$0] } else { run($0, nil) } } }
                 ForEach(AppTool.groups, id: \.name) { group in
                     let items = group.tools.filter { results.contains($0) }
                     if !items.isEmpty {

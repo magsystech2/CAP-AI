@@ -253,7 +253,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Whether another clip still fits in the longest project CapAI makes.
+    /// Whether another clip still fits in the longest project LineCut makes.
     public func hasRoom(for info: SourceInfo) -> Bool { (clips.last?.end ?? 0) + info.duration <= Media.limit }
 
     /// True when the person has cut, fixed or moved something by hand.

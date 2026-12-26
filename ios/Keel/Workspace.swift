@@ -30,8 +30,8 @@ struct WorkspaceBar: View {
                     if item == .camera { record() } else { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
-                        Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
-                            .frame(width: 54, height: 54).background { GlassBead() }
+                        Image(systemName: item.icon).font(.title3).foregroundStyle(Color.onWalnut)
+                            .frame(width: 54, height: 54).background(Color.walnut, in: .circle)
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
@@ -39,7 +39,7 @@ struct WorkspaceBar: View {
                             Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background { if selection == item { Capsule().fill(Color.chosen.shadow(.inner(color: .black.opacity(0.16), radius: 3, y: 1.5))).overlay { Capsule().strokeBorder(LinearGradient(colors: [.clear, .white.opacity(0.7)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }.matchedGeometryEffect(id: "tab", in: marks) } }
+                        .background { if selection == item { Capsule().fill(Color.chosen) } }
                         .contentShape(.rect)
                     }
                 }
@@ -51,25 +51,12 @@ struct WorkspaceBar: View {
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
         }.padding(5)
-            .controlSurface(.regular.tint(Color.glaze).interactive(), in: .capsule)
-            .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.08), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1).allowsHitTesting(false) }
+            .background { Capsule().fill(Color.surface).shadow(color: .black.opacity(0.14), radius: 12, y: 4) }
+            .overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
             .frame(maxWidth: onMac ? 560 : .infinity)
             .padding(.horizontal, 20).padding(.bottom, onMac ? 14 : 4)
             // Labels stop growing here so all five fit. Holding a button shows it large.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    }
-}
-
-/// A drop of ember glass: light caught at the top, color pooled at the foot, a glow under it.
-/// Drawn, because real glass can't sit on the glass of the bar.
-private struct GlassBead: View {
-    var body: some View {
-        Circle().fill(LinearGradient(colors: [Color(red: 0.96, green: 0.47, blue: 0.20), Color(red: 0.86, green: 0.30, blue: 0.06)], startPoint: .top, endPoint: .bottom))
-            .overlay { Circle().fill(RadialGradient(colors: [Color(red: 1, green: 0.70, blue: 0.42).opacity(0.7), .clear], center: .init(x: 0.5, y: 1.05), startRadius: 0, endRadius: 32)) }
-            .overlay(alignment: .top) { Ellipse().fill(LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0)], startPoint: .top, endPoint: .bottom)).frame(width: 40, height: 24).blur(radius: 1.5).padding(.top, 2) }
-            .overlay { Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.9), .white.opacity(0.12), .white.opacity(0.45)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
-            .overlay { Circle().fill(.clear.shadow(.inner(color: Color(red: 0.45, green: 0.10, blue: 0).opacity(0.45), radius: 5, y: -4))) }
-            .shadow(color: Color(red: 0.95, green: 0.42, blue: 0.14).opacity(0.32), radius: 7, y: 3)
     }
 }
 
@@ -153,9 +140,10 @@ struct IntroView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    WaveMark(height: 54).fixedSize()
-                    Text("Keep the story.\nChoose the cuts.").font(.display(.title))
-                    Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
+                    Wordmark(size: 24)
+                    Text("Keep the line.\nCut the rest.").font(.display(.title))
+                    Text("You filmed it. Now comes the part you put off.").font(.headline)
+                    Text("LineCut reads what you said and finds the pauses, ums and retakes, so you never face a blank timeline. Switch to Cut to see it.")
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("Sample", selection: $edited) {
                             Text("Original").tag(false)
@@ -168,8 +156,8 @@ struct IntroView: View {
                         Text("the new studio.")
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
-                    Text("Import up to 10 videos. In the editor, tap a crossed-out word to restore it or compare the cut with the original.")
-                    Button(action: finish) { Text("Start editing").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                    Text("Anything it takes out, you can put back with a tap. Your videos stay on this \(thisDevice).")
+                    Button(action: finish) { Text("Cut my first video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 }.padding(24)
             }.backdrop()
             .toolbar { Button("Skip", action: finish) }
@@ -182,6 +170,7 @@ struct PreferencesView: View {
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
+    @AppStorage(Usual.onKey) private var usual = true
     @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
@@ -194,6 +183,10 @@ struct PreferencesView: View {
             } header: { Text("Appearance").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             Section {
+                Toggle(isOn: $usual) {
+                    Text("Start with my usual style")
+                    Text("New projects use the captions and pause length of your last finished video.").font(.footnote).foregroundStyle(Color.muted)
+                }
                 Toggle("Camera grid", isOn: $grid)
                 Picker("Language you speak", selection: $language) {
                     ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
@@ -202,7 +195,7 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.navigationLink)
                 Button("Replay introduction", action: replay)
-            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, CapAI still cuts the pauses.").foregroundStyle(Color.muted) }
+            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             MembershipSection()
             Section {
@@ -229,7 +222,7 @@ struct PreferencesView: View {
         }
         .confirmationDialog("Delete project and its local media?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { project in
             Button("Delete " + project.title, role: .destructive) { library.delete(project) }
-        } message: { _ in Text("Recordings made in CapAI may have no other copy.") }
+        } message: { _ in Text("Recordings made in LineCut may have no other copy.") }
     }
 }
 

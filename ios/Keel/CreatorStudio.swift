@@ -114,6 +114,7 @@ enum CreatorDefaults {
 
 struct CreatorProfiles: View {
     let model: EditorModel
+    @Environment(\.docked) private var docked
     @AppStorage(CreatorDefaults.kits) private var data = Data()
     @AppStorage(CreatorDefaults.chosen) private var active = ""
     @State private var name = ""
@@ -123,7 +124,7 @@ struct CreatorProfiles: View {
     @State private var status = ""
     private var kits: [BrandPreset] { CreatorDefaults.read(data) }
     var body: some View {
-        Form {
+        Form { Group {
             Section("Save this edit as a profile") {
                 TextField("Profile name", text: $name)
                 TextField("Optional opening handle", text: $handle)
@@ -131,7 +132,7 @@ struct CreatorProfiles: View {
                     Label(png == nil ? "Optional logo" : "Replace logo", systemImage: "photo")
                 }
                 if png != nil { Button("Remove selected logo") { png = nil; logoItem = nil } }
-                Button("Save profile") {
+                Button("Save profile", systemImage: "checkmark") {
                     let kit = BrandPreset(name: String(name.prefix(48)), project: model.project, handle: String(handle.prefix(40)))
                     let url = CreatorDefaults.logo(kit.id)
                     if let png {
@@ -177,7 +178,9 @@ struct CreatorProfiles: View {
                 }
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
-        }.scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Creator DNA")
+        }.listRowBackground(Color.frost) }
+        .scrollContentBackground(.hidden).tint(Color.brass).background { (docked ? Color.surface : Color.paper).ignoresSafeArea() }
+        .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar).navigationTitle("Brand")
         .task(id: logoItem) {
             guard let item = logoItem else { return }
             png = nil

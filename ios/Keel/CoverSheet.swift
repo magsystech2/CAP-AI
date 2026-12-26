@@ -117,7 +117,7 @@ struct CoverSheet: View {
 
     private var actions: some View {
         VStack(spacing: 8) {
-            if let result, !result.inPhotos { Text(onMac ? "CapAI can't add to Photos. Save the picture to a folder instead." : "CapAI can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
+            if let result, !result.inPhotos { Text(onMac ? "LineCut can't add to Photos. Save the picture to a folder instead." : "LineCut can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
             HStack(spacing: 12) {
                 Button { save() } label: {
                     Label(result?.inPhotos == true ? "Saved to Photos" : saving ? "Saving…" : "Save cover", systemImage: result?.inPhotos == true ? "checkmark" : "square.and.arrow.down")

@@ -91,6 +91,7 @@ struct TemplatesSheet: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if onMac { Text("TrendFrame").font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
                     if search.isEmpty {
                         if group == .all { hero(.recap) }
                         pills
@@ -98,7 +99,7 @@ struct TemplatesSheet: View {
                     grid(found)
                     if found.isEmpty {
                         if search.isEmpty { ContentUnavailableView("Nothing saved yet", systemImage: "bookmark", description: Text("Open a template and tap the bookmark to keep it here.")) }
-                        else { ContentUnavailableView.search(text: search) }
+                        else { ContentUnavailableView { Label("No template for “\(search)”", systemImage: "magnifyingglass") } description: { Text("Try birthday, recap or beat.") } actions: { Button("Show all templates") { search = "" }.plainButton() } }
                     }
                     Label("Free, no watermark, and made on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
                 }
@@ -108,7 +109,7 @@ struct TemplatesSheet: View {
             .searchable(text: $search, prompt: "Birthday, recap, beat")
             // A button until it is wanted, so the pictures stay clear.
             .searchToolbarBehavior(.minimize)
-            .navigationTitle("TrendFrame")
+            .navigationTitle(onMac ? "" : "TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(path.isEmpty ? .cancelAction : nil) } }
             .navigationDestination(for: Step.self) { step in
                 switch step {
@@ -128,7 +129,7 @@ struct TemplatesSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(template.title).font(.display(.largeTitle))
                 Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                    .foregroundStyle(.white).gloss(true, in: .capsule).padding(.top, 10)
+                    .foregroundStyle(Color.onWalnut).gloss(true, in: .capsule).padding(.top, 10)
             }
             .foregroundStyle(.white).padding(20).environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, minHeight: 300, alignment: .bottomLeading)
@@ -496,7 +497,7 @@ private struct TemplatePage: View {
             Button {
                 handedOver = true
                 make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
-            } label: { Text("Make video").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+            } label: { Text("Make video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
                 .padding(.horizontal, 20).padding(.vertical, 10)
         }

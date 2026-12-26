@@ -5,7 +5,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A video handed over by Photos, copied somewhere CapAI can keep it.
+/// A video handed over by Photos, copied somewhere LineCut can keep it.
 struct PickedVideo: Transferable {
     let url: URL
     let displayName: String
@@ -29,7 +29,7 @@ extension PickedVideo {
 }
 
 /// Copies a file the person chose in Files, keeping its type.
-/// Videos opened from Finder or Files that CapAI hasn't started on yet.
+/// Videos opened from Finder or Files that LineCut hasn't started on yet.
 /// SwiftUI's onOpenURL passes on only one of a group, so the window's delegate collects them.
 @MainActor @Observable final class OpenedFiles {
     static let shared = OpenedFiles()
@@ -122,7 +122,7 @@ final class Library {
             if recovered > 0 { notices.append("Recovered \(recovered) \(recovered == 1 ? "cut" : "cuts") from backup. The latest change may be missing.") }
             if unavailable > 0 { notices.append("Couldn't open \(unavailable) \(unavailable == 1 ? "cut" : "cuts"). The files were left in place.") }
             if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
-        } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen CapAI." }
+        } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen LineCut." }
     }
 
     // MARK: Filmed takes
@@ -133,10 +133,10 @@ final class Library {
     func findRecordings() { recordings = shelf.waiting() }
     func remove(_ recording: Recording) { shelf.remove(recording); findRecordings() }
 
-    /// Moves a waiting take to Photos. It only leaves CapAI once Photos has all of it.
+    /// Moves a waiting take to Photos. It only leaves LineCut once Photos has all of it.
     func saveToPhotos(_ recording: Recording) async {
         for film in recording.urls {
-            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in CapAI. Check Photos access in Settings."; return }
+            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in LineCut. Check Photos access in Settings."; return }
         }
         remove(recording)
     }
@@ -155,6 +155,11 @@ final class Library {
     }
 
     func folder(_ project: Project) -> URL { root.appending(path: project.id.uuidString) }
+    /// When its file was last written.
+    func edited(_ project: Project) -> Date {
+        (try? folder(project).appending(path: "project.json").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? project.created
+    }
+
     func poster(_ project: Project) -> URL { folder(project).appending(path: "poster.jpg") }
 
     /// The store of the project being edited, which remembers its last good revision.
@@ -192,6 +197,11 @@ final class Library {
 
     typealias Load = @Sendable () async throws -> URL
 
+    /// The newest project that began with the person's usual captions and pauses, so the editor can say so once.
+    var startedUsual: UUID?
+    /// Asks Home for another video once the editor has closed.
+    var wantsAnother = false
+
     func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false, plain: Bool = false) async throws -> Project {
         stage = .copying
         defer { stage = nil }
@@ -228,7 +238,11 @@ final class Library {
         }
         try Task.checkCancellation()
         if manual { project.keepEverything() }
-        // Manual edit starts plain. Every other way in uses the saved style.
+        if let usual = Usual.saved, Usual.isOn {
+            usual.apply(to: &project)
+            if !usual.isStandard { startedUsual = project.id }
+        }
+        // A chosen brand wins over the usual style. Manual edit doesn't get its shape or color.
         if !plain {
             let destination = folder(project)
             do { try CreatorDefaults.apply(to: &project, folder: destination) }
@@ -519,7 +533,7 @@ final class Library {
     }
 
     static func explain(_ error: Error) -> String {
-        (error as? MediaError)?.errorDescription ?? "CapAI couldn't open this video. Check that it plays in Photos, then try again."
+        (error as? MediaError)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
@@ -553,5 +567,16 @@ final class Library {
         await Sight.look(asset, clip: &clip, take: &take)
         try Task.checkCancellation()
         return (clip, take, reading.recognized ? reading.hearsFillers : nil)
+    }
+}
+
+/// Learned from finished videos, kept on this device.
+enum Usual {
+    static let key = "usualStyle.v1", onKey = "usualStyle.on"
+    static var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
+    static var saved: UsualStyle? { UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(UsualStyle.self, from: $0) } }
+    static func learn(from project: Project) {
+        guard project.template == nil, isOn, let data = try? JSONEncoder().encode(UsualStyle(project)) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 }

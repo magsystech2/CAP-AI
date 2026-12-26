@@ -5,6 +5,7 @@ struct CaptionSheet: View {
     let model: EditorModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closePanel) private var closePanel
+    @Environment(\.docked) private var docked
 
     var body: some View {
         NavigationStack {
@@ -30,7 +31,7 @@ struct CaptionSheet: View {
                         choice("Position", \.place) { $0.rawValue.capitalized }
                         choice("Size", \.size) { $0.rawValue.capitalized }
                         Picker("Font", selection: Binding(get: { model.project.look.face }, set: { face in model.update { $0.look.face = face } })) { ForEach(Face.allCases) { Text($0.rawValue.capitalized).tag($0) } }
-                        choice("Highlight color, for Pop", \.accent) { $0.rawValue.capitalized }
+                        swatches
                         Stepper("Up to \(model.project.look.perLine) words at a time", value: Binding(
                             get: { model.project.look.perLine }, set: { count in model.update("line") { $0.look.perLine = count } }), in: 1...8)
                         Toggle("All capitals", isOn: Binding(get: { model.project.look.capitals }, set: { on in model.update { $0.look.capitals = on } }))
@@ -38,9 +39,27 @@ struct CaptionSheet: View {
                 }
             }.listRowBackground(Color.frost) }
             .glassForm()
+            .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if let closePanel { closePanel() } else { dismiss() } } } }
+            .toolbar { if !docked { DoneItem { if let closePanel { closePanel() } else { dismiss() } } } }
+        }
+    }
+
+    private var swatches: some View {
+        HStack(spacing: 4) {
+            Text("Highlight, for Pop")
+            Spacer(minLength: 0)
+            ForEach(CaptionLook.Accent.allCases) { accent in
+                let on = model.project.look.accent == accent
+                Button { model.update { $0.look.accent = accent } } label: {
+                    Circle().fill(Color(red: accent.rgb.0, green: accent.rgb.1, blue: accent.rgb.2)).frame(width: 24, height: 24)
+                        .overlay { Circle().strokeBorder(Color.hairline, lineWidth: 1) }
+                        .padding(4).overlay { if on { Circle().strokeBorder(Color.brass, lineWidth: 2) } }
+                        .frame(width: onMac ? 34 : 44, height: onMac ? 34 : 44).contentShape(.circle)
+                }
+                .buttonStyle(.plain).accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
     }
 
@@ -91,7 +110,7 @@ struct CaptionList: View {
 }
 
 struct ExportSheet: View {
-    enum Next { case check, files }
+    enum Next { case check, files, shorts, cover, another }
     let model: EditorModel
     /// Closes this sheet and opens another in its place.
     let open: (Next) -> Void
@@ -109,7 +128,7 @@ struct ExportSheet: View {
                 if model.sharpest > 1080 {
                     Picker("Quality", selection: $large) { Text("1080p").tag(false); Text("4K, larger file").tag(true) }.pickerStyle(.segmented)
                 }
-                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Save video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 VStack(spacing: 0) {
                     row("Check the cut first", "checkmark.seal") { open(.check) }
                     Divider()
@@ -126,7 +145,7 @@ struct ExportSheet: View {
                 .card(20)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
-                title("Saving your video", "Keep CapAI open until this finishes.")
+                title("Saving your video", "Keep LineCut open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
                 Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
             case .done(let url, _) where onMac:
@@ -134,23 +153,25 @@ struct ExportSheet: View {
                 title("Your video is ready", "\(clock(model.cutLength)) long. Choose where to keep it.")
                 SaveToFolder(url: url) { model.markExported() }
                 HStack(spacing: 12) {
-                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "CapAI can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
+                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "LineCut can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }.plainButton()
                 }
                 if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
+                next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .done(let url, let inPhotos):
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
-                               : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                               : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
+                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
+                next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
                 title("That didn't save", why)
-                Button { start() } label: { Text("Try again").foregroundStyle(Color.white) }.mainButton().controlSize(.large)
+                Button { start() } label: { Text("Try again").foregroundStyle(Color.onWalnut) }.mainButton().controlSize(.large)
                 Button("Close") { dismiss() }.frame(minHeight: 44)
             }
         }
@@ -158,9 +179,27 @@ struct ExportSheet: View {
         .frame(maxWidth: .infinity) }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
-        .fitsMac(height: 440)
+        .fitsMac(height: isDone ? 530 : 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
+    }
+
+    private var isDone: Bool { if case .done = model.export { true } else { false } }
+
+    /// What people often do with a finished video. Done stays the way out.
+    private var next: some View {
+        VStack(spacing: 0) {
+            if model.project.template == nil, model.project.take.hasWords, model.cutLength >= 20 {
+                row("Make a short from this", "iphone") { open(.shorts) }
+                Divider()
+            }
+            if model.project.cover == nil {
+                row("Make a cover", "photo.badge.plus") { open(.cover) }
+                Divider()
+            }
+            row("Edit another video", "plus.rectangle.on.rectangle") { open(.another) }
+        }
+        .card(20)
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
@@ -179,7 +218,7 @@ struct ExportSheet: View {
 
     private func makeSubtitles() {
         do {
-            let url = try ProjectStore.exportURL("CapAI cut.srt")
+            let url = try ProjectStore.exportURL("LineCut captions.srt")
             try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
             (subtitles, subtitleProblem) = (url, false)
         } catch { subtitleProblem = true }
@@ -189,7 +228,7 @@ struct ExportSheet: View {
 
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(text).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(text).font(.display(.title2)).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }
