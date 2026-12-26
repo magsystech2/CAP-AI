@@ -38,12 +38,51 @@ import Vision
         didSet { UserDefaults.standard.set(Array(hidden), forKey: Self.key) }
     }
 
-    /// Called when the page opens. It never asks for photos by itself.
-    func open() {
-        if step == .ready { player.play() } else if step != .working, Self.allowed { surprise() } else if step == .denied { step = .welcome }
+    /// The styles shown so far, newest last, and a photo of the last day. Kept so the next visit differs.
+    private static let seenKey = "surprise.seen", lastKey = "surprise.last"
+    private var seen: [Template] {
+        get { (UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? []).compactMap(Template.init) }
+        set { UserDefaults.standard.set(newValue.suffix(12).map(\.rawValue), forKey: Self.seenKey) }
+    }
+    private var visible = false
+    /// Made ahead of time, and nobody has seen it yet.
+    private var waiting = false
+
+    private func pick() {
+        let dates = items.compactMap(\.taken), first = dates.first
+        let oneDay = first.map { first in dates.count == items.count && dates.allSatisfy { Calendar.current.isDate($0, inSameDayAs: first) } } ?? false
+        template = Surprise.next(Surprise.styles(items.count, people: items.contains(where: \.hasPeople), oneDay: oneDay, wide: wide), seen: seen)
     }
 
-    func pause() { player.pause() }
+    /// Called when the page opens. The video was made after the last visit, so it plays at once.
+    /// It never asks for photos by itself.
+    func open() {
+        visible = true
+        if step == .ready { show() } else if step != .working, Self.allowed { surprise() } else if step == .denied { step = .welcome }
+    }
+
+    private func show() {
+        if waiting {
+            waiting = false
+            seen.append(template)
+            if let first = shown.first, !wantsWeek { UserDefaults.standard.set(first, forKey: Self.lastKey) }
+        }
+        player.play()
+    }
+
+    /// Called when the page closes. It makes the next video right away, ready for the next visit.
+    func close() {
+        visible = false
+        player.pause()
+        // Photos someone chose stay, in a new style.
+        if step == .ready, !fromLibrary { run { [self] in pick(); try await render() } }
+        else if step == .ready || step == .welcome, Self.allowed { surprise() }
+    }
+
+    /// Gets a video ready after the app opens, for people who have used Surprise before.
+    func prepare() {
+        if step == .welcome, !visible, Self.allowed, UserDefaults.standard.string(forKey: Self.lastKey) != nil { surprise() }
+    }
 
     /// Whether the last seven days were asked for.
     private(set) var wantsWeek = false
@@ -91,7 +130,8 @@ import Vision
             guard await mayLook() else { step = .denied; return }
             if at + 1 >= moments.count {
                 let hidden = hidden
-                moments = await Task.detached { Surprise.moments(Self.photos(), hidden: hidden) }.value
+                let last = UserDefaults.standard.string(forKey: Self.lastKey)
+                moments = await Task.detached { Surprise.following(last, in: Surprise.moments(Self.photos(), hidden: hidden)) }.value
                 at = -1
             }
             while at + 1 < moments.count {
@@ -124,7 +164,7 @@ import Vision
             replace(found, ranks: [:])
             (title, shown) = ("Good times", [])
             detail = "you chose"
-            template = Surprise.styles(found.count)[0]
+            pick()
             try await render()
         }
     }
@@ -139,7 +179,7 @@ import Vision
     func turn(_ wide: Bool) {
         guard wide != self.wide else { return }
         self.wide = wide
-        if wide, !template.suitsWide { template = Surprise.styles(items.count)[0] }
+        if wide, !template.suitsWide { pick() }
         run { [self] in try await render() }
     }
 
@@ -207,7 +247,8 @@ import Vision
             player.isMuted = true
             looper = AVPlayerLooper(player: player, templateItem: movie.item())
             step = .ready
-            player.play()
+            waiting = true
+            if visible { show() }
         } catch {
             try? FileManager.default.removeItem(at: home)
             throw error
@@ -260,8 +301,7 @@ import Vision
         let days = Calendar.current.isDate(moment.start, inSameDayAs: moment.end) ? moment.start.formatted(thisYear ? .dateTime.month(.wide).day() : .dateTime.month(.wide).day().year())
             : (moment.start..<moment.end).formatted(thisYear ? .interval.month(.wide).day() : .interval.month(.wide).day().year())
         detail = "from \(days)"
-        let styles = Surprise.styles(found.count)
-        template = styles[max(0, at) % styles.count]
+        pick()
         return true
     }
 
@@ -328,7 +368,7 @@ struct SurpriseView: View {
     var body: some View {
         Group { if onMac { page } else { phone } }
             .onAppear { maker.open() }
-            .onDisappear { maker.pause() }
+            .onDisappear { maker.close() }
             .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
             .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
             .sheet(isPresented: $styling) { StylePicker(now: maker.template, wide: maker.wide) { maker.change(to: $0) } }
@@ -344,6 +384,8 @@ struct SurpriseView: View {
             if showsVideo {
                 Color.black.ignoresSafeArea()
                 if maker.wide { video.frame(maxHeight: .infinity).padding(.bottom, 210) }
+                // Its title and times sit at the edges, where the buttons would cover them.
+                else if maker.template == .oneDay { video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
                 else { video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
                 VStack(spacing: 0) {
                     HStack {

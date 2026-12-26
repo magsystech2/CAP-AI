@@ -51,3 +51,26 @@ private let now = at(2026, 12, 23)
     #expect(Surprise.week(photos, now: now, calendar: gregorian)?.photos.map(\.id) == ["a0", "a1", "b0", "b1"])
     #expect(Surprise.week(photos, hidden: ["a0", "a1"], now: now, calendar: gregorian) == nil)
 }
+
+@Test func surpriseChangesStyleEveryTime() {
+    var seen: [Template] = []
+    for count in [3, 6] {
+        let styles = Surprise.styles(count, people: true, oneDay: true)
+        for _ in 0..<20 {
+            let next = Surprise.next(styles, seen: seen)
+            #expect(next != seen.last)
+            seen.append(next)
+        }
+        #expect(Set(seen.suffix(styles.count)) == Set(styles))
+    }
+    let wide = Surprise.styles(6, people: true, oneDay: true, wide: true)
+    #expect(!wide.isEmpty && !wide.contains { !$0.suitsWide })
+}
+
+@Test func surpriseGoesOnAfterTheLastDayShown() {
+    let days = Surprise.moments(day("a", 2026, 12, 21, 4) + day("b", 2026, 3, 11, 6) + day("c", 2024, 7, 3, 4), now: now, calendar: gregorian)
+    #expect(days.count == 3)
+    #expect(Surprise.following(days[0].photos[1].id, in: days) == [days[1], days[2], days[0]])
+    #expect(Surprise.following("gone", in: days) == days)
+    #expect(Surprise.following(days[0].photos[0].id, in: [days[0]]) == [days[0]])
+}

@@ -69,6 +69,10 @@ struct HomeView: View {
         }
         .backdrop()
         .takesVideos($dropping, drop)
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { maker.prepare() }
+        }
         // "Open With" in Finder, or videos dragged onto the Dock icon. They wait for whatever is under way.
         .task(id: Arrivals(count: arrivals.count, ready: canStart)) {
             guard canStart, !arrivals.isEmpty else { return }

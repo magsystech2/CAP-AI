@@ -87,8 +87,22 @@ public enum Surprise {
         return ids.filter(best.contains)
     }
 
-    /// Calm styles that suit this many photos.
-    public static func styles(_ count: Int) -> [Template] { count >= 6 ? [.recap, .filmCuts, .photoDump] : [.storyText, .recap, .filmCuts] }
+    /// Calm styles that suit these photos.
+    public static func styles(_ count: Int, people: Bool = false, oneDay: Bool = false, wide: Bool = false) -> [Template] {
+        let calm: [Template] = count >= 6 ? [.recap, .filmCuts, .photoDump] : [.storyText, .recap, .filmCuts]
+        return (calm + (people ? [.peopleFirst] : []) + (oneDay ? [.oneDay] : [])).filter { !wide || $0.suitsWide }
+    }
+
+    /// The style not seen for the longest time. The last one in the list was seen last.
+    public static func next(_ styles: [Template], seen: [Template]) -> Template {
+        styles.enumerated().min { (seen.lastIndex(of: $0.element) ?? -1, $0.offset) < (seen.lastIndex(of: $1.element) ?? -1, $1.offset) }?.element ?? .recap
+    }
+
+    /// The days in order, starting after the one shown last.
+    public static func following(_ last: String?, in moments: [Moment]) -> [Moment] {
+        guard let last, let at = moments.firstIndex(where: { $0.photos.contains { $0.id == last } }) else { return moments }
+        return Array(moments[(at + 1)...] + moments[...at])
+    }
 
     /// The template's words, about this day.
     public static func texts(_ template: Template, title: String) -> [String] {
