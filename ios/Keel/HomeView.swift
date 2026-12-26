@@ -89,6 +89,7 @@ struct HomeView: View {
         .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { showsCredits = false; tab = $0 }, find: find, keys: { showsKeys = true },
                                                             add: { add($0) }, last: lastProject.map { id in { opening = nil; path = [id] } }, pick: library.projects.isEmpty ? nil : { tab = .projects; (selecting, chosen, search) = (true, [], "") }, layout: { tab = .projects; asGrid.toggle() }, sidebar: { withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() } }) : nil)
         .focusedSceneValue(\.picks, picks)
+        .focusedSceneValue(\.go, canGo ? GoActions(show: { page in go { }; tab = page }, templates: { if templates == nil { go { templates = TemplateChoice() } } }, tools: { if !showsTools { go { showsTools = true } } }, add: { kind in if adding != kind { go { add(kind) } } }) : nil)
         .keyHints(leading: path.isEmpty && sidebarVisible ? 240 : 0)
         .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
@@ -116,6 +117,20 @@ struct HomeView: View {
 
     /// Nothing else is open or being made.
     private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && !showsKeys && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+
+    /// Leaving loses nothing: no filming, no template being filled in, and no question waiting for an answer.
+    private var canGo: Bool { onMac && !fillingTemplate && !library.isWorking && importing == nil && !filming && !showsKeys && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+
+    /// Closes whatever lies over the pages, then does the next thing once it is gone.
+    private func go(_ next: @escaping () -> Void) {
+        showsCredits = false
+        (selecting, chosen) = (false, [])
+        if templates != nil { afterTools = next; templates = nil }
+        else if showsTools { afterTools = next; showsTools = false }
+        else if adding != nil { afterAdding = next; adding = nil }
+        else if !path.isEmpty { path = []; Task { try? await Task.sleep(for: .seconds(0.6)); if path.isEmpty { next() } } }
+        else { next() }
+    }
 
     private struct Arrivals: Equatable { let count: Int, ready: Bool }
 
@@ -163,6 +178,7 @@ struct HomeView: View {
 
     @State private var sidebarVisible = true
     @State private var showsCredits = false
+    @State private var fillingTemplate = false
     /// Settings scrolls to what the videos take up, and lights it up.
     @State private var toStorage = false
 
@@ -288,7 +304,7 @@ struct HomeView: View {
             .sharing(library)
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
-            TemplatesSheet(first: choice.template) { order, save in afterTools = { make(order, save: save) }; templates = nil }
+            TemplatesSheet(first: choice.template, filling: $fillingTemplate) { order, save in afterTools = { make(order, save: save) }; templates = nil }
             .environment(\.popped, false)
             .sharing(library)
         }

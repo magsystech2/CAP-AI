@@ -99,6 +99,8 @@ struct TemplateOrder { var template: Template; var texts: [String]; var items: [
 struct TemplatesSheet: View {
     /// Makes the project, then opens it or saves it to Photos.
     let make: (TemplateOrder, _ save: Bool) -> Void
+    /// Photos and words are being put into a template.
+    @Binding private var filling: Bool
     @State private var maker = SurpriseMaker(week: true)
     private enum Step: Hashable { case week, look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
     @State private var path: [Step]
@@ -110,8 +112,9 @@ struct TemplatesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(first: Template?, make: @escaping (TemplateOrder, _ save: Bool) -> Void) {
+    init(first: Template?, filling: Binding<Bool> = .constant(false), make: @escaping (TemplateOrder, _ save: Bool) -> Void) {
         self.make = make
+        _filling = filling
         _path = State(initialValue: first.map { [.look($0, Template.allCases)] } ?? [])
     }
 
@@ -161,7 +164,10 @@ struct TemplatesSheet: View {
         // Nothing over a template but its own controls.
         .statusBarHidden(isLooking)
         .task { await maker.peek() }
+        .onChange(of: isFilling, initial: true) { _, now in filling = now }
+        .onDisappear { filling = false }
     }
+    private var isFilling: Bool { if case .fill = path.last { true } else { false } }
     private var isLooking: Bool { if case .look = path.last { true } else { false } }
 
     /// The quickest start: this week's photos, already chosen.

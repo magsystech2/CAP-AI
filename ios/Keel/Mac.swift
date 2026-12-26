@@ -29,6 +29,13 @@ struct HomeActions {
     let sidebar: () -> Void
 }
 
+/// Goes to a page from wherever the person is, closing what lies over it.
+struct GoActions {
+    let show: (Workspace) -> Void
+    let templates, tools: () -> Void
+    let add: (Intent) -> Void
+}
+
 /// While projects are being chosen. Those that need one are nil until then.
 struct PickActions {
     let all: () -> Void
@@ -69,6 +76,7 @@ extension FocusedValues {
     @Entry var editor: EditorModel?
     @Entry var page: EditorActions?
     @Entry var picks: PickActions?
+    @Entry var go: GoActions?
     @Entry var surprise: SurpriseActions?
 }
 
@@ -102,16 +110,22 @@ struct MenuCommands: Commands {
     @FocusedValue(\.editor) private var editor
     @FocusedValue(\.page) private var page
     @FocusedValue(\.picks) private var picks
+    @FocusedValue(\.go) private var go
     @FocusedValue(\.surprise) private var surprise
     @AppStorage(Appearance.key) private var look = Appearance.light
+
+    /// A window over the open project has to close first.
+    private var stays: Bool { go == nil || editor != nil && page == nil }
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
             Group {
-                Button("Auto Cut…") { home?.add(.auto) }.keyboardShortcut("5")
-                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("6")
+                Button("Auto Cut…") { go?.add(.auto) }.keyboardShortcut("5")
+                Button("Manual Edit…") { go?.add(.manual) }.keyboardShortcut("6")
+            }.disabled(stays)
+            Group {
                 Button("Describe…") { home?.add(.describe) }.keyboardShortcut("j", modifiers: [.command, .option])
             }.disabled(home == nil)
             Divider()
@@ -128,13 +142,13 @@ struct MenuCommands: Commands {
             Button("Keyboard Shortcuts") { if let home { home.keys() } else { page?.keys() } }.keyboardShortcut("/").disabled(home == nil && page == nil)
         }
         CommandMenu("Go") {
-            Button("Home") { home?.show(.home) }.keyboardShortcut("1").disabled(home == nil)
-            Button("Projects") { home?.show(.projects) }.keyboardShortcut("2").disabled(home == nil)
-            Button("Multi") { home?.show(.batch) }.keyboardShortcut("3").disabled(home == nil)
-            Button("Surprise") { home?.show(.surprise) }.keyboardShortcut("4").disabled(home == nil)
-            Button("TrendFrame") { home?.templates() }.keyboardShortcut("t").disabled(home == nil)
-            Button("All Tools") { home?.tools() }.keyboardShortcut("k").disabled(home == nil)
-            Button("Settings") { home?.show(.profile) }.keyboardShortcut(",").disabled(home == nil)
+            Button("Home") { go?.show(.home) }.keyboardShortcut("1").disabled(stays)
+            Button("Projects") { go?.show(.projects) }.keyboardShortcut("2").disabled(stays)
+            Button("Multi") { go?.show(.batch) }.keyboardShortcut("3").disabled(stays)
+            Button("Surprise") { go?.show(.surprise) }.keyboardShortcut("4").disabled(stays)
+            Button("TrendFrame") { go?.templates() }.keyboardShortcut("t").disabled(stays)
+            Button("All Tools") { go?.tools() }.keyboardShortcut("k").disabled(stays)
+            Button("Settings") { go?.show(.profile) }.keyboardShortcut(",").disabled(stays)
             Divider()
             Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
             Button(picks == nil ? "Choose Projects" : "Stop Choosing") { if let picks { picks.done() } else { home?.pick?() } }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(picks == nil && home?.pick == nil)
