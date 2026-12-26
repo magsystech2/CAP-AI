@@ -219,7 +219,7 @@ struct EditorView: View {
             }
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
             passBar.padding(.horizontal, 14).padding(.top, 10)
-            transcript.frame(maxWidth: 820).frame(maxWidth: .infinity)
+            transcript.frame(maxWidth: 820).frame(maxWidth: .infinity).overlay(alignment: .bottom) { CutSignal(model: model) }
             askBar.padding(.horizontal, 14).padding(.vertical, 10)
             if tucked { Divider(); deskTransport.padding(.top, 8) }
             Divider()
@@ -267,15 +267,15 @@ struct EditorView: View {
                         Text("Not now").fontWeight(.medium).foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48)
                             .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
                     }
-                    Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these") }.disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
+                    Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these", "scissors") }.disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
                 }
             }
             .buttonStyle(.plain)
         } else if offersPass {
             Button { withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } label: {
                 if model.isReading { HStack(spacing: 8) { ProgressView().tint(Color.onWalnut); passLabel(model.readingStep, wide: false) }.frame(maxWidth: .infinity).background(Color.walnut, in: .rect(cornerRadius: 11)) }
-                else if let pass = model.pass { passLabel("First pass, −\(max(0.1, model.cutLength - pass.length).formatted(.number.precision(.fractionLength(1))))s") }
-                else { passLabel("First pass") }
+                else if let pass = model.pass { passLabel("First pass, −\(max(0.1, model.cutLength - pass.length).formatted(.number.precision(.fractionLength(1))))s", "scissors") }
+                else { passLabel("First pass", "scissors") }
             }
             .buttonStyle(.plain).disabled(model.isReading)
             .help("Marks the pauses, ums and retakes, and cuts them when you say so")
@@ -285,8 +285,12 @@ struct EditorView: View {
         }
     }
 
-    private func passLabel(_ text: String, wide: Bool = true) -> some View {
-        Text(text).fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
+    private func passLabel(_ text: String, _ symbol: String? = nil, wide: Bool = true) -> some View {
+        HStack(spacing: 8) {
+            if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(text)
+        }
+        .fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: onMac ? 36 : 48).background(wide ? Color.walnut : .clear, in: .rect(cornerRadius: 11)).contentShape(.rect)
     }
 
@@ -518,14 +522,17 @@ struct EditorView: View {
             player.sealed()
             VStack(spacing: 0) {
                 handHeading
-                if byHand {
-                    timeline
-                    filmTools
-                    handHint
-                } else {
-                    if !model.isPreviewing { askBar.padding(.horizontal, 16).padding(.bottom, 6) }
-                    transcript.sealed()
+                VStack(spacing: 0) {
+                    if byHand {
+                        timeline
+                        filmTools
+                        handHint
+                    } else {
+                        if !model.isPreviewing { askBar.padding(.horizontal, 16).padding(.bottom, 6) }
+                        transcript.sealed()
+                    }
                 }
+                .overlay(alignment: .bottom) { CutSignal(model: model) }
                 passBar.padding(.horizontal, 16).padding(.vertical, 8)
             }
             .background { UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).ignoresSafeArea(edges: .bottom) }
@@ -604,7 +611,7 @@ struct EditorView: View {
                         Spacer(minLength: 0)
                         Button { slide(false) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Close")
                     }
-                    panelRow("Words", "text.quote", on: !byHand) { byHand = false }
+                    panelRow("Words", "doc.text", on: !byHand) { byHand = false }
                     panelRow("Timeline", "film", on: byHand) { byHand = true }
                     Divider().padding(.vertical, 8)
                     panelTitle("TOOLS").padding(.vertical, 6)
@@ -780,9 +787,20 @@ struct EditorView: View {
                     if !model.isPreviewing { summary }
                     if let note { notice(note) }
                     if !model.isPreviewing, finding.isEmpty, model.library.startedUsual == model.project.id, Usual.saved?.isUsed(by: model.project) == true { usualNote }
-                    if !knowsWords {
-                        Label(onMac ? "Click a word to cut it or put it back. Right-click it for more." : "Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
-                            .font(.footnote).foregroundStyle(Color.muted)
+                    if !knowsWords, !model.isPreviewing {
+                        if onMac {
+                            Label("Click a word to cut it or put it back. Right-click it for more.", systemImage: "hand.tap").font(.footnote).foregroundStyle(Color.muted)
+                        } else {
+                            VStack(spacing: 2) {
+                                HStack(spacing: 12) {
+                                    Rectangle().fill(Color.brass.opacity(0.6)).frame(height: 0.75)
+                                    Text("Tap any word to cut").font(.display(.body, .regular)).foregroundStyle(Color.ink).layoutPriority(1)
+                                    Rectangle().fill(Color.brass.opacity(0.6)).frame(height: 0.75)
+                                }
+                                Text("Tap again to put it back. Hold for more.").font(.footnote).foregroundStyle(Color.muted)
+                            }
+                            .multilineTextAlignment(.center).accessibilityElement(children: .combine)
+                        }
                     }
                     if lines.isEmpty && !finding.isEmpty { nobodySays }
                     ForEach(lines) { line in lineRow(line, kept: kept) }
@@ -849,7 +867,6 @@ struct EditorView: View {
         let stays = words.contains { kept.contains($0.id) }
         let start = words.first?.start ?? 0
         return HStack(alignment: .top, spacing: 12) {
-            if !onMac { Capsule().fill(stays ? Color.brass : Color.hairline).frame(width: 2.5) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 0) {
                 Button { if let first = words.first { model.play(from: first) } } label: {
@@ -867,11 +884,10 @@ struct EditorView: View {
                     .accessibilityLabel(stays ? "Cut the line at \(clock(start))" : "Put back the line at \(clock(start))")
                 }
                 }
-                FlowLayout(gap: onMac ? 0 : 5) { ForEach(words) { chip($0, kept: kept.contains($0.id)) } }
+                FlowLayout(gap: 0) { ForEach(words) { chip($0, kept: kept.contains($0.id), here: line.id == currentLine) } }
             }
         }
         .padding(.vertical, onMac ? 2 : 6)
-        .overlay(alignment: .bottom) { if !onMac { Rectangle().fill(Color.hairline).frame(height: 0.5).offset(y: 5) } }
         .id(line.id)
     }
 
@@ -934,10 +950,10 @@ struct EditorView: View {
         .background(Color.brassSoft, in: .rect(cornerRadius: 12))
     }
 
-    private func chip(_ word: Word, kept: Bool) -> some View {
+    private func chip(_ word: Word, kept: Bool, here: Bool = false) -> some View {
         let marked = model.isPreviewing && model.pass?.cuts.contains(word.id) == true
         return WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept && !marked, marked: marked, locked: model.edits.locked.contains(word.id),
-                 playing: model.current == word.id, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
+                 playing: model.current == word.id, fresh: model.cutNote?.words.contains(word.id) == true, here: here, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
             if model.isPreviewing { model.leave(word); return }
             model.change { $0.toggle(word, kept: kept) }
             knowsWords = true
@@ -982,6 +998,44 @@ struct ReadWords: View {
     }
 }
 
+/// Says what the last cut saved, offers it back, and leaves by itself.
+struct CutSignal: View {
+    let model: EditorModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let note = model.cutNote {
+                let saved = max(0.1, note.saved).formatted(.number.precision(.fractionLength(1)))
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.brass).accessibilityHidden(true)
+                    Text("\(saved)s shorter").font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Color.ink)
+                        .accessibilityLabel("\(saved) seconds shorter")
+                    Rectangle().fill(Color.hairline).frame(width: 0.75, height: 18)
+                    Button { withAnimation(reduceMotion ? nil : .default) { model.undo() } } label: {
+                        Label("Undo", systemImage: "arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass)
+                            .frame(minHeight: onMac ? 34 : 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .lineLimit(1).fixedSize().padding(.horizontal, 16)
+                .background { RoundedRectangle(cornerRadius: 12).fill(Color.surface).stroke(Color.brass.opacity(0.35), lineWidth: 1).shadow(color: .black.opacity(0.12), radius: 10, y: 3) }
+                .padding(.bottom, 12)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
+                .task(id: note.id) {
+                    AccessibilityNotification.Announcement("\(saved) seconds shorter").post()
+                    try? await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled, model.cutNote == note else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { model.cutNote = nil }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.cutNote?.id)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .sensoryFeedback(trigger: model.cutNote?.id) { _, now in now == nil ? nil : .impact(weight: .light) }
+    }
+}
+
 struct WordChip: View {
     let word: Word
     let text: String
@@ -990,6 +1044,10 @@ struct WordChip: View {
     var marked = false
     let locked: Bool
     let playing: Bool
+    /// Just cut, so it glows until the note about it goes.
+    var fresh = false
+    /// In the line under the playhead.
+    var here = false
     var found = false
     let tap: () -> Void
 
@@ -998,16 +1056,15 @@ struct WordChip: View {
             HStack(spacing: 3) {
                 if locked { Image(systemName: "lock.fill").font(.caption2) }
                 Text(shown)
-                    .font(word.kind == .word ? .body : .footnote.monospacedDigit())
+                    .font(word.kind == .word ? (onMac ? .body : .display(.title3, .regular)) : .footnote.monospacedDigit())
                     .strikethrough(!kept, color: .brass)
             }
-            .foregroundStyle(playing ? Color.onIvory : kept || marked ? Color.ink : Color.muted)
-            .padding(.horizontal, onMac ? (word.kind == .word ? 3 : 7) : 11)
-            .padding(.vertical, onMac ? 3 : 7)
-            .background(playing ? Color.ivory : locked || found || marked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
-            // On an iPhone each word is a small button of its own.
-            .overlay { if !onMac && !playing { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 0.75) } }
-            .frame(minWidth: onMac ? nil : 40, minHeight: onMac ? 32 : 44)
+            .foregroundStyle(playing ? Color.onIvory : kept || marked || fresh ? Color.ink : Color.muted)
+            .padding(.horizontal, onMac ? (word.kind == .word ? 3 : 7) : word.kind == .word ? 4 : 9)
+            .padding(.vertical, onMac ? 3 : word.kind == .word ? 4 : 6)
+            .background(playing ? Color.ivory : locked || found || marked || fresh ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
+            .overlay(alignment: .bottom) { if !onMac && here && kept && !playing && word.kind == .word { Rectangle().fill(Color.brass.opacity(0.75)).frame(height: 1.5).allowsHitTesting(false) } }
+            .frame(minWidth: onMac ? nil : 28, minHeight: onMac ? 32 : 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

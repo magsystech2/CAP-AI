@@ -58,6 +58,9 @@ final class EditorModel {
     /// True while its cuts are marked in the words, waiting for a yes.
     private(set) var isPreviewing = false
     private(set) var passNote: String?
+    /// The words the last edit took out, until the note about them fades.
+    struct CutNote: Equatable { let id = UUID(); let words: Set<Int>; let saved: Double }
+    var cutNote: CutNote?
     private var leaving: Set<Int> = []
     private var passAfterReading = false
 
@@ -210,7 +213,11 @@ final class EditorModel {
         if let key, let last = lastChange, last.key == key, Date.now.timeIntervalSince(last.at) < 1 {} else { history.append(before) }
         lastChange = key.map { ($0, .now) }
         undone = []
+        let (had, long) = (kept, cutLength)
         changed()
+        // Dragging a slider changes many things at once and says enough by itself.
+        let gone = had.subtracting(kept)
+        if key == nil, !gone.isEmpty, cutLength < long { cutNote = CutNote(words: gone, saved: long - cutLength) }
     }
 
     func change(_ edit: (inout Edits) -> Void) { update { edit(&$0.edits) } }
@@ -308,6 +315,7 @@ final class EditorModel {
         loadThumbs()
         let at = sourceTime
         refresh()
+        cutNote = nil
         library.save(project)
         rebuild(from: at, wait: true)
     }

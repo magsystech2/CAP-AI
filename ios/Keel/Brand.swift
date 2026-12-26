@@ -102,16 +102,17 @@ struct Wordmark: View {
     }
 }
 
-/// An L drawn as one line, with its end cut off: the line is kept, the rest goes.
+/// An L with one clean cut through its corner, the same as on the app icon.
 struct CutMark: View {
     var body: some View {
         Canvas { context, size in
-            let w = size.width, h = size.height
+            // The slit is a little wider than on the icon, so it still shows this small.
+            let h = size.height * 0.84, w = h * 0.83, x = (size.width - w) / 2, y = (size.height - h) / 2
             func shape(_ points: [(Double, Double)]) -> Path {
-                Path { path in path.addLines(points.map { CGPoint(x: $0.0 * w, y: $0.1 * h) }); path.closeSubpath() }
+                Path { path in path.addLines(points.map { CGPoint(x: x + $0.0 * w, y: y + $0.1 * h) }); path.closeSubpath() }
             }
-            context.fill(shape([(0.13, 0.08), (0.29, 0.08), (0.29, 0.74), (0.63, 0.74), (0.55, 0.90), (0.13, 0.90)]), with: .color(.ink))
-            context.fill(shape([(0.76, 0.64), (0.98, 0.64), (0.90, 0.80), (0.68, 0.80)]), with: .color(.brass))
+            context.fill(shape([(0, 0), (0.36, 0), (0.36, 0.64), (0.52, 0.64), (0.08, 1), (0, 1)]), with: .color(.brass))
+            context.fill(shape([(0.67, 0.64), (1, 0.64), (1, 1), (0.23, 1)]), with: .color(.brass))
         }
         .accessibilityHidden(true)
     }

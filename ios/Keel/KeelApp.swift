@@ -158,5 +158,8 @@ func clock(_ seconds: Double) -> String {
 }
 
 func cutLine(_ before: Double, _ after: Double) -> String {
-    clock(before) == clock(after) ? "\(clock(before)), nothing cut" : "\(clock(before)) cut to \(clock(after))"
+    // A small cut can leave the rounded time as it was.
+    if clock(before) != clock(after) { return "\(clock(before)) cut to \(clock(after))" }
+    let saved = ((before - after) * 10).rounded() / 10
+    return saved > 0 ? "\(clock(before)), \(saved.formatted(.number.precision(.fractionLength(1))))s cut" : "\(clock(before)), nothing cut"
 }
