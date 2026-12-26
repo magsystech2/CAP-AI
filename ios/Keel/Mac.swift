@@ -109,10 +109,9 @@ struct MenuCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
-            // The same keys choose every project while choosing.
-            Button(picks == nil ? "Auto Cut…" : "Choose All or None") { if let picks { picks.all() } else { home?.add(.auto) } }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(home == nil && picks == nil)
             Group {
-                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("e", modifiers: [.command, .option])
+                Button("Auto Cut…") { home?.add(.auto) }.keyboardShortcut("5")
+                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("6")
                 Button("Describe…") { home?.add(.describe) }.keyboardShortcut("j", modifiers: [.command, .option])
             }.disabled(home == nil)
             Divider()
@@ -139,6 +138,7 @@ struct MenuCommands: Commands {
             Divider()
             Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
             Button(picks == nil ? "Choose Projects" : "Stop Choosing") { if let picks { picks.done() } else { home?.pick?() } }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(picks == nil && home?.pick == nil)
+            Button("Choose All or None") { picks?.all() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(picks == nil)
             Button("Grid or List") { home?.layout() }.keyboardShortcut("g", modifiers: [.command, .option]).disabled(home == nil)
             Button("Close Project") { page?.back() }.keyboardShortcut("[").disabled(page == nil)
             Button("Switch Light or Dark") { look = look == .dark || look == .system && UITraitCollection.current.userInterfaceStyle == .dark ? .light : .dark }.keyboardShortcut("l", modifiers: [.command, .option])

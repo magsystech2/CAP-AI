@@ -18,7 +18,7 @@ enum KeyPlace: String, CaseIterable, Identifiable {
     /// Each of these is also in the menu bar, or in the page's own keys.
     var shortcuts: [Shortcut] {
         let list: [(String, String)] = switch self {
-        case .home: [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌥⌘A", "Auto cut"), ("⌥⌘E", "Manual edit"), ("⌥⌘J", "Describe"), ("⌘↩", "Open your last project"),
+        case .home: [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘5", "Auto cut"), ("⌘6", "Manual edit"), ("⌥⌘J", "Describe"), ("⌘↩", "Open your last project"),
                      ("⌘1", "Home"), ("⌘2", "Projects"), ("⌘3", "Multi"), ("⌘4", "Surprise"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘,", "Settings"),
                      ("⌘F", "Find a project"), ("⌥⌘S", "Choose projects"), ("⌥⌘G", "Grid or list"), ("⌃⌘S", "Show or hide the sidebar")]
         case .picking: [("⌥⌘A", "Choose all, or none"), ("⌘E", "Change size or split"), ("⌘S", "Save to Photos"), ("⌘⌫", "Delete"), ("⌥⌘S", "Stop choosing")]
