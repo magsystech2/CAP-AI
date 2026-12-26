@@ -32,6 +32,9 @@ struct EditorView: View {
     /// The list of the other tools is chosen beside the picture.
     @State private var listing = false
     @State private var showsKeys = false
+    /// Tools shrink to icons beside a long read.
+    @AppStorage("editor.foldedTools") private var folded = false
+    @State private var macFilm = 64.0
 
     /// Leaves the editor where it isn't part of a stack of pages.
     private let back: (() -> Void)?
@@ -175,9 +178,10 @@ struct EditorView: View {
                         else { wordsColumn.frame(width: max(340, box.size.width * 0.32)) }
                     }
                     if !words || !tucked { VStack(spacing: 14) { stage; film } }
-                    if wide || tool != nil { inspector(wide: wide).frame(width: wide ? min(420, box.size.width * 0.28) : 330) } else { slimTools }
+                    if wide && !folded || tool != nil { inspector(wide: wide).frame(width: wide ? min(420, box.size.width * 0.28) : 330) } else { slimTools(wide: wide) }
                 }
                 .padding(14)
+                .onChange(of: box.size.height, initial: true) { _, height in macFilm = min(112, max(64, (height * 0.13).rounded())) }
             }
         }
         .foregroundStyle(Color.ink)
@@ -221,6 +225,7 @@ struct EditorView: View {
         .buttonStyle(.plain).clipShape(.rect(cornerRadius: 14)).card(14)
     }
 
+    private func fold(_ away: Bool) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { folded = away; tool = nil; listing = false } }
     private func resize() { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { small.toggle() } }
 
     private var stage: some View {
@@ -318,17 +323,18 @@ struct EditorView: View {
 
     /// Captions, layouts and the brand by name, and every other tool a click away.
     private func inspector(wide: Bool) -> some View {
-        let open = tool ?? (wide && !listing ? .captions : nil)
+        let open = tool ?? (wide && !listing && !folded ? .captions : nil)
         let other = open.map { !Tool.tabs.contains($0) } ?? true
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { listing = false; openTool(item) } }
-                tab("Tools", on: other) { listing = true; tool = nil }
+                tab("Tools", on: other) { listing = true; folded = false; tool = nil }
+                if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.help("Shrink the tools to icons") }
             }
-            .padding(.horizontal, 8)
+            .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).buttonStyle(.plain)
             Divider()
             if let open {
-                page(open).environment(\.closePanel) { tool = nil }.environment(\.docked, wide && !other).id(open)
+                page(open).environment(\.closePanel) { tool = nil }.environment(\.docked, wide && !other && !folded).id(open)
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
@@ -369,9 +375,10 @@ struct EditorView: View {
     }
 
     /// The tools as icons, where the window has no room for their names.
-    private var slimTools: some View {
+    private func slimTools(wide: Bool) -> some View {
         ScrollView {
             VStack(spacing: 2) {
+                if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
                 ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
                 if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
@@ -649,7 +656,7 @@ struct EditorView: View {
             if onMac { openTool(.sound) } else { tool = .sound }
         }, tall: hasVisibleLanes && (onMac || byHand), roomy: byHand, addText: {
             if onMac { openTool(.text) } else { model.pause(); tool = .text }
-        }, fit: fitFilm)
+        }, macFilm: macFilm, fit: fitFilm)
     }
 
     @ViewBuilder private var handHint: some View {
