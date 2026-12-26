@@ -37,6 +37,13 @@ public enum Surprise {
         .sorted { ($0.1, $0.0.end) > ($1.1, $1.0.end) }.map(\.0)
     }
 
+    /// The last seven days together, if there is enough to show.
+    public static func week(_ photos: [Photo], hidden: Set<String> = [], now: Date = .now, calendar: Calendar = .current) -> Moment? {
+        guard let from = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) else { return nil }
+        let kept = withoutBursts(photos.filter { !hidden.contains($0.id) && $0.date >= from && $0.date <= now }.sorted { $0.date < $1.date })
+        return kept.count < fewest ? nil : Moment(title: "This week", photos: kept)
+    }
+
     /// One photo from each burst, a favorite if there is one.
     static func withoutBursts(_ photos: [Photo]) -> [Photo] {
         var kept: [Photo] = []

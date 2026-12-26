@@ -73,6 +73,9 @@ struct TemplateOrder { var template: Template; var texts: [String]; var items: [
 
 struct TemplatesSheet: View {
     let make: (TemplateOrder) -> Void
+    let maker: SurpriseMaker
+    /// Leaves for the Surprise page.
+    let week: () -> Void
     private enum Step: Hashable { case look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
     @State private var path: [Step]
     @State private var group = Group.all
@@ -82,8 +85,8 @@ struct TemplatesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(first: Template?, make: @escaping (TemplateOrder) -> Void) {
-        self.make = make
+    init(first: Template?, maker: SurpriseMaker, week: @escaping () -> Void, make: @escaping (TemplateOrder) -> Void) {
+        (self.make, self.maker, self.week) = (make, maker, week)
         _path = State(initialValue: first.map { [.look($0, Template.allCases)] } ?? [])
     }
 
@@ -93,7 +96,7 @@ struct TemplatesSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if onMac { Text("TrendFrame").font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
                     if search.isEmpty {
-                        if group == .all { hero(.recap) }
+                        if group == .all { weekCard; hero(.recap) }
                         pills
                     }
                     grid(found)
@@ -120,8 +123,40 @@ struct TemplatesSheet: View {
         }
         // Nothing over a template but its own controls.
         .statusBarHidden(isLooking)
+        .task { await maker.peek() }
     }
     private var isLooking: Bool { if case .look = path.last { true } else { false } }
+
+    /// The quickest start: this week's photos, already chosen.
+    private var weekCard: some View {
+        Button(action: week) {
+            let wide = onMac && !textSize.isAccessibilitySize
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            layout {
+                HStack(spacing: 14) {
+                    Image(systemName: "sun.horizon").font(.title3).foregroundStyle(Color.brass).frame(width: 48, height: 48).overlay { Circle().strokeBorder(Color.brass, lineWidth: 1) }.accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("From this week").font(.display(.title3)).foregroundStyle(Color.ink)
+                        Text("A video from your latest photos").font(.subheadline).foregroundStyle(Color.muted)
+                    }
+                }
+                if wide { Spacer(minLength: 0) }
+                if !maker.recent.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(maker.recent, id: \.self) { image in
+                            Color.stage.frame(maxWidth: wide ? 58 : .infinity).frame(height: 74).overlay { Image(uiImage: image).resizable().scaledToFill() }.clipShape(.rect(cornerRadius: 9))
+                        }
+                    }
+                    .accessibilityHidden(true)
+                }
+                HStack(spacing: 8) { Text("Make it"); Image(systemName: "arrow.right") }.font(.headline).foregroundStyle(Color.onWalnut)
+                    .padding(.horizontal, 20).frame(maxWidth: wide ? nil : .infinity).frame(height: 46).background(Color.walnut, in: .rect(cornerRadius: 12))
+            }
+            .padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+        }
+        .quietButton().accessibilityElement(children: .combine)
+    }
 
     /// The one to try first, large and playing.
     private func hero(_ template: Template) -> some View {

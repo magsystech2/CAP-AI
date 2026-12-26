@@ -45,3 +45,9 @@ private let now = at(2026, 12, 23)
     for template in Template.allCases { #expect(Surprise.texts(template, title: "Your weekend").count == template.lines.count) }
     #expect(Surprise.texts(.recap, title: "Your weekend") == ["Your weekend", ""])
 }
+
+@Test func surpriseGathersTheLastSevenDays() {
+    let photos = day("old", 2026, 12, 16, 5) + day("a", 2026, 12, 17, 2) + day("b", 2026, 12, 22, 2)
+    #expect(Surprise.week(photos, now: now, calendar: gregorian)?.photos.map(\.id) == ["a0", "a1", "b0", "b1"])
+    #expect(Surprise.week(photos, hidden: ["a0", "a1"], now: now, calendar: gregorian) == nil)
+}

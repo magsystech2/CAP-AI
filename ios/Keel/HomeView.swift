@@ -261,7 +261,10 @@ struct HomeView: View {
             .sharing(library)
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
-            TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
+            TemplatesSheet(first: choice.template, maker: maker, week: {
+                afterTools = { maker.week(); if onMac { tab = .surprise } else { surprising = true } }
+                templates = nil
+            }) { order in afterTools = { make(order) }; templates = nil }
             .environment(\.popped, false)
             .sharing(library)
         }

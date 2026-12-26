@@ -277,9 +277,9 @@ struct SavingView: View {
             if let now {
                 if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.") }
                 else if now.finished {
-                    words("\(now.saved) saved to Photos", now.failed.isEmpty ? "All done." : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
+                    words(now.count == 1 && now.saved == 1 ? "Saved to Photos" : "\(now.saved) saved to Photos", now.failed.isEmpty ? "All done." : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
                 } else {
-                    words("Saving \(now.number) of \(now.count)", "Keep LineCut open until this finishes.")
+                    words(now.count == 1 ? "Saving your video" : "Saving \(now.number) of \(now.count)", "Keep LineCut open until this finishes.")
                     ProgressView(value: now.progress).tint(.brass)
                 }
             }

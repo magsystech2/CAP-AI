@@ -45,12 +45,50 @@ import Vision
 
     func pause() { player.pause() }
 
-    func surprise() {
+    /// Whether the last seven days were asked for.
+    private(set) var wantsWeek = false
+    /// A few of this week's photos, only once LineCut may see them.
+    private(set) var recent: [UIImage] = []
+
+    func peek() async {
+        guard Self.allowed, recent.isEmpty else { return }
+        let hidden = hidden
+        let ids = await Task.detached { Surprise.week(Self.photos(), hidden: hidden)?.photos.map(\.id) ?? [] }.value
+        let few = stride(from: 0, to: Double(ids.count), by: max(1, Double(ids.count) / 5)).prefix(5).map { ids[Int($0)] }
+        var assets: [String: PHAsset] = [:], found: [UIImage] = []
+        PHAsset.fetchAssets(withLocalIdentifiers: few, options: nil).enumerateObjects { asset, _, _ in assets[asset.localIdentifier] = asset }
+        for id in few { if let asset = assets[id], let image = await Self.image(asset, side: 240) { found.append(image) } }
+        recent = found
+    }
+
+    /// Gets ready to make this week's video. Without access, the page explains first.
+    func week() {
+        wantsWeek = true
+        if Self.allowed { start() } else { step = .welcome }
+    }
+
+    func start() { if wantsWeek { makeWeek() } else { surprise() } }
+
+    private func mayLook() async -> Bool {
+        note = "Looking through your photos…"
+        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        return status == .authorized || status == .limited
+    }
+
+    private func makeWeek() {
         run { [self] in
-            note = "Looking through your photos…"
-            var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-            if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
-            guard status == .authorized || status == .limited else { step = .denied; return }
+            guard await mayLook() else { step = .denied; return }
+            let hidden = hidden
+            guard let week = await Task.detached(operation: { Surprise.week(Self.photos(), hidden: hidden) }).value, try await load(week) else { step = .nothing; return }
+            try await render()
+        }
+    }
+
+    func surprise() {
+        wantsWeek = false
+        run { [self] in
+            guard await mayLook() else { step = .denied; return }
             if at + 1 >= moments.count {
                 let hidden = hidden
                 moments = await Task.detached { Surprise.moments(Self.photos(), hidden: hidden) }.value
@@ -68,6 +106,7 @@ import Vision
     /// Never shows this day's photos again, and moves on.
     func hide() {
         hidden.formUnion(shown)
+        (moments, at, recent) = ([], -1, [])
         surprise()
     }
 
@@ -103,7 +142,7 @@ import Vision
         items = []
         work?.cancel()
         stop()
-        step = .welcome
+        (step, wantsWeek) = (.welcome, false)
         return order
     }
 
@@ -208,7 +247,7 @@ import Vision
             : (moment.start..<moment.end).formatted(thisYear ? .interval.month(.wide).day() : .interval.month(.wide).day().year())
         detail = "from \(days)"
         let styles = Surprise.styles(found.count)
-        template = styles[at % styles.count]
+        template = styles[max(0, at) % styles.count]
         return true
     }
 
@@ -412,7 +451,7 @@ struct SurpriseView: View {
             switch maker.step {
             case .working: ProgressView().controlSize(.large); words(maker.note, "")
             case .nothing:
-                words("No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : "It needs at least three good photos from the same day. You can also choose some yourself.")
+                words(maker.wantsWeek ? "Not enough photos this week" : "No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : maker.wantsWeek ? "It needs at least three good ones. LineCut can look through older photos too." : "It needs at least three good photos from the same day. You can also choose some yourself.")
             case .denied: words("LineCut can't see your photos", "Turn on Photos for LineCut in Settings, or choose just the ones you want to use.")
             case .failed: words("That video didn't work", "Your photos are fine. Try again, or choose different ones.")
             default:
@@ -434,14 +473,15 @@ struct SurpriseView: View {
     @ViewBuilder private var actions: some View {
         VStack(spacing: 6) {
             switch maker.step {
-            case .welcome: main("Continue") { maker.surprise() }
-            case .failed: main("Try again") { maker.surprise() }
+            case .welcome: main("Continue") { maker.start() }
+            case .failed: main("Try again") { maker.start() }
             case .denied: main("Choose photos myself") { choosing = true }
+            case .nothing where maker.wantsWeek: main("Surprise me instead") { maker.surprise() }
             default: main("Choose photos myself") { choosing = true }
             }
             if maker.step == .denied || (maker.step == .nothing && maker.isLimited), let url = URL(string: UIApplication.openSettingsURLString) { Link(destination: url) { quiet("Open Settings") } }
             else if maker.step == .nothing, !maker.hidden.isEmpty { Button { maker.showHidden() } label: { quiet("Show hidden photos again") }.quietButton() }
-            else if maker.step != .nothing { Button { choosing = true } label: { quiet("Choose photos myself") }.quietButton() }
+            else if maker.step != .nothing || maker.wantsWeek { Button { choosing = true } label: { quiet("Choose photos myself") }.quietButton() }
             if maker.step == .welcome, !SurpriseMaker.allowed { Text("Next, your \(thisDevice) asks for access to Photos.").font(.footnote).foregroundStyle(Color.muted) }
         }
     }
@@ -536,4 +576,4 @@ private struct SurpriseScreen: UIViewRepresentable {
     func updateUIView(_ screen: Screen, context: Context) {}
 }
 
-private extension String { var lowercasedFirst: String { hasPrefix("Your") || hasPrefix("A ") || hasPrefix("Today") ? prefix(1).lowercased() + dropFirst() : self } }
+private extension String { var lowercasedFirst: String { hasPrefix("Your") || hasPrefix("This") || hasPrefix("A ") || hasPrefix("Today") ? prefix(1).lowercased() + dropFirst() : self } }
