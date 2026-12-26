@@ -24,6 +24,7 @@ struct EditorView: View {
     @FocusState private var seeking: Bool
     @State private var muted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
 
     /// What the person came for. It counts until that screen closes.
     @State private var start: EditorStart?
@@ -69,7 +70,10 @@ struct EditorView: View {
         .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
+        // The system's own back button can't ask first.
+        .navigationBarBackButtonHidden(model.isAdding)
         .toolbar {
+            if model.isAdding && !onMac { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left") { leave() } } }
             ToolbarItem(placement: .principal) {
                 // The logo says nothing about which video is open.
                 Wordmark(size: 19).dynamicTypeSize(.large).accessibilityElement(children: .ignore)
@@ -108,6 +112,16 @@ struct EditorView: View {
             Button("Use the words") { model.answer(useNewWords: true) }
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
+        .alert(model.library.unfinished == .recording ? "Stop recording?" : "Stop adding the video?", isPresented: Binding(get: { model.library.leaving != nil }, set: { if !$0 { model.library.leaving = nil } }), presenting: model.library.leaving) { next in
+            if model.library.unfinished == .recording {
+                Button("Stop and keep it") { next() }
+                Button("Keep recording", role: .cancel) {}
+            } else {
+                Button("Stop adding", role: .destructive) { next() }
+                Button("Stay here", role: .cancel) {}
+            }
+        } message: { _ in Text(model.library.unfinished == .recording ? "What you've said so far stays in the project." : "LineCut is still reading it. If you leave now, it won't be added.") }
+        .alert("The video wasn't added", isPresented: Binding(get: { model.addingNote != nil && tool != .scenes }, set: { if !$0 { model.addingNote = nil } })) { Button("OK") {} } message: { Text(model.addingNote ?? "") }
         .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
         .sealed()
         .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { playBar.sealed() } }
@@ -154,13 +168,13 @@ struct EditorView: View {
     private var canCompare: Bool { model.project.deferredSpeech != true && model.project.template == nil }
 
     private var actions: EditorActions {
-        EditorActions(back: { back?() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
+        EditorActions(back: { leave() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
                       compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: finish,
                       zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true },
-                      find: showsWords ? { tool = nil; seeking = true } : nil, cutLine: wordLine.map { line in { cut(line) } }, picture: showsWords ? { tool = nil; resize() } : nil,
+                      find: showsWords ? { away { tool = nil; seeking = true } } : nil, cutLine: wordLine.map { line in { cut(line) } }, picture: showsWords ? { away { tool = nil; resize() } } : nil,
                       mute: { muted.toggle(); model.player.isMuted = muted }, fold: { fold(!folded) }, shape: { let all = Finish.Shape.allCases; model.update { $0.finish.shape = all[((all.firstIndex(of: $0.finish.shape) ?? 0) + 1) % all.count] } },
                       pauses: canCompare ? { let all = Tightness.allCases; model.change { $0.tightness = all[((all.firstIndex(of: $0.tightness) ?? 0) + 1) % all.count] } } : nil,
-                      pass: offersPass && !model.isPreviewing && !model.isReading && !model.needsReview ? { tool = nil; withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } : nil,
+                      pass: offersPass && !model.isPreviewing && !model.isReading && !model.needsReview ? { away { tool = nil; withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } } : nil,
                       confirm: model.reviewAt != nil ? { withAnimation(reduceMotion ? nil : .default) { model.confirmReview() } } : model.isPreviewing ? { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } : nil,
                       speed: { step in model.update("speed") { $0.finish.speed = min(2, max(0.5, $0.finish.speed + step)) } })
     }
@@ -177,7 +191,11 @@ struct EditorView: View {
                 KeyPress(key: KeyPress.up, held: .alternate) { model.stepLine(-1) }, KeyPress(key: KeyPress.down, held: .alternate) { model.stepLine(1) },
                 KeyPress(key: "\r", held: .alternate) { if let word = model.wordHere { model.change(by: .person) { $0.toggle(word, kept: model.kept.contains(word.id)) } } }]
     }
-    private func showWords() { tool = nil }
+    private func showWords() { away { tool = nil } }
+    /// Back to where the project was opened from.
+    private func leave() { model.library.leave { if let back { back() } else { dismiss() } } }
+    /// Leaves the open tool. A voiceover being recorded there isn't stopped without asking.
+    private func away(_ next: @escaping () -> Void) { if model.library.unfinished == .recording { model.library.leaving = next } else { next() } }
 
     private var finishTitle: String { model.needsReview && model.reviewAt == nil ? "Review" : "Export" }
     /// Export, or first the review when LineCut has cut something nobody has looked at.
@@ -194,7 +212,7 @@ struct EditorView: View {
     }
 
     /// Keys too short for the menu bar.
-    private var keys: [KeyPress] { model.playKeys + reviewKeys + wordKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
+    private var keys: [KeyPress] { model.playKeys + reviewKeys + wordKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { away { tool = nil } }]) }
 
     private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
 
@@ -348,7 +366,7 @@ struct EditorView: View {
             .frame(maxWidth: wide ? .infinity : nil, minHeight: onMac ? 36 : 48).background(wide ? Color.walnut : .clear, in: .rect(cornerRadius: 11)).contentShape(.rect)
     }
 
-    private func fold(_ away: Bool) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { folded = away; tool = nil; listing = false } }
+    private func fold(_ small: Bool) { away { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { folded = small; tool = nil; listing = false } } }
     private func resize() { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { small.toggle() } }
 
     private var stage: some View {
@@ -396,7 +414,7 @@ struct EditorView: View {
     private var desktopHeader: some View {
         HStack(spacing: 12) {
             HStack(spacing: 12) {
-                Button { back?() } label: {
+                Button { leave() } label: {
                     Image(systemName: "chevron.left").frame(width: 32, height: 36).contentShape(.rect)
                 }
                 .keyTag("⌘[", .foot).accessibilityLabel("Back").help("Back (⌘[)")
@@ -451,14 +469,14 @@ struct EditorView: View {
         let other = open.map { !Tool.tabs.contains($0) } ?? true
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { listing = false; openTool(item) }.keyTag(item.keys, .foot) }
-                tab("Tools", on: other) { listing = true; folded = false; tool = nil }
+                ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { openTool(item) }.keyTag(item.keys, .foot) }
+                tab("Tools", on: other) { away { listing = true; folded = false; tool = nil } }
                 if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.keyTag("⌥⌘I", .foot).help("Shrink the tools to icons (⌥⌘I)") }
             }
             .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).quietButton().zIndex(1)
             Divider()
             if let open {
-                page(open).environment(\.closePanel) { tool = nil }.environment(\.docked, wide && !other && !folded).id(open)
+                page(open).environment(\.closePanel) { away { tool = nil } }.environment(\.docked, wide && !other && !folded).id(open)
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
@@ -515,6 +533,10 @@ struct EditorView: View {
     }
 
     private func openTool(_ item: Tool) {
+        if tool == item { return }
+        away { show(item) }
+    }
+    private func show(_ item: Tool) {
         model.pause()
         if tool != nil && tool != item { leaveTool() }
         listing = !Tool.tabs.contains(item)

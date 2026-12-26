@@ -105,15 +105,18 @@ extension Take {
 
     /// Scenes as filmed: a new one after each pause worth seeing, at each clip, or when one gets long.
     public func filmedScenes(clips: [Clip]) -> [Scene] {
-        var out: [Scene] = [], count = 0
+        var out: [Scene] = [], count = 0, ended = false
+        // A long one waits for its sentence to end, then for a comma or a pause, but not for ever.
+        func full(_ before: Word) -> Bool { count >= 24 && ended || count >= 40 && (before.kind != .word || before.text.last.map { ",;:".contains($0) } == true) || count >= 60 }
         for (index, word) in words.enumerated() {
             let before = index > 0 ? words[index - 1] : nil
             let newClip = before.map { before in clips.contains { $0.start > 0 && before.start < $0.start && word.start >= $0.start - 0.001 } } ?? true
-            if newClip || count >= 24 || (before!.kind == .pause && before!.length >= 0.5) {
+            if newClip || full(before!) || (before!.kind == .pause && before!.length >= 0.5) {
                 out.append(Scene(word.id, word.id))
                 count = 0
             } else { out[out.count - 1].last = word.id }
             count += 1
+            if word.kind == .word { ended = word.text.last { !"\"'”’)".contains($0) }.map { ".!?…".contains($0) } == true }
         }
         return out
     }

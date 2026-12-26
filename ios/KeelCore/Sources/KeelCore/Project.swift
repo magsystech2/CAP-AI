@@ -386,8 +386,10 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         }
         edits.keep = Dictionary(uniqueKeysWithValues: edits.keep.map { (moved($0.key), $0.value) })
         edits.fixed = Dictionary(uniqueKeysWithValues: edits.fixed.map { (moved($0.key), $0.value) })
-        let locked = edits.locked.contains(id)
-        edits.locked = Set(edits.locked.map(moved))
+        // What was said about this piece, or looked at, counts for both halves.
+        func both(_ ids: Set<Int>) -> Set<Int> { Set(ids.map(moved)).union(ids.contains(id) ? [id + 1] : []) }
+        edits.locked = both(edits.locked)
+        review = review.map { SeenCuts(seen: both($0.seen), made: both($0.made)) }
         for i in take.words.indices { take.words[i].id = moved(take.words[i].id) }
         var tail = take.words[index]
         (tail.id, tail.start) = (id + 1, time)
@@ -395,7 +397,6 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         take.words.insert(tail, at: index + 1)
         // Each half now stands on its own, whatever happens to the one beside it.
         (edits.keep[id], edits.keep[id + 1]) = (stays, stays)
-        if locked { edits.locked.insert(id + 1) }
         edits.scenes = list
         split(at: id + 1)
     }

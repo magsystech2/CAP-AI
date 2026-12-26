@@ -57,8 +57,6 @@ struct Dial: View {
 struct SceneSheet: View {
     let model: EditorModel
     @State private var picked: PhotosPickerItem?
-    @State private var adding: Task<Void, Never>?
-    @State private var problem: String?
     @State private var open: Int?
 
     var body: some View {
@@ -70,25 +68,21 @@ struct SceneSheet: View {
             Section {
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     HStack {
-                        Label(adding == nil ? "Add another video" : "Reading your video", systemImage: "plus")
-                        if adding != nil { Spacer(); ProgressView() }
+                        Label(!model.isAdding ? "Add another video" : "Reading your video", systemImage: "plus")
+                        if model.isAdding { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(adding != nil)
+                .disabled(model.isAdding)
                 if model.project.edits.scenes != nil {
                     Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
                 }
-            } footer: { if let problem { Text(problem) } }
+            } footer: { if let note = model.addingNote { Text(note) } else if model.isAdding { Text("You can keep editing. It goes at the end when it's ready.") } }
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
-            (picked, problem) = (nil, nil)
-            adding = Task {
-                do { try await model.append(PickedVideo.load(item)) } catch { if !Task.isCancelled { problem = Library.explain(error) } }
-                adding = nil
-            }
+            picked = nil
+            model.startAdding(PickedVideo.load(item))
         }
-        .onDisappear { adding?.cancel() }
     }
 
     @ViewBuilder private func row(_ scene: KeelCore.Scene) -> some View {
@@ -393,6 +387,7 @@ struct SoundSheet: View {
             startedAt = model.sourceTime
             guard new.record() else { throw MediaError.unreadable }
             recorder = new
+            model.library.unfinished = .recording
             // The picture plays silently so the voice can follow it.
             model.player.isMuted = true
             if !model.isPlaying { model.toggle() }
@@ -407,6 +402,7 @@ struct SoundSheet: View {
         let length = recorder.currentTime
         recorder.stop()
         self.recorder = nil
+        if model.library.unfinished == .recording { model.library.unfinished = model.isAdding ? .adding : nil }
         model.pause()
         model.player.isMuted = false
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)

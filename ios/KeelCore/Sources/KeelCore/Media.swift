@@ -92,14 +92,31 @@ public enum Transcriber {
     public static func words(_ pcm: [Float], language: String = "en-US", onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Heard? {
         let requested = Locale(identifier: language)
         if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) {
-            let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
-            return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: true)
+            let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.alternativeTranscriptions], attributeOptions: [.audioTimeRange])
+            return Heard(words: try await run(module, module.results, pcm, onDownload) { fuller($0.text, $0.alternatives) }, hearsFillers: true)
         }
         if let locale = await DictationTranscriber.supportedLocale(equivalentTo: requested) {
             let module = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [.audioTimeRange])
             return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: false)
         }
         return nil
+    }
+
+    /// The model's first guess often skips a soft "uh" that its other guesses have. One of those is used
+    /// only when every other word is the same.
+    static func fuller(_ best: AttributedString, _ others: [AttributedString]) -> AttributedString {
+        func split(_ text: AttributedString) -> (words: [String], fillers: Int) {
+            let all = String(text.characters).split(whereSeparator: \.isWhitespace).map { WordTimes.plain(String($0)) }.filter { !$0.isEmpty }
+            let words = all.filter { !WordTimes.fillers.contains($0) }
+            return (words, all.count - words.count)
+        }
+        let first = split(best)
+        var pick = best, most = first.fillers
+        for other in others where other.runs.allSatisfy({ $0.audioTimeRange != nil || other[$0.range].characters.allSatisfy(\.isWhitespace) }) {
+            let next = split(other)
+            if next.fillers > most, !next.words.isEmpty, next.words == first.words { (pick, most) = (other, next.fillers) }
+        }
+        return pick
     }
 
     private static func run<Results: AsyncSequence & Sendable>(

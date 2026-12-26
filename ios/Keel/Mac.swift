@@ -32,8 +32,9 @@ struct HomeActions {
 /// Goes to a page from wherever the person is, closing what lies over it.
 struct GoActions {
     let show: (Workspace) -> Void
-    let templates, tools: () -> Void
-    let add: (Intent) -> Void
+    /// Nil while Multi is working, like their buttons.
+    let templates, tools: (() -> Void)?
+    let add: ((Intent) -> Void)?
 }
 
 /// While projects are being chosen. Those that need one are nil until then.
@@ -122,9 +123,9 @@ struct MenuCommands: Commands {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
             Group {
-                Button("Auto Cut…") { go?.add(.auto) }.keyboardShortcut("5")
-                Button("Manual Edit…") { go?.add(.manual) }.keyboardShortcut("6")
-            }.disabled(stays)
+                Button("Auto Cut…") { go?.add?(.auto) }.keyboardShortcut("5")
+                Button("Manual Edit…") { go?.add?(.manual) }.keyboardShortcut("6")
+            }.disabled(stays || go?.add == nil)
             Group {
                 Button("Describe…") { home?.add(.describe) }.keyboardShortcut("j", modifiers: [.command, .option])
             }.disabled(home == nil)
@@ -146,8 +147,8 @@ struct MenuCommands: Commands {
             Button("Projects") { go?.show(.projects) }.keyboardShortcut("2").disabled(stays)
             Button("Multi") { go?.show(.batch) }.keyboardShortcut("3").disabled(stays)
             Button("Surprise") { go?.show(.surprise) }.keyboardShortcut("4").disabled(stays)
-            Button("TrendFrame") { go?.templates() }.keyboardShortcut("t").disabled(stays)
-            Button("All Tools") { go?.tools() }.keyboardShortcut("k").disabled(stays)
+            Button("TrendFrame") { go?.templates?() }.keyboardShortcut("t").disabled(stays || go?.templates == nil)
+            Button("All Tools") { go?.tools?() }.keyboardShortcut("k").disabled(stays || go?.tools == nil)
             Button("Settings") { go?.show(.profile) }.keyboardShortcut(",").disabled(stays)
             Divider()
             Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
@@ -171,9 +172,9 @@ struct MenuCommands: Commands {
             Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(page?.compare == nil)
             Divider()
             Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
-            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
+            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true || typing.isOn)
             Button(picks == nil ? "Remove Part" : "Delete the Chosen…") { if let picks { picks.delete?() } else { editor?.removeScene() } }.keyboardShortcut(.delete).disabled(picks?.delete == nil && (page == nil || editor?.removableScene == nil) || typing.isOn)
-            Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil)
+            Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil || typing.isOn)
             Divider()
             Group {
                 Button("First Pass") { page?.pass?() }.keyboardShortcut("x", modifiers: [.command, .option]).disabled(page?.pass == nil)

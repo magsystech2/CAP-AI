@@ -237,6 +237,8 @@ final class EditorModel {
         thumbing?.cancel()
         thumbing = nil
         reading?.cancel()
+        adding?.cancel()
+        library.unfinished = nil
         cancelExport()
         library.letGo(exportOwner)
     }
@@ -450,7 +452,23 @@ final class EditorModel {
         rebuild(from: at, wait: true)
     }
 
-    func append(_ load: @escaping Library.Load) async throws {
+    private var adding: Task<Void, Never>?
+    var isAdding: Bool { adding != nil }
+    var addingNote: String?
+
+    /// Goes on while the person edits, whichever tool opens or closes.
+    func startAdding(_ load: @escaping Library.Load) {
+        guard adding == nil else { return }
+        (addingNote, library.unfinished) = (nil, .adding)
+        adding = Task {
+            do { try await append(load); if isOpen, !Task.isCancelled { Spoken.say("The video is added") } }
+            catch { if isOpen, !Task.isCancelled { addingNote = Library.explain(error) } }
+            adding = nil
+            if isOpen, library.unfinished == .adding { library.unfinished = nil }
+        }
+    }
+
+    private func append(_ load: @escaping Library.Load) async throws {
         let read = try await library.read(load, for: project)
         // Nothing will ever point to this copy, so it doesn't stay behind.
         guard isOpen, !Task.isCancelled, project.hasRoom(for: read.clip.info) else {

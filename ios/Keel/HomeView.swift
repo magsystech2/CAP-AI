@@ -89,7 +89,7 @@ struct HomeView: View {
         .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { showsCredits = false; tab = $0 }, find: find, keys: { showsKeys = true },
                                                             add: { add($0) }, last: lastProject.map { id in { opening = nil; path = [id] } }, pick: library.projects.isEmpty ? nil : { tab = .projects; (selecting, chosen, search) = (true, [], "") }, layout: { tab = .projects; asGrid.toggle() }, sidebar: { withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() } }) : nil)
         .focusedSceneValue(\.picks, picks)
-        .focusedSceneValue(\.go, canGo ? GoActions(show: { page in go { }; tab = page }, templates: { if templates == nil { go { templates = TemplateChoice() } } }, tools: { if !showsTools { go { showsTools = true } } }, add: { kind in if adding != kind { go { add(kind) } } }) : nil)
+        .focusedSceneValue(\.go, canGo ? GoActions(show: { page in go(to: page) { } }, templates: library.isWorking ? nil : { if templates == nil, !library.isWorking { go { templates = TemplateChoice() } } }, tools: library.isWorking ? nil : { if !showsTools, !library.isWorking { go { showsTools = true } } }, add: library.isWorking ? nil : { kind in if adding != kind, !library.isWorking { go { add(kind) } } }) : nil)
         .keyHints(leading: path.isEmpty && sidebarVisible ? 240 : 0)
         .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
@@ -119,12 +119,19 @@ struct HomeView: View {
     private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && !showsKeys && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     /// Leaving loses nothing: no filming, no template being filled in, and no question waiting for an answer.
-    private var canGo: Bool { onMac && !fillingTemplate && !library.isWorking && importing == nil && !filming && !showsKeys && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+    private var canGo: Bool { onMac && !fillingTemplate && importing == nil && !filming && !showsKeys && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     /// Closes whatever lies over the pages, then does the next thing once it is gone.
-    private func go(_ next: @escaping () -> Void) {
-        showsCredits = false
-        (selecting, chosen) = (false, [])
+    private func go(to page: Workspace? = nil, _ next: @escaping () -> Void) {
+        // The page behind an open project changes only once the person agrees to leave it.
+        library.leave {
+            showsCredits = false
+            (selecting, chosen) = (false, [])
+            if let page { tab = page }
+            close(then: next)
+        }
+    }
+    private func close(then next: @escaping () -> Void) {
         if templates != nil { afterTools = next; templates = nil }
         else if showsTools { afterTools = next; showsTools = false }
         else if adding != nil { afterAdding = next; adding = nil }

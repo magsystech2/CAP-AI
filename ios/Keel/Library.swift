@@ -80,6 +80,14 @@ func copyIn(_ url: URL, to folder: URL) throws -> URL {
 
 @MainActor @Observable
 final class Library {
+    /// What leaving the open project would cut short.
+    enum Unfinished { case adding, recording }
+    var unfinished: Unfinished?
+    /// Where the person wants to go once they've said what happens to it.
+    var leaving: (() -> Void)?
+    /// Goes on at once, or after asking.
+    func leave(_ next: @escaping () -> Void) { if unfinished == nil { next() } else { leaving = next } }
+
     enum Stage: Equatable {
         case copying, listening, downloading(Double), reading, looking, part(Int, Int), making(Int, Int)
         var title: String {
