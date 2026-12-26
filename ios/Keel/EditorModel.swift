@@ -294,7 +294,7 @@ final class EditorModel {
 
     private func readAgain() async {
         readingNote = nil
-        let failed = project.deferredSpeech == true ? "CapAI couldn't read any words in this video. Nothing was changed." : "CapAI still couldn't read the words. Nothing was changed."
+        let failed = project.deferredSpeech == true ? "LineCut couldn't read any words in this video. Nothing was changed." : "LineCut still couldn't read the words. Nothing was changed."
         do {
             let reads = try await library.readAgain(project)
             guard isOpen, !Task.isCancelled else { return }
@@ -311,7 +311,7 @@ final class EditorModel {
     /// Goes into the project as it is now, with everything added while the words were being read.
     private func use(_ reads: [Library.Read]) {
         var next = project
-        guard next.use(reads) else { readingNote = "The clips changed while CapAI was reading. Try again."; return }
+        guard next.use(reads) else { readingNote = "The clips changed while LineCut was reading. Try again."; return }
         update { $0 = next }
     }
 
@@ -345,7 +345,7 @@ final class EditorModel {
 
     /// Saves the picture to Photos and shows it in the project list.
     func save(_ cover: Cover, picture: CGImage, small: CGImage) async -> CoverResult? {
-        guard let url = try? ProjectStore.exportURL("CapAI cover.jpg"), let data = UIImage(cgImage: picture).jpegData(compressionQuality: 0.95),
+        guard let url = try? ProjectStore.exportURL("LineCut cover.jpg"), let data = UIImage(cgImage: picture).jpegData(compressionQuality: 0.95),
               (try? data.write(to: url)) != nil else { return nil }
         keep(cover)
         try? UIImage(cgImage: small).jpegData(compressionQuality: 0.8)?.write(to: library.poster(project), options: .atomic)

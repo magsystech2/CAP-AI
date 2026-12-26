@@ -484,10 +484,10 @@ struct CameraView: View {
         let one = Camera()
         do { lens = try await one.start(front: front, quality: quality, mic: mic); camera = one; state = .ready }
         catch Camera.Trouble.denied { state = denied }
-        catch { state = .problem("CapAI can't find a camera on this device. You can still choose a video you already have.", settings: false) }
+        catch { state = .problem("LineCut can't find a camera on this device. You can still choose a video you already have.", settings: false) }
     }
 
-    private var denied: Phase { .problem("CapAI needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
+    private var denied: Phase { .problem("LineCut needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
 
     /// Between one camera and two, everything starts again. Parts already filmed stay.
     private func changeCameras() {

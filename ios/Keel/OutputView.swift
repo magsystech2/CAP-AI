@@ -141,7 +141,7 @@ struct OutputView: View {
                 var outputs: [URL] = []
                 for (index, range) in ranges.enumerated() {
                     try Task.checkCancellation()
-                    let name = String(format: "CapAI-%03d.mp4", index + 1)
+                    let name = String(format: "LineCut-%03d.mp4", index + 1)
                     let url = base.deletingLastPathComponent().appending(path: name)
                     try await video.export(to: url, segment: range) { value in
                         Task { @MainActor in

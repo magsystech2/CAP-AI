@@ -1,14 +1,14 @@
 import PhotosUI
 import SwiftUI
 
-/// CapAI's own mark: sound bars with a gap where the pause was, and the pause as a dot. The gap closes when it moves.
+/// Sound bars with a gap where the pause was, and the pause as a dot. The gap closes when it moves.
 struct WaveMark: View {
     var bar = Color.ink
     var dot = Color.brass
     var height = 120.0
     /// Keeps closing and opening the gap while something is being worked on.
     var loops = false
-    /// Keeps the dot in place, as in the name at the top of Home.
+    /// Keeps the dot in place.
     var rests = false
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var closed = false
@@ -89,31 +89,29 @@ struct Backdrop: View {
 struct Wordmark: View {
     var size = 22.0
     var tagline = false
+    static let line = "Keep the line. Cut the rest."
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.3) {
             HStack(spacing: size * 0.38) {
-                StackMark().frame(width: size * 1.25, height: size * 1.25)
-                Text("CapAI").font(.system(size: size * 1.25, weight: .medium, design: .serif)).foregroundStyle(Color.ink)
+                CutMark().frame(width: size * 1.25, height: size * 1.25)
+                Text("LineCut").font(.system(size: size * 1.25, weight: .medium, design: .serif)).foregroundStyle(Color.ink)
             }
-            if tagline { Text("AI FOR VIDEO CREATORS").font(.system(size: 9.5, weight: .medium)).kerning(1.5).foregroundStyle(Color.muted) }
+            if tagline { Text(Self.line).font(.system(size: size * 0.6, design: .serif)).foregroundStyle(Color.muted) }
         }
-        .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("CapAI")
+        .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("LineCut")
     }
 }
 
-/// Three sheets lying on each other, drawn in one line.
-struct StackMark: View {
+/// An L drawn as one line, with its end cut off: the line is kept, the rest goes.
+struct CutMark: View {
     var body: some View {
         Canvas { context, size in
-            let w = size.width, h = size.height, line = max(1.2, w * 0.07), rise = h * 0.24, step = h * 0.23, left = line / 2, right = w - line / 2
-            var path = Path()
-            let middle = rise + line / 2
-            path.move(to: CGPoint(x: left, y: middle)); path.addLine(to: CGPoint(x: w / 2, y: middle - rise)); path.addLine(to: CGPoint(x: right, y: middle)); path.addLine(to: CGPoint(x: w / 2, y: middle + rise)); path.closeSubpath()
-            for sheet in 1...2 {
-                let y = middle + Double(sheet) * step
-                path.move(to: CGPoint(x: left, y: y)); path.addLine(to: CGPoint(x: w / 2, y: y + rise)); path.addLine(to: CGPoint(x: right, y: y))
+            let w = size.width, h = size.height
+            func shape(_ points: [(Double, Double)]) -> Path {
+                Path { path in path.addLines(points.map { CGPoint(x: $0.0 * w, y: $0.1 * h) }); path.closeSubpath() }
             }
-            context.stroke(path, with: .color(.brass), style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
+            context.fill(shape([(0.13, 0.08), (0.29, 0.08), (0.29, 0.74), (0.63, 0.74), (0.55, 0.90), (0.13, 0.90)]), with: .color(.ink))
+            context.fill(shape([(0.76, 0.64), (0.98, 0.64), (0.90, 0.80), (0.68, 0.80)]), with: .color(.brass))
         }
         .accessibilityHidden(true)
     }
@@ -145,9 +143,9 @@ enum Intent: String, Identifiable {
     }
     var detail: String {
         switch self {
-        case .auto: "CapAI takes out pauses, ums and retakes."
+        case .auto: "LineCut takes out pauses, ums and retakes."
         case .manual: "Nothing is cut until you cut it."
-        case .describe: "CapAI cuts it first, then you say what to change."
+        case .describe: "LineCut cuts it first, then you say what to change."
         }
     }
 }

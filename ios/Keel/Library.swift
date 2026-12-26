@@ -5,7 +5,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A video handed over by Photos, copied somewhere CapAI can keep it.
+/// A video handed over by Photos, copied somewhere LineCut can keep it.
 struct PickedVideo: Transferable {
     let url: URL
     let displayName: String
@@ -29,7 +29,7 @@ extension PickedVideo {
 }
 
 /// Copies a file the person chose in Files, keeping its type.
-/// Videos opened from Finder or Files that CapAI hasn't started on yet.
+/// Videos opened from Finder or Files that LineCut hasn't started on yet.
 /// SwiftUI's onOpenURL passes on only one of a group, so the window's delegate collects them.
 @MainActor @Observable final class OpenedFiles {
     static let shared = OpenedFiles()
@@ -122,7 +122,7 @@ final class Library {
             if recovered > 0 { notices.append("Recovered \(recovered) \(recovered == 1 ? "cut" : "cuts") from backup. The latest change may be missing.") }
             if unavailable > 0 { notices.append("Couldn't open \(unavailable) \(unavailable == 1 ? "cut" : "cuts"). The files were left in place.") }
             if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
-        } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen CapAI." }
+        } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen LineCut." }
     }
 
     // MARK: Filmed takes
@@ -133,10 +133,10 @@ final class Library {
     func findRecordings() { recordings = shelf.waiting() }
     func remove(_ recording: Recording) { shelf.remove(recording); findRecordings() }
 
-    /// Moves a waiting take to Photos. It only leaves CapAI once Photos has all of it.
+    /// Moves a waiting take to Photos. It only leaves LineCut once Photos has all of it.
     func saveToPhotos(_ recording: Recording) async {
         for film in recording.urls {
-            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in CapAI. Check Photos access in Settings."; return }
+            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in LineCut. Check Photos access in Settings."; return }
         }
         remove(recording)
     }
@@ -524,7 +524,7 @@ final class Library {
     }
 
     static func explain(_ error: Error) -> String {
-        (error as? MediaError)?.errorDescription ?? "CapAI couldn't open this video. Check that it plays in Photos, then try again."
+        (error as? MediaError)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }

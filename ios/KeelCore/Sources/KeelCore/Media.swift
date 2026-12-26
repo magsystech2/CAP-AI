@@ -8,8 +8,8 @@ public enum MediaError: LocalizedError {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
         case .tooLongTogether: "A project can hold up to 60 minutes. Trim a clip in Photos, or start another project."
-        case .tooLong: "CapAI cuts videos up to 60 minutes. Trim this one in Photos and try again."
-        case .unreadable: "CapAI couldn't read this video. Try saving it to Photos again first."
+        case .tooLong: "LineCut cuts videos up to 60 minutes. Trim this one in Photos and try again."
+        case .unreadable: "LineCut couldn't read this video. Try saving it to Photos again first."
         case .exportFailed(let why): "The video couldn't be saved. \(why)"
         }
     }
@@ -83,7 +83,7 @@ public enum Media {
 
 public struct Heard: Sendable {
     public var words: [RawWord]
-    /// The older model leaves "um" and "uh" out of its text, so CapAI can't mark them.
+    /// The older model leaves "um" and "uh" out of its text, so LineCut can't mark them.
     public var hearsFillers: Bool
 }
 

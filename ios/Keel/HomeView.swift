@@ -58,7 +58,7 @@ struct HomeView: View {
     var body: some View {
         // The notice takes its own room, so it never covers the buttons of the screen below it.
         VStack(spacing: 0) {
-            if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close CapAI.", "Try again") { library.retrySaves() } }
+            if !library.unsaved.isEmpty { notice("Your latest changes aren't saved. Free up space, then try again before you close LineCut.", "Try again") { library.retrySaves() } }
             else if let text = library.storageNotice { notice(text, "Dismiss") { library.storageNotice = nil } }
             else if !path.isEmpty, let next = arrivals.first {
                 notice(arrivals.count == 1 ? "“\(next.lastPathComponent)” is waiting. It opens when you leave this project." : "\(arrivals.count) videos are waiting. They open when you leave this project.", "Open now", close: { OpenedFiles.shared.urls = [] }) { path = [] }
@@ -177,7 +177,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .backdrop()
             .containerBackground(onMac ? AnyShapeStyle(.clear) : AnyShapeStyle(.background), for: .navigation)
-            .navigationTitle(tab == .home ? "CapAI" : selecting ? "\(chosen.count) selected" : tab.rawValue)
+            .navigationTitle(tab == .home ? "LineCut" : selecting ? "\(chosen.count) selected" : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbarVisibility(tab == .home || onMac ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
@@ -293,11 +293,11 @@ struct HomeView: View {
                 library.projects.filter { chosen.contains($0.id) }.forEach(library.delete)
                 (chosen, selecting) = ([], false)
             }
-        } message: { Text("CapAI's copies and your edits are removed. The originals in Photos stay.") }
+        } message: { Text("LineCut's copies and your edits are removed. The originals in Photos stay.") }
         .confirmationDialog("Delete this cut?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { project in
             Button("Delete", role: .destructive) { library.delete(project); deleting = nil }
             Button("Cancel", role: .cancel) { deleting = nil }
-        } message: { _ in Text("CapAI's copy and your edits are removed. The original in Photos stays.") }
+        } message: { _ in Text("LineCut's copy and your edits are removed. The original in Photos stays.") }
     }
 
     private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }
@@ -355,7 +355,7 @@ struct HomeView: View {
                 path = [project.id]
             } catch {
                 guard !Task.isCancelled else { return }
-                let why = filmed != nil && !(error is MediaError) ? "CapAI couldn't make a project from this take." : Library.explain(error)
+                let why = filmed != nil && !(error is MediaError) ? "LineCut couldn't make a project from this take." : Library.explain(error)
                 problem = why + (filmed == nil ? "" : " What you filmed is still here. You'll find it on Home.")
             }
         }
@@ -784,7 +784,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 let layout = onMac ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(spacing: 14))
                 layout {
-                    startCard("Cut several videos", "scissors", "Pick up to 10. CapAI cuts them one after another.", "Choose videos") { add(.auto) }
+                    startCard("Cut several videos", "scissors", "Pick up to 10. LineCut cuts them one after another.", "Choose videos") { add(.auto) }
                     startCard("Export several cuts", "square.and.arrow.up.on.square", "Choose cuts to save or resize together.", "Choose cuts") { tab = .projects; selecting = true }
                         .disabled(library.projects.isEmpty)
                 }
@@ -1058,7 +1058,7 @@ struct HomeView: View {
                 ForEach(library.queue) { job in jobRow(job) }
                 if library.isWorking {
                     HStack {
-                        Text("Keep CapAI open while processing.").font(.footnote).foregroundStyle(Color.muted)
+                        Text("Keep LineCut open while processing.").font(.footnote).foregroundStyle(Color.muted)
                         Spacer()
                         Button("Stop all", role: .destructive) { library.stopQueue() }.font(.footnote.weight(.medium)).frame(minHeight: 44)
                     }

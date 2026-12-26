@@ -66,7 +66,7 @@ private func withStore(_ body: (ProjectStore, Project, URL) throws -> Void) thro
     let first = try ProjectStore.exportURL(), second = try ProjectStore.exportURL()
     #expect(first != second)
     // The name people see when they share it stays readable.
-    #expect(first.lastPathComponent == "CapAI cut.mp4" && second.lastPathComponent == "CapAI cut.mp4")
+    #expect(first.lastPathComponent == "LineCut video.mp4" && second.lastPathComponent == "LineCut video.mp4")
     try Data("a".utf8).write(to: first)
     try Data("b".utf8).write(to: second)
     ProjectStore.removeExport(first)

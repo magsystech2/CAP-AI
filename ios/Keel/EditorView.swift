@@ -234,7 +234,7 @@ struct EditorView: View {
             Button { openTool(.ask) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "sparkles").foregroundStyle(Color.brass)
-                    Text("Ask CapAI to change something").foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("Ask LineCut to change something").foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
                 .font(.callout).padding(.horizontal, 14).frame(minHeight: 44)
@@ -400,7 +400,7 @@ struct EditorView: View {
         ScrollView {
             VStack(spacing: 2) {
                 if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
-                icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.help("Ask CapAI (⌘J)")
+                icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.help("Ask LineCut (⌘J)")
                 ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
                 if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
@@ -452,7 +452,7 @@ struct EditorView: View {
         var id: Self { self }
         var title: String {
             switch self {
-            case .ask: "Ask CapAI"; case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
+            case .ask: "Ask LineCut"; case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
             default: rawValue.capitalized
             }
         }
@@ -813,7 +813,7 @@ struct EditorView: View {
     private var note: String? {
         if model.project.template != nil { return "Made from a template. Tap Text to change the words." }
         if model.project.take.isQuiet { return "No talking in this video. Use Timeline to cut it by hand." }
-        if !model.project.hasTranscript { return "Pauses only. CapAI couldn't read the words in this video." }
+        if !model.project.hasTranscript { return "Pauses only. LineCut couldn't read the words in this video." }
         if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
         if model.project.take.soundsUnclear {
             return "The sound isn't clear, so check the words before you export."

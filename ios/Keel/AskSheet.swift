@@ -20,7 +20,7 @@ struct AskSheet: View {
     private var isEmpty: Bool { request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        ToolSheet(title: "Ask CapAI", message: message) {
+        ToolSheet(title: "Ask LineCut", message: message) {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if let problem = Assistant.problem {
                 Section { Label(problem, systemImage: "sparkles").foregroundStyle(Color.ink) } footer: { Text("Creator studio still has quick edits to choose from.") }

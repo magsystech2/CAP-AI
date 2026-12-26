@@ -140,8 +140,8 @@ struct IntroView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    WaveMark(height: 54).fixedSize()
-                    Text("Keep the story.\nChoose the cuts.").font(.display(.title))
+                    Wordmark(size: 24)
+                    Text("Keep the line.\nCut the rest.").font(.display(.title))
                     Text("Try a sample transcript. Switch versions to see what a tighter edit removes.")
                     VStack(alignment: .leading, spacing: 16) {
                         Picker("Sample", selection: $edited) {
@@ -189,7 +189,7 @@ struct PreferencesView: View {
                 }
                 .pickerStyle(.navigationLink)
                 Button("Replay introduction", action: replay)
-            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, CapAI still cuts the pauses.").foregroundStyle(Color.muted) }
+            } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             MembershipSection()
             Section {
@@ -216,7 +216,7 @@ struct PreferencesView: View {
         }
         .confirmationDialog("Delete project and its local media?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { project in
             Button("Delete " + project.title, role: .destructive) { library.delete(project) }
-        } message: { _ in Text("Recordings made in CapAI may have no other copy.") }
+        } message: { _ in Text("Recordings made in LineCut may have no other copy.") }
     }
 }
 

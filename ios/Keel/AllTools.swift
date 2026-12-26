@@ -4,7 +4,7 @@ import SwiftUI
 /// Where the editor opens when someone came for one thing.
 enum EditorStart: Equatable { case tool(EditorView.Tool), describe, shorts, background, speed, cover, check, play }
 
-/// Everything CapAI can do, by the name people look for.
+/// Everything LineCut can do, by the name people look for.
 enum AppTool: String, CaseIterable, Identifiable {
     case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
     var id: Self { self }

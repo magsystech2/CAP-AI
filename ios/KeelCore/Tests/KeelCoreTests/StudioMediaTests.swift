@@ -128,7 +128,7 @@ func silentProject(_ folder: URL) async throws -> Project {
 @Test func subtitlesJoinWordsTheWayEachLanguageDoes() {
     func line(_ words: [String]) -> String { Caption(parts: words.map { .init(id: 0, text: $0, start: 0, end: 1) }, end: 1).text }
     #expect(line(["hello", "there"]) == "hello there")
-    #expect(line(["今日", "は", "CapAI", "です"]) == "今日は CapAI です")
+    #expect(line(["今日", "は", "LineCut", "です"]) == "今日は LineCut です")
 }
 
 @Test func onlyUnusedBRollIsRemoved() throws {

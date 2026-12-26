@@ -145,7 +145,7 @@ struct ExportSheet: View {
                 .card(20)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
-                title("Saving your video", "Keep CapAI open until this finishes.")
+                title("Saving your video", "Keep LineCut open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
                 Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
             case .done(let url, _) where onMac:
@@ -153,7 +153,7 @@ struct ExportSheet: View {
                 title("Your video is ready", "\(clock(model.cutLength)) long. Choose where to keep it.")
                 SaveToFolder(url: url) { model.markExported() }
                 HStack(spacing: 12) {
-                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "CapAI can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
+                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "LineCut can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }.plainButton()
                 }
                 if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
@@ -162,7 +162,7 @@ struct ExportSheet: View {
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)
                 title(inPhotos ? "Saved to Photos" : "Your video is ready",
                       inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
-                               : "CapAI can't add to Photos. Share the video instead, or allow Photos in Settings.")
+                               : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
                 if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
@@ -198,7 +198,7 @@ struct ExportSheet: View {
 
     private func makeSubtitles() {
         do {
-            let url = try ProjectStore.exportURL("CapAI cut.srt")
+            let url = try ProjectStore.exportURL("LineCut captions.srt")
             try model.project.subtitleText().write(to: url, atomically: true, encoding: .utf8)
             (subtitles, subtitleProblem) = (url, false)
         } catch { subtitleProblem = true }
