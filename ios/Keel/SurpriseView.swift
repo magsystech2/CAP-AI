@@ -600,7 +600,7 @@ struct SurpriseView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             switch maker.step {
-            case .working: ProgressView().controlSize(.large); words(maker.note, "")
+            case .working: LivelyBeaver(act: .searching, height: 130); words(maker.note, "")
             case .nothing:
                 words(maker.week ? "Not enough photos this week" : "No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : maker.week ? "It needs at least three good ones. You can also choose some yourself." : "It needs at least three good photos from the same day. You can also choose some yourself.")
             case .denied: words("LineCut can't see your photos", "Turn on Photos for LineCut in Settings, or choose just the ones you want to use.")

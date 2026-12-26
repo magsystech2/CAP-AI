@@ -185,6 +185,7 @@ struct IntroView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    LivelyBeaver(act: .hello, height: 110)
                     Wordmark(size: 24)
                     Text("Keep the line.\nCut the rest.").font(.display(.title))
                     Text("You filmed it. Now comes the part you put off.").font(.headline)

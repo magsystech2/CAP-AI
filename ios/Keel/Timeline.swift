@@ -295,6 +295,7 @@ struct SavingView: View {
             if let now {
                 if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.") }
                 else if now.finished {
+                    if now.saved > 0, now.failed.isEmpty { LivelyBeaver(act: .cheering, height: 130).padding(.bottom, 8) }
                     words(now.count == 0 ? "Review the cuts first" : now.count == 1 && now.saved == 1 ? "Saved to Photos" : "\(now.saved) saved to Photos", now.count == 0 ? "LineCut only saves a video once you have looked at what it cut." : now.failed.isEmpty ? (now.waiting.isEmpty ? "All done." : "The rest need a look at their cuts first.") : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
                     let waiting = library.projects.filter { now.waiting.contains($0.id) }
                     if !waiting.isEmpty {
