@@ -58,9 +58,9 @@ struct BatchStudio: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if jobs.isEmpty { options } else { queue }
-            }
+            }.listRowBackground(Color.surface) }
             .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -134,7 +134,7 @@ struct BatchStudio: View {
                 jobs = outputs
                 start(outputs)
             } label: {
-                Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.white : Color.muted)
+                Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.onWalnut : Color.muted)
             }.mainButton().disabled(!valid)
         } footer: {
             Text("Keep LineCut open. Preview and save your files after rendering.")

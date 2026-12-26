@@ -146,7 +146,7 @@ struct TemplatesSheet: View {
             .clipShape(.rect(cornerRadius: 26)).contentShape(.rect(cornerRadius: 26))
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     private var pills: some View {
@@ -158,7 +158,7 @@ struct TemplatesSheet: View {
                             .foregroundStyle(group == item ? Color.onIvory : Color.ink)
                             .glassEffect(.regular.tint(group == item ? .ivory : nil).interactive(), in: .capsule).contentShape(.capsule)
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(group == item ? .isSelected : [])
+                    .quietButton().accessibilityAddTraits(group == item ? .isSelected : [])
                 }
             }
         }
@@ -182,7 +182,7 @@ struct TemplatesSheet: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     private enum Group: String, CaseIterable {
@@ -244,7 +244,7 @@ private struct TemplateViewer: View {
             Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white).frame(width: 52, height: 52)
                 .glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
         }
-        .buttonStyle(.plain).disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
+        .quietButton().disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
     }
 
     private func follow(_ move: CGSize) {
@@ -339,15 +339,15 @@ private struct TemplateViewer: View {
                     Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
                 }
-                .buttonStyle(.plain).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .quietButton().dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")
                 .sensoryFeedback(.selection, trigger: saved.has(now))
             }
             PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
-                Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(.white)
+                Label(now.most == 1 ? "Add your photo" : "Add your photos", systemImage: "photo.badge.plus").font(.headline).foregroundStyle(Color.onWalnut)
                     .frame(maxWidth: .infinity, minHeight: 54).gloss(true, in: .capsule).contentShape(.capsule)
             }
-            .buttonStyle(.plain)
+            .quietButton()
         }
         .readable(500)
         .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))
@@ -452,7 +452,7 @@ private struct TemplatePage: View {
     private var spots: Int { template.room(texts) }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 if !items.isEmpty {
                     strip
@@ -486,7 +486,7 @@ private struct TemplatePage: View {
             if items.contains(where: { !$0.isPhoto }) {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
             }
-        }
+        }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)

@@ -39,35 +39,37 @@ extension Color {
     private static func rgb(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: alpha) }
 
     /// The page: warm paper, or charcoal.
-    static let paper = pair(light: rgb(0.937, 0.918, 0.882), dark: rgb(0.071, 0.071, 0.071))
-    static let surface = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
+    static let paper = pair(light: rgb(0.973, 0.961, 0.929), dark: rgb(0.071, 0.071, 0.071))
+    static let surface = pair(light: rgb(0.988, 0.980, 0.961), dark: rgb(0.118, 0.118, 0.118))
     /// Cards and rows, a step lighter than the page.
-    static let frost = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
+    static let frost = pair(light: rgb(0.988, 0.980, 0.961), dark: rgb(0.118, 0.118, 0.118))
     /// A quiet fill for something inside a card or a bar.
     static let lift = pair(light: rgb(0.36, 0.24, 0.10, 0.075), dark: rgb(1, 1, 1, 0.08))
     /// A light touch behind the words of a floating bar. Any stronger and it stops looking like glass.
     static let glaze = pair(light: rgb(1, 0.99, 0.96, 0.82), dark: rgb(0.07, 0.07, 0.07, 0.70))
     static let ink = pair(light: rgb(0.110, 0.098, 0.082), dark: rgb(0.961, 0.961, 0.961))
+    /// The name of the app, a cooler near black.
+    static let wordmark = pair(light: rgb(0.098, 0.129, 0.165), dark: rgb(0.961, 0.961, 0.961))
     static let muted = pair(light: rgb(0.420, 0.396, 0.376), dark: rgb(0.627, 0.627, 0.627))
-    static let hairline = pair(light: rgb(0.110, 0.098, 0.082, 0.08), dark: rgb(1, 1, 1, 0.08))
+    static let hairline = pair(light: rgb(0.450, 0.360, 0.200, 0.20), dark: rgb(1, 1, 1, 0.08))
     /// Behind the picture in the Mac editor.
-    static let stage = pair(light: rgb(0.941, 0.922, 0.894), dark: rgb(0.050, 0.050, 0.050))
+    static let stage = pair(light: rgb(0.945, 0.925, 0.875), dark: rgb(0.050, 0.050, 0.050))
     /// Play, and what is picked in a row of choices.
-    static let ivory = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let ivory = pair(light: rgb(0.549, 0.439, 0.278), dark: rgb(0.784, 0.667, 0.478))
     static let onIvory = pair(light: rgb(1, 0.985, 0.955), dark: rgb(0.102, 0.102, 0.102))
     /// The accent, for what is chosen, cut or linked. Deeper on a light page, to stay readable.
-    static let brass = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let brass = pair(light: rgb(0.478, 0.373, 0.220), dark: rgb(0.784, 0.667, 0.478))
     /// Behind the chosen tab.
-    static let chosen = pair(light: rgb(0.941, 0.902, 0.839), dark: rgb(0.165, 0.165, 0.165))
-    static let brassSoft = pair(light: rgb(0.918, 0.863, 0.780), dark: rgb(0.215, 0.190, 0.165))
+    static let chosen = pair(light: rgb(0.941, 0.910, 0.839), dark: rgb(0.165, 0.165, 0.165))
+    static let brassSoft = pair(light: rgb(0.925, 0.886, 0.800), dark: rgb(0.220, 0.196, 0.122))
     /// The sound wave drawn over pictures.
     static let onFilm = Color(red: 0.93, green: 0.80, blue: 0.60)
     /// For large marks and icons, where it needn't carry small words.
-    static let gold = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let gold = pair(light: rgb(0.549, 0.439, 0.278), dark: rgb(0.784, 0.667, 0.478))
     /// Fine underlines.
-    static let accentSoft = pair(light: rgb(0.769, 0.643, 0.518), dark: rgb(0.769, 0.643, 0.518))
+    static let accentSoft = pair(light: rgb(0.788, 0.710, 0.557), dark: rgb(0.784, 0.667, 0.478))
     /// The brass of every main button.
-    static let walnut = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let walnut = pair(light: rgb(0.549, 0.439, 0.278), dark: rgb(0.784, 0.667, 0.478))
     /// Words on a main button: white on the deep brass of light, near black on the pale brass of dark.
     static let onWalnut = pair(light: .white, dark: rgb(0.102, 0.102, 0.102))
 }
@@ -77,6 +79,41 @@ extension View {
     func mainButton() -> some View { buttonStyle(GlossButton(strong: true)) }
     /// Any other large button.
     func plainButton() -> some View { buttonStyle(GlossButton(strong: false)) }
+    /// A button that is only its label. On a Mac it lights up under the pointer.
+    func quietButton() -> some View {
+        #if targetEnvironment(macCatalyst)
+        buttonStyle(QuietButton())
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+    /// The next step of a page, floating at its foot.
+    func floatingBar() -> some View {
+        padding(8).background { RoundedRectangle(cornerRadius: 20).fill(Color.surface).shadow(color: .black.opacity(0.14), radius: 12, y: 4) }
+            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+            .frame(maxWidth: 520).padding(.horizontal, 16).padding(.bottom, 8)
+    }
+    /// Lights up under the pointer. Without a shape, only what is drawn does.
+    func hoverGlow(_ radius: Double? = nil) -> some View { modifier(HoverGlow(radius: radius)) }
+}
+
+private struct HoverGlow: ViewModifier {
+    let radius: Double?
+    @State private var over = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        let lit = over && enabled
+        content.brightness(lit ? (scheme == .dark ? 0.09 : -0.07) : 0)
+            .background { if lit, let radius { RoundedRectangle(cornerRadius: radius).fill(Color.brass.opacity(0.16)) } }
+            .animation(still ? nil : .easeOut(duration: 0.12), value: lit)
+            .onHover { over = $0 }
+    }
+}
+
+struct QuietButton: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(.plain).hoverGlow(10) }
 }
 
 /// A flat button with softly rounded corners.
@@ -95,6 +132,7 @@ struct GlossButton: ButtonStyle {
                 .gloss(strong && enabled, in: .rect(cornerRadius: 12))
                 .opacity(enabled ? 1 : 0.7)
                 .environment(\.sunk, configuration.isPressed).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
+                .hoverGlow()
                 .contentShape(.rect(cornerRadius: 12))
         }
     }
@@ -143,7 +181,7 @@ extension EnvironmentValues {
 struct SinkButton: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.environment(\.sunk, configuration.isPressed && !still).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
+        configuration.label.environment(\.sunk, configuration.isPressed && !still).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed).hoverGlow()
     }
 }
 

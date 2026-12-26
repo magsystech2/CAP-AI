@@ -134,7 +134,7 @@ struct BriefSheet: View {
 
     var body: some View {
         let lines = model.project.briefLines
-        ToolSheet(title: "Brief") {
+        ToolSheet(title: "Must-say lines") {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if !lines.isEmpty {
                 Section("\(lines.filter(\.isKept).count) of \(lines.count) kept") {
@@ -142,10 +142,10 @@ struct BriefSheet: View {
                 }
             }
             Section {
-                TextField("Lines this video has to say", text: $draft, axis: .vertical).lineLimit(3...10)
+                TextField("Points you must keep, one per line", text: $draft, axis: .vertical).lineLimit(3...10)
                 Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
-            } footer: { Text("One line per point, up to 12. A line counts as kept when two of its main words play in order in one sentence.") }
+            } footer: { Text("Type up to 12 points, then Save. LineCut shows which ones are still in your cut and can put a missing one back.") }
         }
     }
 
@@ -193,12 +193,12 @@ struct LengthSheet: View {
                     }
                     .disabled(working || model.cutLength <= target)
                 }
-                Button("Show asides") {
+                Button("Find lines you could drop") {
                     working = true
                     Task { found = await Shortener.asides(model.project); result = nil; working = false }
                 }
                 .disabled(working)
-            } footer: { Text("LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
+            } footer: { Text((model.cutLength <= 60 ? "Gray lengths are longer than your cut already is. " : "") + "LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
             if working { HStack { ProgressView(); Text("Choosing lines") } }
             if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
             if let found, !working { asides(found.asides, smart: found.smart) }
@@ -208,9 +208,9 @@ struct LengthSheet: View {
     @ViewBuilder private func asides(_ all: [Shortener.Aside], smart: Bool) -> some View {
         let cut = all.filter(model.isCut), left = all.filter { !model.isCut($0) && Shortener.canStillCut($0, from: model.project) }
         Section {
-            if left.isEmpty { Text(all.isEmpty ? "No asides found." : "No asides left.").foregroundStyle(Color.muted) }
+            if left.isEmpty { Text(all.isEmpty ? "Nothing to drop here." : "Nothing more to drop.").foregroundStyle(Color.muted) }
             ForEach(left) { aside in row(aside, "Cut this") { model.set(aside, kept: false) } }
-        } header: { Text("Asides") } footer: {
+        } header: { Text("Lines you could drop") } footer: {
             if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This \(thisDevice)'s AI model isn't available.") }
         }
         if !cut.isEmpty {
@@ -247,7 +247,7 @@ struct OverlaySheet: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .quietButton()
                     PhotosPicker(selection: $photo, matching: .images) { Label("Add a photo or logo", systemImage: "photo") }
                 } footer: { Text("It appears at the playhead. Drag it on the preview to place it.") }
                 if !model.project.overlays.isEmpty {
@@ -421,7 +421,7 @@ struct EffectList: View {
     @State private var added: Effect?
 
     var body: some View {
-        List {
+        List { Group {
             Section {
                 ForEach(Effect.allCases) { effect in
                     HStack {
@@ -433,7 +433,7 @@ struct EffectList: View {
                     .buttonStyle(.borderless)
                 }
             } footer: { Text("Tap a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
-        }
+        }.listRowBackground(Color.surface) }
         .navigationTitle("Sound effects").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }
     }
@@ -482,7 +482,7 @@ struct LayoutSheet: View {
                             .background(on ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
                             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Color.brass : Color.hairline, lineWidth: on ? 1.5 : 1) }.contentShape(.rect)
                         }
-                        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .quietButton().accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                     }
                 }
                 .padding(.vertical, 6)
@@ -586,7 +586,7 @@ struct StudioSheet: View {
     @State private var asCopy = true
 
     var body: some View {
-        ToolSheet(title: "Studio", message: message) {
+        ToolSheet(title: "Creator studio", message: message) {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if focus == .shorts { selections }
             Section { page("Quick choices and drafts", "list.bullet.rectangle") { assistant } }

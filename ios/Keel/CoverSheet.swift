@@ -37,7 +37,6 @@ struct CoverSheet: View {
             .navigationTitle("Cover").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { model.keep(cover); dismiss() }.disabled(saving) }
             }
         }
         .task { await open() }
@@ -101,7 +100,7 @@ struct CoverSheet: View {
                                     .padding(4).overlay { if cover.title.color == tint { Circle().strokeBorder(Color.brass, lineWidth: 2.5) } }
                                     .frame(width: 44, height: 44).contentShape(.rect)
                             }
-                            .buttonStyle(.plain).accessibilityLabel(tint.rawValue.capitalized).accessibilityAddTraits(cover.title.color == tint ? .isSelected : [])
+                            .quietButton().accessibilityLabel(tint.rawValue.capitalized).accessibilityAddTraits(cover.title.color == tint ? .isSelected : [])
                         }
                     }
                 }
@@ -117,19 +116,19 @@ struct CoverSheet: View {
 
     private var actions: some View {
         VStack(spacing: 8) {
-            if let result, !result.inPhotos { Text(onMac ? "LineCut can't add to Photos. Save the picture to a folder instead." : "LineCut can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
-            HStack(spacing: 12) {
-                Button { save() } label: {
-                    Label(result?.inPhotos == true ? "Saved to Photos" : saving ? "Saving…" : "Save cover", systemImage: result?.inPhotos == true ? "checkmark" : "square.and.arrow.down")
-                        .foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34)
-                }
-                .mainButton().disabled(shown == nil || saving)
+            if let result { Text(result.inPhotos ? "Saved to Photos." : onMac ? "LineCut can't add to Photos. Save the picture to a folder instead." : "LineCut can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
+            HStack(spacing: 10) {
                 if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.plainButton() }
+                if result?.inPhotos != true {
+                    Button { save() } label: { Text(saving ? "Saving…" : "Save to Photos").frame(minHeight: 34) }.plainButton().disabled(shown == nil || saving)
+                }
+                Button { model.keep(cover); dismiss() } label: { Text("Use cover").frame(maxWidth: .infinity, minHeight: 34) }.mainButton().disabled(shown == nil || saving)
             }
+            .lineLimit(1).minimumScaleFactor(0.7)
             .controlSize(.large)
             if onMac, let result { SaveToFolder(url: result.url) }
         }
-        .padding(.horizontal, 20).padding(.vertical, 10)
+        .floatingBar()
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 

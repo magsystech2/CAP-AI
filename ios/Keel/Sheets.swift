@@ -58,7 +58,7 @@ struct CaptionSheet: View {
                         .padding(4).overlay { if on { Circle().strokeBorder(Color.brass, lineWidth: 2) } }
                         .frame(width: onMac ? 34 : 44, height: onMac ? 34 : 44).contentShape(.circle)
                 }
-                .buttonStyle(.plain).accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
+                .quietButton().accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -136,7 +136,7 @@ struct ExportSheet: View {
                     if model.project.take.hasWords {
                         Divider()
                         if let subtitles {
-                            ShareLink(item: subtitles) { rowLabel("Share subtitles file", "square.and.arrow.up") }.buttonStyle(.plain)
+                            ShareLink(item: subtitles) { rowLabel("Share subtitles file", "square.and.arrow.up") }.quietButton()
                         } else {
                             row(subtitleProblem ? "Couldn't save subtitles. Try again" : "Make a subtitles file (SRT)", "captions.bubble") { makeSubtitles() }
                         }
@@ -203,7 +203,7 @@ struct ExportSheet: View {
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { rowLabel(title, symbol) }.buttonStyle(.plain)
+        Button(action: act) { rowLabel(title, symbol) }.quietButton()
     }
 
     private func rowLabel(_ title: String, _ symbol: String) -> some View {

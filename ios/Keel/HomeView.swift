@@ -150,7 +150,7 @@ struct HomeView: View {
         } label: {
             Image(systemName: "sidebar.left").frame(width: 36, height: 40).contentShape(.rect)
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink)
+        .quietButton().foregroundStyle(Color.ink)
         .accessibilityLabel(sidebarVisible ? "Hide sidebar" : "Show sidebar")
         .help(sidebarVisible ? "Hide sidebar" : "Show sidebar")
         .keyboardShortcut("s", modifiers: [.command, .control])
@@ -177,7 +177,7 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .backdrop()
             .containerBackground(onMac ? AnyShapeStyle(.clear) : AnyShapeStyle(.background), for: .navigation)
-            .navigationTitle(tab == .home ? "LineCut" : selecting ? "\(chosen.count) selected" : tab.rawValue)
+            .navigationTitle(tab == .home ? "LineCut" : selecting ? (chosen.isEmpty ? "Choose videos" : "\(chosen.count) chosen") : tab.rawValue)
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbarVisibility(tab == .home || onMac ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
@@ -189,7 +189,7 @@ struct HomeView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if selecting { manyButtons.padding(.horizontal, 20).padding(.vertical, 10) }
+                if selecting { manyButtons.floatingBar() }
                 else if !onMac { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
             .navigationDestination(for: UUID.self) { [opening] id in
@@ -449,7 +449,7 @@ struct HomeView: View {
                         Text("Manage").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 34)
                             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Manage storage").padding(.top, 8)
+                    .quietButton().accessibilityLabel("Manage storage").padding(.top, 8)
                 }
                 .padding(14).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.padding(.top, 10)
             }
@@ -472,7 +472,7 @@ struct HomeView: View {
             .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        .quietButton().accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var dark: Bool { scheme == .dark }
@@ -525,7 +525,7 @@ struct HomeView: View {
                         Text("Recent projects").font(heading(22, dark: 20)).accessibilityAddTraits(.isHeader)
                         Spacer()
                         Button { tab = .projects } label: { Text("View all").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).frame(minHeight: 40).contentShape(.rect) }
-                            .buttonStyle(.plain).accessibilityLabel("View all projects")
+                            .quietButton().accessibilityLabel("View all projects")
                     }
                     .padding(.top, dark ? 28 : 32).padding(.bottom, 12)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: dark ? 16 : 20, alignment: .top), count: dark ? 4 : 3), spacing: dark ? 16 : 20) {
@@ -559,7 +559,7 @@ struct HomeView: View {
                     }
                     .clipShape(.rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))
             }
-            .buttonStyle(.plain).contextMenu { actions(project) }
+            .quietButton().contextMenu { actions(project) }
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Continue \(project.title), \(clock(project.plan.length))")
         }
         .padding(18).frame(maxWidth: .infinity).modifier(HomeCard())
@@ -592,7 +592,7 @@ struct HomeView: View {
             .padding(.horizontal, 14).frame(maxHeight: .infinity).background(Color.stage.opacity(0.8), in: .rect(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
         }
-        .buttonStyle(.plain).disabled(!canStart).accessibilityElement(children: .combine)
+        .quietButton().disabled(!canStart).accessibilityElement(children: .combine)
     }
 
     private func badge(_ project: Project) -> some View {
@@ -615,8 +615,8 @@ struct HomeView: View {
     private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Color.brass)
-                    .frame(width: 44, height: 44).background(dark ? .clear : Color.brassSoft, in: .circle)
+                Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(dark ? Color.brass : Color.onWalnut)
+                    .frame(width: 44, height: 44).background(dark ? .clear : Color.walnut, in: .circle)
                     .overlay { if dark { Circle().strokeBorder(Color.brass, lineWidth: 1) } }.accessibilityHidden(true)
                 Text(title).font(onMac ? heading(20, dark: 18) : dark ? .title3.weight(.medium) : .display(.title3)).padding(.top, 16)
                 if !dark { Capsule().fill(Color.accentSoft).frame(width: 40, height: 2).padding(.top, 6).accessibilityHidden(true) }
@@ -663,7 +663,7 @@ struct HomeView: View {
             }
             .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).modifier(HomeCard())
         }
-        .buttonStyle(.plain).contextMenu { actions(project) }
+        .quietButton().contextMenu { actions(project) }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel("Open \(project.title), \(clock(project.plan.length)), \(project.exported == nil ? "draft" : "exported")")
         .overlay(alignment: .bottomTrailing) {
@@ -761,7 +761,7 @@ struct HomeView: View {
                 .scrollTargetLayout()
             }
             .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned)
-            .buttonStyle(.plain).scrollIndicators(.hidden)
+            .quietButton().scrollIndicators(.hidden)
             .disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         }
     }
@@ -771,7 +771,7 @@ struct HomeView: View {
             Text(title).font(.display(.title3)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action: all) { Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect) }
-                .buttonStyle(.plain).accessibilityLabel(label)
+                .quietButton().accessibilityLabel(label)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 20)
@@ -872,7 +872,7 @@ struct HomeView: View {
             Label(title, systemImage: symbol).font(.subheadline.weight(.medium)).foregroundStyle(asGrid == large ? Color.brass : Color.muted)
                 .padding(.horizontal, 14).frame(height: 44).background(asGrid == large ? Color.chosen : .clear, in: .rect(cornerRadius: 10)).contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(asGrid == large ? .isSelected : [])
+        .quietButton().accessibilityAddTraits(asGrid == large ? .isSelected : [])
     }
 
     /// In the page, because the system places its own search field over the projects at the bottom.
@@ -895,7 +895,7 @@ struct HomeView: View {
         HStack(spacing: 12) {
             sidebarToggle
             VStack(alignment: .leading, spacing: 4) {
-                Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text(selecting ? (chosen.isEmpty ? "Choose videos" : "\(chosen.count) chosen") : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
             }
             Spacer()
@@ -933,9 +933,9 @@ struct HomeView: View {
                         Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.brass : Color.muted).padding(.trailing, 16).accessibilityHidden(true)
                     }.contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                .quietButton().accessibilityAddTraits(on ? .isSelected : [])
             } else {
-                projectLink(project) { entryLabel(project) }.buttonStyle(.plain)
+                projectLink(project) { entryLabel(project) }.quietButton()
                 Menu { actions(project) } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 48, height: 60).contentShape(.rect)
                 }
@@ -977,7 +977,7 @@ struct HomeView: View {
                             .foregroundStyle(folder == name ? Color.onIvory : Color.ink)
                             .background(folder == name ? Color.ivory : Color.lift, in: .rect(cornerRadius: 10))
                     }
-                    .buttonStyle(.plain)
+                    .quietButton()
                     .accessibilityAddTraits(folder == name ? .isSelected : [])
                 }
             }
@@ -991,10 +991,10 @@ struct HomeView: View {
                 if selecting {
                     let on = chosen.contains(project.id)
                     Button { if on { chosen.remove(project.id) } else { chosen.insert(project.id) } } label: { card(project, picked: on) }
-                        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                        .quietButton().accessibilityAddTraits(on ? .isSelected : [])
                 } else {
                     projectLink(project) { card(project, picked: nil) }
-                        .buttonStyle(.plain)
+                        .quietButton()
                         .contextMenu { actions(project) }
                         .overlay(alignment: .bottomTrailing) {
                             Menu { actions(project) } label: {
@@ -1028,7 +1028,7 @@ struct HomeView: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if let picked {
-                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(Color.onWalnut)
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(picked ? Color.onWalnut : .white)
                             .background(picked ? Color.walnut : .black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
                     } else if project.exported != nil {
                         Text("Exported").font(.caption.weight(.semibold)).foregroundStyle(Color.onWalnut)
@@ -1118,12 +1118,12 @@ struct HomeView: View {
     private var manyButtons: some View {
         HStack(spacing: 10) {
             Menu {
-                Button("Multi export", systemImage: "rectangle.split.3x1") { exportingBatch = true }
+                Button("Change size or split", systemImage: "rectangle.split.3x1") { exportingBatch = true }
                 Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label("Export \(chosen.count)", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.white)
+                Label(chosen.isEmpty ? "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
             }
             .mainButton()
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }

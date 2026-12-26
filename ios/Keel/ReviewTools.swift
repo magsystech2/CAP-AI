@@ -14,7 +14,7 @@ struct ReviewTools: View {
     private var nothingPlaced: Bool { model.project.overlays.isEmpty && model.project.videoLayers.isEmpty }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section("Your cut") {
                 if let report {
                     LabeledContent("Captions", value: String(report.captionCount))
@@ -45,7 +45,7 @@ struct ReviewTools: View {
                 .disabled(nothingPlaced).foregroundStyle(nothingPlaced ? Color.muted.opacity(0.6) : Color.brass)
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
-        }
+        }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
         .task(id: model.project) {
             let project = model.project
@@ -83,7 +83,7 @@ struct LayerTools: View {
     private var start: Double { anchor ?? model.plan.output(at: model.sourceTime) }
 
     var body: some View {
-        Form {
+        Form { Group {
             Section("Insert at " + clock(start)) {
                 if anchor != nil { Button("Use playhead") { anchor = nil } }
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
@@ -140,7 +140,7 @@ struct LayerTools: View {
                 }
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
-        }
+        }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Layers and titles")
         .task(id: picked) {
             guard let item = picked else { return }

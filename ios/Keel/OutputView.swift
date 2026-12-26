@@ -39,7 +39,7 @@ struct OutputView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if !files.isEmpty {
                     Section("Ready to share") {
                         ShareLink(items: files, preview: { url in
@@ -56,7 +56,7 @@ struct OutputView: View {
                 } else {
                     options
                 }
-            }
+            }.listRowBackground(Color.surface) }
             .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)

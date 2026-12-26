@@ -45,7 +45,7 @@ struct WorkspaceBar: View {
                 }
                 .disabled(busy && item == .camera)
                 .foregroundStyle(selection == item ? Color.brass : Color.ink)
-                .buttonStyle(.plain)
+                .quietButton()
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
                 .accessibilityAddTraits(selection == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
@@ -84,8 +84,9 @@ struct ArrangeView: View {
                         Text("Combine").tag(true)
                     }.pickerStyle(.segmented)
                     Text(together ? "Make one editable project in this order, up to 60 minutes total." : "Make one editable project per clip, up to 60 minutes each.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(Color.muted)
                 }
+                .listRowBackground(Color.surface)
                 Section("Drag to reorder") {
                     ForEach(clips) { clip in
                         HStack(spacing: 14) {
@@ -103,13 +104,22 @@ struct ArrangeView: View {
                         .accessibilityElement(children: .combine)
                     }.onMove { clips.move(fromOffsets: $0, toOffset: $1) }
                 }
+                .listRowBackground(Color.surface)
             }
             .environment(\.editMode, .constant(.active))
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips")
+            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips").navigationBarTitleDisplayMode(.inline)
             .task { for clip in clips where pictures[clip.id] == nil && !Task.isCancelled { pictures[clip.id] = await Self.picture(clip.item) } }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Import") { start(together) } }
+            // The next step floats at the thumb, where it can't be missed.
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: { Text("Cancel").padding(.horizontal, 6) }.plainButton().fixedSize().keyboardShortcut(.cancelAction)
+                    Button { start(together) } label: {
+                        Label(together ? "Import as one" : "Import \(clips.count) clips", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                    }
+                    .mainButton().keyboardShortcut(.defaultAction)
+                }
+                .lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .floatingBar()
             }
         }
     }
@@ -215,7 +225,7 @@ struct PreferencesView: View {
             .listRowBackground(Color.frost)
             Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
+        .contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }

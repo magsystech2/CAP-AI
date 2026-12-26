@@ -204,7 +204,7 @@ struct Timeline: View {
                 .overlay { Capsule().stroke(Color.paper, lineWidth: 1.5) }
                 .frame(minWidth: onMac ? nil : 36, minHeight: onMac ? 24 : film).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     private func lane(left: Double, width: Double) -> some View {
@@ -234,7 +234,7 @@ struct Timeline: View {
                 .overlay { Capsule().strokeBorder(Color.hairline) }
                 .fixedSize().contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     private func tag(_ text: String, _ symbol: String?, at time: Double, length: Double, left: Double, action: @escaping () -> Void) -> some View {
@@ -248,7 +248,7 @@ struct Timeline: View {
             .background(Color.brassSoft, in: .capsule).overlay { Capsule().stroke(Color.brass.opacity(0.4)) }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .offset(x: left + time * scale)
     }
 }

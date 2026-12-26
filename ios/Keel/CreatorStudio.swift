@@ -13,7 +13,7 @@ struct StoryStudio: View {
     @State private var saved = Set<Int>()
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Picker("Approximate duration", selection: $seconds) {
                     ForEach([15, 30, 60], id: \.self) { Text("\($0)s").tag($0) }
@@ -50,7 +50,7 @@ struct StoryStudio: View {
                 }
             }
             Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption)
-        }
+        }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Story Studio")
         .task(id: seconds) {
             let p = model.project, duration = Double(seconds)

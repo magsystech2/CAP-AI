@@ -69,8 +69,12 @@ struct EditorView: View {
         .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) { Wordmark(size: 19).dynamicTypeSize(.large) }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Export", systemImage: "square.and.arrow.up") { model.pause(); showsExport = true }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { model.pause(); showsExport = true } label: { Text("Export").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onWalnut) }
+                    .buttonStyle(.glassProminent).tint(Color.walnut).dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { fullScreen = true }
                     Button("Cover", systemImage: "photo.badge.plus") { model.pause(); showsCover = true }
@@ -230,7 +234,7 @@ struct EditorView: View {
             }
             .font(.subheadline).padding(.horizontal, 16).frame(height: 42)
         }
-        .buttonStyle(.plain).clipShape(.rect(cornerRadius: 14)).card(14)
+        .quietButton().clipShape(.rect(cornerRadius: 14)).card(14)
     }
 
     /// The way to the assistant, always beside the words.
@@ -246,7 +250,7 @@ struct EditorView: View {
                 .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 11))
                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.brass.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
             }
-            .buttonStyle(.plain).help("Say what to change, and see it first (⌘J)")
+            .quietButton().help("Say what to change, and see it first (⌘J)")
         }
     }
 
@@ -270,14 +274,14 @@ struct EditorView: View {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these", "scissors") }.disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
                 }
             }
-            .buttonStyle(.plain)
+            .quietButton()
         } else if offersPass {
             Button { withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } label: {
                 if model.isReading { HStack(spacing: 8) { ProgressView().tint(Color.onWalnut); passLabel(model.readingStep, wide: false) }.frame(maxWidth: .infinity).background(Color.walnut, in: .rect(cornerRadius: 11)) }
                 else if let pass = model.pass { passLabel("First pass, −\(max(0.1, model.cutLength - pass.length).formatted(.number.precision(.fractionLength(1))))s", "scissors") }
                 else { passLabel("First pass", "scissors") }
             }
-            .buttonStyle(.plain).disabled(model.isReading)
+            .quietButton().disabled(model.isReading)
             .help("Marks the pauses, ums and retakes, and cuts them when you say so")
             .accessibilityHint(model.pass == nil ? "Reads the words, then shows what it would cut" : "Shows what it would cut first")
         } else if let note = model.passNote {
@@ -328,7 +332,7 @@ struct EditorView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .buttonStyle(.plain).padding(.horizontal, 12)
+        .quietButton().padding(.horizontal, 12)
     }
 
     private var scrubber: some View {
@@ -387,7 +391,7 @@ struct EditorView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     /// Captions, layouts and the brand by name, and every other tool a click away.
@@ -400,7 +404,7 @@ struct EditorView: View {
                 tab("Tools", on: other) { listing = true; folded = false; tool = nil }
                 if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.help("Shrink the tools to icons") }
             }
-            .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).buttonStyle(.plain)
+            .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).quietButton()
             Divider()
             if let open {
                 page(open).environment(\.closePanel) { tool = nil }.environment(\.docked, wide && !other && !folded).id(open)
@@ -426,7 +430,7 @@ struct EditorView: View {
                 .frame(maxWidth: .infinity).frame(height: 46)
                 .overlay(alignment: .bottom) { if on { Rectangle().fill(Color.brass).frame(height: 2) } }.contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .quietButton().accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func toolRow(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
@@ -441,7 +445,7 @@ struct EditorView: View {
             .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     /// The tools as icons, where the window has no room for their names.
@@ -454,7 +458,7 @@ struct EditorView: View {
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
                 if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
             }
-            .buttonStyle(.plain).padding(.vertical, 8)
+            .quietButton().padding(.vertical, 8)
         }
         .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(width: 56).card(14)
     }
@@ -481,7 +485,7 @@ struct EditorView: View {
                 .controlSize(.small).tint(Color.brass).frame(minWidth: 40, maxWidth: 130).accessibilityLabel("Timeline zoom")
             Image(systemName: "plus.magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
         }
-        .font(.subheadline.weight(.medium)).lineLimit(1).buttonStyle(.plain)
+        .font(.subheadline.weight(.medium)).lineLimit(1).quietButton()
     }
 
     private func filmTool(_ title: String, _ symbol: String, _ help: String, _ act: @escaping () -> Void) -> some View {
@@ -501,7 +505,7 @@ struct EditorView: View {
         var id: Self { self }
         var title: String {
             switch self {
-            case .ask: "Ask LineCut"; case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
+            case .ask: "Ask LineCut"; case .studio: "Creator studio"; case .length: "Length"; case .brief: "Must-say lines"
             default: rawValue.capitalized
             }
         }
@@ -553,7 +557,7 @@ struct EditorView: View {
             }
             .padding(.leading, 6)
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(.leading, 18).padding(.trailing, 14).padding(.top, 4)
+        .quietButton().foregroundStyle(Color.ink).padding(.leading, 18).padding(.trailing, 14).padding(.top, 4)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
@@ -571,7 +575,7 @@ struct EditorView: View {
     }
 
     private func tile(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { ToolTile(title: title, symbol: symbol).frame(maxWidth: .infinity) }.buttonStyle(.plain)
+        Button(action: act) { ToolTile(title: title, symbol: symbol).frame(maxWidth: .infinity) }.quietButton()
     }
 
     private var playBar: some View {
@@ -593,7 +597,7 @@ struct EditorView: View {
             }
             .accessibilityLabel("Speed, \(model.project.finish.speed.formatted()) times")
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink)
+        .quietButton().foregroundStyle(Color.ink)
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background { Color.surface.ignoresSafeArea() }
         .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.75) }
@@ -621,7 +625,7 @@ struct EditorView: View {
                 }
                 .padding(.vertical, 8)
             }
-            .scrollBounceBehavior(.basedOnSize).buttonStyle(.plain).foregroundStyle(Color.ink)
+            .scrollBounceBehavior(.basedOnSize).quietButton().foregroundStyle(Color.ink)
             .frame(width: 226).frame(maxHeight: 590).fixedSize(horizontal: false, vertical: true)
             .background { UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).shadow(color: .black.opacity(0.16), radius: 16, x: -4) }
             .padding(.bottom, 12)
@@ -676,7 +680,7 @@ struct EditorView: View {
                     .accessibilityLabel(muted ? "Sound on" : "Sound off")
             }
         }
-        .buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 10)
+        .quietButton().padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 10)
     }
 
     private func badge(_ label: () -> some View) -> some View {
@@ -849,7 +853,7 @@ struct EditorView: View {
             Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).lineLimit(1).padding(.horizontal, 12).frame(minHeight: onMac ? 30 : 44)
                 .background(Color.surface, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
     }
 
     /// What is said, line by line, or only the lines with the word being looked for.
@@ -873,14 +877,14 @@ struct EditorView: View {
                     Text(clock(model.showsCut ? model.plan.output(at: start) : start)).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Color.muted)
                         .frame(minWidth: 44, minHeight: onMac ? 24 : 32, alignment: .leading).contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Play from \(clock(start))")
+                .quietButton().accessibilityLabel("Play from \(clock(start))")
                 Spacer(minLength: 0)
                 if !model.isPreviewing, words.contains(where: { !model.edits.locked.contains($0.id) }) {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.cutLine(line, stays) } } label: {
                         Image(systemName: stays ? "scissors" : "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(Color.brass)
                             .frame(width: onMac ? 32 : 44, height: onMac ? 26 : 44).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).help(stays ? "Cut this line" : "Put this line back")
+                    .quietButton().help(stays ? "Cut this line" : "Put this line back")
                     .accessibilityLabel(stays ? "Cut the line at \(clock(start))" : "Put back the line at \(clock(start))")
                 }
                 }
@@ -1016,7 +1020,7 @@ struct CutSignal: View {
                         Label("Undo", systemImage: "arrow.uturn.backward").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass)
                             .frame(minHeight: onMac ? 34 : 44).contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .quietButton()
                 }
                 .lineLimit(1).fixedSize().padding(.horizontal, 16)
                 .background { RoundedRectangle(cornerRadius: 12).fill(Color.surface).stroke(Color.brass.opacity(0.35), lineWidth: 1).shadow(color: .black.opacity(0.12), radius: 10, y: 3) }
@@ -1067,7 +1071,7 @@ struct WordChip: View {
             .frame(minWidth: onMac ? nil : 28, minHeight: onMac ? 32 : 44)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .accessibilityLabel(spoken)
         .accessibilityValue((marked ? "Marked to cut" : kept ? "Kept" : "Cut") + (locked ? ", locked" : ""))
         .accessibilityHint(marked ? "Leaves it in" : locked ? "Hold to unlock" : kept ? "Cuts it" : "Puts it back")
@@ -1158,7 +1162,7 @@ private struct CutComparison: View {
                     model.update { $0 = version.make(from: $0) }
                     model.showsCut = true
                     dismiss()
-                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.white : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
+                } label: { Text("Use this cut").font(.headline).foregroundStyle(ready ? Color.onWalnut : Color.muted).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().controlSize(.large).disabled(!ready)
             }
             .padding(20).backdrop()

@@ -194,7 +194,7 @@ extension View {
 
     /// Lets a menu keep its own drawn label instead of a Mac pop-up button.
     @ViewBuilder func flatMenu() -> some View {
-        if onMac { menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden) } else { self }
+        if onMac { menuStyle(.button).buttonStyle(.plain).hoverGlow(10).menuIndicator(.hidden) } else { self }
     }
 
     /// A short sheet that shows everything at once, on a solid page.

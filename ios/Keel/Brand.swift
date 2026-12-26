@@ -85,36 +85,22 @@ struct Backdrop: View {
     var body: some View { (popped ? Color.surface : Color.paper).ignoresSafeArea().accessibilityHidden(true) }
 }
 
-/// The app's mark beside its name.
+/// The app's name over a line that is cut.
 struct Wordmark: View {
     var size = 22.0
     var tagline = false
     static let line = "Keep the line. Cut the rest."
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.3) {
-            HStack(spacing: size * 0.38) {
-                CutMark().frame(width: size * 1.25, height: size * 1.25)
-                Text("LineCut").font(.system(size: size * 1.25, weight: .medium, design: .serif)).foregroundStyle(Color.ink)
-            }
+            HStack(spacing: -size * 0.02) { half("Line"); half("Cut") }
             if tagline { Text(Self.line).font(.system(size: size * 0.6, design: .serif)).foregroundStyle(Color.muted) }
         }
         .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("LineCut")
     }
-}
-
-/// An L with one clean cut through its corner, the same as on the app icon.
-struct CutMark: View {
-    var body: some View {
-        Canvas { context, size in
-            // The slit is a little wider than on the icon, so it still shows this small.
-            let h = size.height * 0.84, w = h * 0.83, x = (size.width - w) / 2, y = (size.height - h) / 2
-            func shape(_ points: [(Double, Double)]) -> Path {
-                Path { path in path.addLines(points.map { CGPoint(x: x + $0.0 * w, y: y + $0.1 * h) }); path.closeSubpath() }
-            }
-            context.fill(shape([(0, 0), (0.36, 0), (0.36, 0.64), (0.52, 0.64), (0.08, 1), (0, 1)]), with: .color(.brass))
-            context.fill(shape([(0.67, 0.64), (1, 0.64), (1, 1), (0.23, 1)]), with: .color(.brass))
-        }
-        .accessibilityHidden(true)
+    private func half(_ word: String) -> some View {
+        Text(word).font(.custom("BodoniSvtyTwoITCTT-Book", size: size * 1.6)).foregroundStyle(Color.wordmark)
+            .padding(.bottom, size * 0.1)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.gold).frame(height: max(1.5, size * 0.07)).padding(word == "Line" ? .trailing : .leading, size * 0.05) }
     }
 }
 
@@ -208,14 +194,12 @@ struct AddVideoSheet: View {
                     .contentShape(.rect).accessibilityElement(children: .combine)
                 }
                 .buttonStyle(SinkButton())
-                VStack(spacing: 0) {
-                    row("Film a take", "video", film)
-                    Divider().padding(.leading, 52)
-                    row("Choose from Files", "folder", files)
+                VStack(spacing: 12) {
+                    row("Film a take", "video", film).card(14)
+                    row("Choose from Files", "folder", files).card(14)
                 }
-                .card(18)
             }
-            .buttonStyle(.plain).foregroundStyle(Color.ink)
+            .quietButton().foregroundStyle(Color.ink)
             .padding(20).padding(.top, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -257,7 +241,7 @@ struct AddVideoSheet: View {
             }
             .padding(.top, 14)
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(28)
+        .quietButton().foregroundStyle(Color.ink).padding(28)
         .onChange(of: selection) { _, items in if !items.isEmpty { pick(items) } }
     }
 
@@ -297,7 +281,7 @@ struct DoneItem: ToolbarContent {
                 Button(action: act) {
                     Text("Done").font(.callout.weight(.semibold)).foregroundStyle(Color.brass).padding(.horizontal, 14).frame(height: 32).contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .quietButton()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {

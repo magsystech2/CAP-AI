@@ -9,11 +9,11 @@ enum AppTool: String, CaseIterable, Identifiable {
     case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
     var id: Self { self }
 
-    static let groups: [(name: String, tools: [AppTool])] = [
-        ("Start", [.teleprompter, .camera, .templates]),
-        ("Cut", [.auto, .manual, .describe, .bulk, .shorts, .length]),
-        ("Words and cover", [.captions, .titles, .cover]),
-        ("Picture and sound", [.speed, .background, .zoom, .music, .voiceover, .check]),
+    static let groups: [(name: String, symbol: String, tools: [AppTool])] = [
+        ("Start", "arrow.right", [.teleprompter, .camera, .templates]),
+        ("Cut", "scissors", [.auto, .manual, .describe, .bulk, .shorts, .length]),
+        ("Words and cover", "textformat", [.captions, .titles, .cover]),
+        ("Picture and sound", "music.note", [.speed, .background, .zoom, .music, .voiceover, .check]),
     ]
 
     var title: String {
@@ -61,24 +61,6 @@ enum AppTool: String, CaseIterable, Identifiable {
     var intent: Intent { self == .shorts || self == .length ? .auto : .manual }
 }
 
-/// One tool as a tile with its name below.
-struct AppToolTile: View {
-    let title: String
-    let symbol: String
-    var strong = false
-    /// The same for every tool, whatever the shape of its picture.
-    @ScaledMetric(relativeTo: .title2) private var tall = 56.0
-    var body: some View {
-        // The raised edge takes 4 of these.
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(strong ? Color.brass : Color.ink)
-                .frame(maxWidth: .infinity).frame(height: min(tall, 90)).gloss(false, in: .rect(cornerRadius: 16))
-            Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center).lineLimit(title.contains(" ") ? 2 : 1).minimumScaleFactor(0.6)
-        }
-        .frame(maxHeight: .infinity, alignment: .top).contentShape(.rect).accessibilityElement(children: .combine)
-    }
-}
-
 struct AllToolsSheet: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -121,7 +103,7 @@ struct AllToolsSheet: View {
                 if !path.isEmpty {
                     Button { path = [] } label: { Image(systemName: "chevron.left").frame(width: 32, height: 36).contentShape(.rect) }.accessibilityLabel("Back to all tools")
                 }
-                Text(path.last?.title ?? "All tools").font(.system(size: 23, weight: .medium, design: .serif)).accessibilityAddTraits(.isHeader)
+                Text(path.last?.title ?? "All tools").font(.system(size: 28, weight: .regular, design: .serif)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if path.isEmpty {
                     HStack(spacing: 8) {
@@ -131,20 +113,23 @@ struct AllToolsSheet: View {
                     .font(.subheadline).padding(.horizontal, 12).frame(width: 240, height: 36)
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
                 }
-                Button(action: close) { Image(systemName: "xmark").font(.body.weight(.medium)).foregroundStyle(Color.muted).frame(width: 36, height: 36).contentShape(.rect) }
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).frame(width: 36, height: 36)
+                        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 1) }.contentShape(.rect)
+                }
                     .keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
             }
-            .padding(.leading, 24).padding(.trailing, 14).padding(.top, 18).padding(.bottom, 12)
+            .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 12)
             if let tool = path.last { videos(for: tool).frame(height: 460) } else {
                 ViewThatFits(in: .vertical) { tiles; ScrollView { tiles } }
             }
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink).environment(\.popped, true)
+        .quietButton().foregroundStyle(Color.ink).environment(\.popped, true)
         .onAppear { finding = true }
     }
 
     private var tiles: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             let results = matches
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
@@ -152,23 +137,45 @@ struct AllToolsSheet: View {
             ForEach(AppTool.groups, id: \.name) { group in
                 let items = group.tools.filter { results.contains($0) }
                 if !items.isEmpty {
-                    section(group.name) {
+                    section(group.name, group.symbol) {
                         ForEach(items) { tool in ToolButton(title: tool.title, symbol: tool.symbol) { if tool.start != nil { path = [tool] } else { run(tool, nil) } } }
                     }
                 }
             }
             if let preview, !found.isEmpty {
-                section("TrendFrame") { ForEach(found, id: \.self) { template in ToolButton(title: template.title, symbol: "play.rectangle") { preview(template) } } }
+                section("TrendFrame", "play.rectangle") { ForEach(found, id: \.self) { template in ToolButton(title: template.title, symbol: "play.rectangle") { preview(template) } } }
             }
             Label("Free, and everything runs on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
         }
         .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 22)
     }
 
-    private func section(_ name: String, @ViewBuilder _ items: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(name).font(.footnote.weight(.medium)).foregroundStyle(Color.muted).accessibilityAddTraits(.isHeader)
+    private func section(_ name: String, _ symbol: String, @ViewBuilder _ items: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Heading(name: name, symbol: symbol)
             Grid3 { items() }
+        }
+    }
+
+    /// A fine rule with a star, then the name of what follows.
+    private struct Heading: View {
+        let name: String
+        let symbol: String
+        @ScaledMetric(relativeTo: .headline) private var side = 26.0
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.hairline).frame(height: 1)
+                    Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.gold)
+                    Rectangle().fill(Color.hairline).frame(height: 1)
+                }
+                .accessibilityHidden(true)
+                HStack(spacing: 10) {
+                    Image(systemName: symbol).font(.system(size: side * 0.46, weight: .semibold)).foregroundStyle(Color.onWalnut)
+                        .frame(width: side, height: side).background(Color.walnut, in: .circle).accessibilityHidden(true)
+                    Text(name).font(.system(onMac ? .title3 : .headline, design: .serif)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                }
+            }
         }
     }
 
@@ -185,13 +192,14 @@ struct AllToolsSheet: View {
         var body: some View {
             Button(action: act) {
                 HStack(spacing: 12) {
-                    Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
-                    Text(title).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: symbol).font(onMac ? .system(size: 18) : .body).foregroundStyle(Color.ink).frame(minWidth: 26).accessibilityHidden(true)
+                    Text(title).font(onMac ? .system(size: 15) : .subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14).frame(height: 48)
-                .background(over ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+                .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 50)
+                .background(over ? Color.chosen : Color.surface, in: .rect(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(over ? Color.accentSoft : Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .shadow(color: .black.opacity(0.05), radius: 1, y: 1).contentShape(.rect)
             }
             .buttonStyle(.plain).onHover { over = $0 }
         }
@@ -225,7 +233,7 @@ struct AllToolsSheet: View {
 
     /// As few rows as fit, with the tools shared out evenly, so every row fills the width.
     private func rows(_ tools: [AppTool]) -> [[AppTool]] {
-        let most = textSize.isAccessibilitySize ? 2 : 4
+        let most = textSize.isAccessibilitySize ? 1 : 2
         let count = (tools.count + most - 1) / most
         guard count > 0 else { return [] }
         var rest = tools[...]
@@ -238,7 +246,7 @@ struct AllToolsSheet: View {
 
     private var grid: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 40) {
+            VStack(alignment: .leading, spacing: 18) {
                 let results = matches
                 let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
                 let found = query.isEmpty || preview == nil ? [Template]() : Template.allCases.filter { $0.matches(query) }
@@ -246,13 +254,13 @@ struct AllToolsSheet: View {
                 ForEach(AppTool.groups, id: \.name) { group in
                     let items = group.tools.filter { results.contains($0) }
                     if !items.isEmpty {
-                        VStack(alignment: .leading, spacing: 15) {
-                            Text(group.name).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 20) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Heading(name: group.name, symbol: group.symbol)
+                            VStack(spacing: 10) {
                                 ForEach(rows(items), id: \.first) { row in
-                                    HStack(alignment: .top, spacing: 9) {
+                                    HStack(spacing: 10) {
                                         ForEach(row) { tool in
-                                            Button { if tool.start != nil { path = [tool] } else { run(tool, nil) } } label: { AppToolTile(title: tool.title, symbol: tool.symbol).frame(maxWidth: .infinity) }
+                                            ToolButton(title: tool.title, symbol: tool.symbol) { if tool.start != nil { path = [tool] } else { run(tool, nil) } }
                                         }
                                     }
                                     .fixedSize(horizontal: false, vertical: true)
@@ -278,7 +286,7 @@ struct AllToolsSheet: View {
                 }
                 Label("Free, and everything runs on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
             }
-            .buttonStyle(SinkButton()).padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 24)
+            .buttonStyle(SinkButton()).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 24)
         }
         .backdrop()
         .navigationTitle("All tools").toolbarTitleDisplayMode(.inlineLarge)
@@ -286,13 +294,13 @@ struct AllToolsSheet: View {
             // Search sits beside Close, so it never covers a tool.
             DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() } }
+            ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { dismiss() }.tint(Color.ink) }
         }
         .searchable(text: $search, prompt: "Find a tool or template").searchToolbarBehavior(.minimize)
     }
 
     private func videos(for tool: AppTool) -> some View {
-        List {
+        List { Group {
             Section {
                 Button { run(tool, nil) } label: { Label("New video", systemImage: "plus.circle.fill").font(.headline).frame(minHeight: 44) }.disabled(library.isWorking)
             } footer: { Text(tool.detail) }
@@ -314,7 +322,7 @@ struct AllToolsSheet: View {
                     }
                 }
             }
-        }
+        }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)
     }
 }

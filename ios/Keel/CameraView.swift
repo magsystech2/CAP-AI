@@ -194,7 +194,7 @@ struct CameraView: View {
                         Text(framing == .wide ? "Wide" : framing == .medium ? "Medium" : "Close").font(.caption.bold()).foregroundStyle(.white)
                             .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).padding(.trailing, 4).offset(y: 14)
+                    .quietButton().padding(.trailing, 4).offset(y: 14)
                     .accessibilityLabel("Face zoom, \(framing.rawValue)")
                 }
             }
@@ -327,7 +327,7 @@ struct CameraView: View {
             }
             tool("Camera settings", "gearshape.fill") { sheet = .settings }
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .disabled(!isReady)
         .glassEffect(.filming, in: .capsule)
     }
@@ -369,7 +369,7 @@ struct CameraView: View {
                         .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule)
                         .padding(.vertical, 5).contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
+                .quietButton().accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(.horizontal, 5).glassEffect(.filming, in: .capsule)
@@ -384,7 +384,7 @@ struct CameraView: View {
                         .frame(minWidth: 56, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule)
                         .padding(.vertical, 4).contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
+                .quietButton().accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
             }
         }
         .padding(.horizontal, 4).glassEffect(.filming, in: .capsule)
@@ -433,7 +433,7 @@ struct CameraView: View {
             }
             .frame(width: 64, height: 64).disabled(!isReady)
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .padding(.horizontal, 8).padding(.bottom, 8)
     }
 
@@ -614,7 +614,7 @@ private struct CornerMark: ViewModifier {
     }
 }
 private struct CornerButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(CornerMark()).opacity(configuration.isPressed ? 0.6 : 1) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(CornerMark()).opacity(configuration.isPressed ? 0.6 : 1).hoverGlow() }
 }
 
 private extension Image {
@@ -652,7 +652,7 @@ struct CameraSettings: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if DuoCamera.isSupported {
                     Section {
                         Toggle(isOn: $duo) { Label("Two cameras", systemImage: "pip") }
@@ -687,7 +687,7 @@ struct CameraSettings: View {
                 }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
                     footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.") }
-            }
+            }.listRowBackground(Color.surface) }
             .navigationTitle("Camera settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -707,14 +707,14 @@ struct ScriptSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
                     footer: { Text("It rolls up the screen while you film, and waits when you pause.") }
                 Section {
                     Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }
                     Dial(title: "Text size", value: size, range: 16...40, shown: size < 20 ? "Small" : size < 28 ? "Normal" : "Large") { size = $0 }
                 }
-            }
+            }.listRowBackground(Color.surface) }
             .navigationTitle("Script").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

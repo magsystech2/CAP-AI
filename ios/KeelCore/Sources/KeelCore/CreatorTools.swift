@@ -36,7 +36,7 @@ public struct CutReview: Sendable {
         if flashes > 0 { notes.append("Check \(flashes) shots shorter than 120 ms.") }
         if project.look.style != .off {
             let rushed = lines.filter { $0.end - $0.start < 0.35 || Double($0.text.count) > 24 * ($0.end - $0.start) }
-            if !rushed.isEmpty { notes.append("Review \(rushed.count) fast captions, starting at \(Int(rushed[0].start))s.") }
+            if !rushed.isEmpty { notes.append("\(rushed.count == 1 ? "1 caption goes" : "\(rushed.count) captions go") by too fast to read easily, from \(Int(rushed[0].start) / 60):\(String(format: "%02d", Int(rushed[0].start) % 60)).") }
             if lines.contains(where: { $0.start < 0 || $0.end > length + 0.04 }) {
                 notes.append("Caption timing extends outside the cut.")
             }
