@@ -55,6 +55,9 @@ extension View {
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { count += 1 }
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Notices.clear() }
+        }
     }
 
     private final class Hold { var id = UIBackgroundTaskIdentifier.invalid }
@@ -66,7 +69,12 @@ extension View {
         defer { release() }
         for _ in 0..<3 {
             release()
-            hold.id = UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { release() } }
+            hold.id = UIApplication.shared.beginBackgroundTask(withName: name) {
+                MainActor.assumeIsolated {
+                    Notices.post("LineCut is paused", "Open it again to carry on with your video.")
+                    release()
+                }
+            }
             let before = count, wasAway = UIApplication.shared.applicationState == .background
             func wasInterrupted() -> Bool { wasAway || count != before }
             do {

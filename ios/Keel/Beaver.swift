@@ -14,15 +14,105 @@ struct Beaver: View {
             if mood == .cutting, !still {
                 // 30 a second is plenty, and leaves the work to the video being cut.
                 TimelineView(.animation(minimumInterval: 1 / 30)) { now in Bite(at: now.date.timeIntervalSince(start), unit: height / 306) }
+            } else if mood == .calm {
+                CalmBeaver(height: height)
             } else {
                 ZStack {
                     layer(mood.rawValue)
-                    if mood != .calm { layer("FilmLeft"); layer("FilmRight") }
+                    layer("FilmLeft"); layer("FilmRight")
                 }
             }
         }
         .frame(height: height)
         .accessibilityHidden(true)
+    }
+}
+
+/// At rest his eyes follow the pointer, and a tap or click gets one slow blink. Nothing else moves.
+private struct CalmBeaver: View {
+    let height: Double
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
+    @State private var look = CGSize.zero
+    @State private var lid = 0.0
+    @State private var blinking: Task<Void, Never>?
+
+    private var ink: Color { scheme == .dark ? Color(red: 0.047, green: 0.043, blue: 0.039) : Color(red: 0.071, green: 0.063, blue: 0.055) }
+    private var white: Color { scheme == .dark ? Color(red: 0.965, green: 0.910, blue: 0.812) : Color(red: 0.965, green: 0.918, blue: 0.835) }
+
+    var body: some View {
+        let unit = height / 306
+        layer("BeaverFace").frame(width: 492 * unit, height: height)
+            .overlay { eye(unit, left: true); eye(unit, left: false) }
+            .background { if !still { PointerWatch { follow($0) } } }
+            .contentShape(.rect)
+            .onTapGesture { blink() }
+            .onDisappear { blinking?.cancel(); lid = 0 }
+    }
+
+    /// Places are in the drawing's units, from its top left corner.
+    private func eye(_ unit: Double, left: Bool) -> some View {
+        ZStack {
+            Circle().fill(ink).frame(width: 30 * unit, height: 30 * unit)
+                .overlay { Circle().fill(white).frame(width: 10 * unit, height: 10 * unit).offset(x: (left ? 6 : -6) * unit, y: -6 * unit) }
+                .offset(x: look.width * unit, y: look.height * unit)
+            Rectangle().fill(ink).frame(width: 62 * unit, height: 56 * unit).offset(y: (lid - 1) * 56 * unit)
+        }
+        .frame(width: 62 * unit, height: 56 * unit).clipped()
+        .position(x: (left ? 189 : 303) * unit, y: 114 * unit)
+        .allowsHitTesting(false)
+    }
+
+    private func follow(_ away: CGSize?) {
+        var next = CGSize.zero
+        if let away {
+            let far = max(1, hypot(away.width, away.height)), pull = min(1, far / 160)
+            next = CGSize(width: away.width / far * 8 * pull, height: away.height / far * 6 * pull)
+        }
+        guard hypot(next.width - look.width, next.height - look.height) > 0.4 else { return }
+        withAnimation(.easeOut(duration: 0.3)) { look = next }
+    }
+
+    private func blink() {
+        guard !still, blinking == nil else { return }
+        blinking = Task {
+            withAnimation(.easeInOut(duration: 0.28)) { lid = 1 }
+            try? await Task.sleep(for: .seconds(0.42))
+            withAnimation(.easeInOut(duration: 0.4)) { lid = 0 }
+            try? await Task.sleep(for: .seconds(0.4))
+            blinking = nil
+        }
+    }
+}
+
+/// Says how far the pointer is from the middle of this view, anywhere in the window. Nil once it has left. Touches never count.
+private struct PointerWatch: UIViewRepresentable {
+    let moved: (CGSize?) -> Void
+
+    func makeUIView(context: Context) -> Spot { let spot = Spot(); spot.isUserInteractionEnabled = false; spot.moved = moved; return spot }
+    func updateUIView(_ spot: Spot, context: Context) { spot.moved = moved }
+
+    final class Spot: UIView, UIGestureRecognizerDelegate {
+        var moved: ((CGSize?) -> Void)?
+        private lazy var hover: UIHoverGestureRecognizer = {
+            let hover = UIHoverGestureRecognizer(target: self, action: #selector(change))
+            hover.delegate = self
+            hover.cancelsTouchesInView = false
+            return hover
+        }()
+
+        override func willMove(toWindow next: UIWindow?) {
+            window?.removeGestureRecognizer(hover)
+            next?.addGestureRecognizer(hover)
+        }
+
+        @objc private func change() {
+            guard hover.state == .began || hover.state == .changed else { moved?(nil); return }
+            let at = hover.location(in: self)
+            moved?(CGSize(width: at.x - bounds.midX, height: at.y - bounds.midY))
+        }
+
+        func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
@@ -116,6 +206,7 @@ struct LivelyBeaver: View {
                 try? await Task.sleep(until: start + .seconds(Double(number + 1) / 24))
             }
         } while act == .searching && !Task.isCancelled
+        frame = nil // the clip ends on the resting pose, and his eyes take over
     }
 
     /// Opens the pictures away from the main thread, ready to draw.
@@ -150,5 +241,58 @@ struct FlagBeaver: View {
                     .fixedSize().rotationEffect(.degrees(2)).position(x: 468 * unit, y: 80 * unit)
             }
             .accessibilityHidden(true)
+    }
+}
+
+/// Two slow breaths with the beaver, then he chews some film and sways. Fifteen seconds, nothing to win and nothing to keep up.
+struct BreatherView: View {
+    enum Part: Equatable {
+        case into, out, dance, over
+        var words: String { switch self { case .into: "Breathe in"; case .out: "And slowly out"; case .dance: "Now shake it off"; case .over: "Better?" } }
+    }
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var part = Part.out
+    @State private var round = 0
+    @State private var began = Date.now
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Spacer(minLength: 0)
+            ZStack {
+                Circle().fill(Color.brassSoft).frame(width: 230, height: 230).scaleEffect(still ? 1 : part == .into ? 1.12 : 0.82)
+                if part == .dance, !still {
+                    TimelineView(.animation(minimumInterval: 1 / 30)) { now in
+                        let time = now.date.timeIntervalSince(began)
+                        Bite(at: time * 1.7, unit: 130 / 306).frame(height: 130)
+                            .rotationEffect(.degrees(7 * sin(time * 5.2)), anchor: .bottom).offset(x: 14 * sin(time * 2.6), y: -7 * abs(sin(time * 5.2)))
+                    }
+                } else { Beaver(mood: .calm, height: 130).scaleEffect(still ? 1 : part == .into ? 1.08 : 0.96) }
+            }
+            .frame(height: 260).accessibilityHidden(true)
+            Text(part.words).font(.display(.title)).foregroundStyle(Color.ink).multilineTextAlignment(.center)
+                .id(part).transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.2)), removal: .opacity.animation(.easeIn(duration: 0.2))))
+            Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                if part == .over { Button("Once more") { round += 1 }.plainButton() }
+                Button("Done") { dismiss() }.plainButton()
+            }
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).backdrop()
+        .task(id: round) {
+            part = .out
+            try? await Task.sleep(for: .seconds(0.5))
+            for _ in 0..<2 { await go(.into, 2.4); await go(.out, 2.6) }
+            began = .now
+            await go(.dance, 4.5)
+            await go(.over, 0)
+        }
+    }
+
+    private func go(_ next: Part, _ seconds: Double) async {
+        guard !Task.isCancelled else { return }
+        withAnimation(still ? nil : .easeInOut(duration: next == .dance || next == .over ? 0.3 : seconds)) { part = next }
+        Spoken.say(next.words)
+        try? await Task.sleep(for: .seconds(seconds))
     }
 }

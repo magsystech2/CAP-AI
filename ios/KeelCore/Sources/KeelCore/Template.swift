@@ -20,7 +20,7 @@ public struct Dressing: Codable, Equatable, Sendable {
 
 /// A ready-made edit: a set of timed places for photos and videos, with words, a background and moves of its own.
 public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
-    case photoWords, storyText, photoDump, filmCuts, recap, oneDay, peopleFirst, threeWords, quote, bigWords, birthday, holiday, product
+    case photoWords, storyText, photoDump, filmCuts, recap, oneDay, peopleFirst, threeWords, beforeAfter, list, quote, bigWords, birthday, holiday, product
     /// One picture each, brought to life. From TrendFrame.
     case reveal, glowUp, heartbeat, orbit, beatDrop, memory, starfall, spinDrop
     case spotlight, drift, slowBurn, goldenHour, moonrise, pulse, breathe, ripple, flashback, beatCut, handheld, dreamFloat, vertigo
@@ -60,7 +60,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .photoDump: "Photo dump"; case .recap: "Recap"; case .birthday: "Birthday"; case .holiday: "Holiday"; case .bigWords: "Big words"; case .product: "Product"
         case .photoWords: "Photo words"; case .storyText: "Story text"; case .quote: "Quote"; case .filmCuts: "Film cuts"
-        case .oneDay: "One day"; case .peopleFirst: "People first"; case .threeWords: "Three words"
+        case .oneDay: "One day"; case .peopleFirst: "People first"; case .threeWords: "Three words"; case .beforeAfter: "Before & After"; case .list: "List"
         case .reveal: "The reveal"; case .glowUp: "Glow up"; case .heartbeat: "Heartbeat"; case .orbit: "Orbit"
         case .beatDrop: "Beat drop"; case .memory: "Memory glow"; case .starfall: "Starfall"; case .spinDrop: "Spin drop"
         case .spotlight: "Spotlight"; case .drift: "Drift"; case .slowBurn: "Slow burn"; case .goldenHour: "Golden hour"; case .moonrise: "Moonrise"
@@ -82,6 +82,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .oneDay: "Prints in order, each with its time."
         case .peopleFirst: "Slow, warm looks at the people you love."
         case .threeWords: "Three quiet words, a photo for each."
+        case .beforeAfter: "How it was, then how it is now."
+        case .list: "A title, then one thing on each photo."
         case .filmCuts: "Strips, light and black and white to color."
         case .reveal: "Opens close and dark, then shows it all."
         case .glowUp: "From flat to bright and full of color."
@@ -109,7 +111,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var paper: Paper {
         switch self {
-        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .peopleFirst, .threeWords, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
+        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .peopleFirst, .threeWords, .beforeAfter, .list, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
              .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo: .blur
         case .oneDay: .colors((0.97, 0.95, 0.91), (0.93, 0.89, 0.82))
         case .birthday: .colors((1, 0.62, 0.72), (0.99, 0.82, 0.55))
@@ -159,6 +161,14 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .threeWords: zip(["First", "Second", "Third"], ["Rest", "Wander", "Repeat"]).enumerated().map { at, words in
             Line(prompt: "\(words.0) word", text: words.1, from: at, places: 1, y: 0.5, size: 0.24, face: .serif, color: .white, back: .shadow, motion: .fade)
         }
+        case .beforeAfter: [
+            Line(prompt: "First label", text: "Before", from: 0, places: 1, y: 0.13, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.14),
+            Line(prompt: "Second label", text: "After", from: 1, places: 1, y: 0.13, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.4),
+            Line(prompt: "What changed, if you want", text: "", from: 1, places: 1, y: 0.85, size: 0.085, face: .clean, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 1)]
+        case .list: [Line(prompt: "Title", text: "5 small things I love", from: 0, places: 1, y: 0.48, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.36)]
+            + zip(["First", "Second", "Third", "Fourth", "Fifth"], ["1. Golden evenings", "2. Long walks", "3. Good company", "4. City lights", "5. This face"]).enumerated().map { at, words in
+                Line(prompt: "\(words.0) thing", text: words.1, from: at + 1, places: 1, y: 0.82, size: 0.1, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14)
+            }
         case .filmCuts: [Line(prompt: "Title", text: "One good day", from: 0, places: 1, y: 0.5, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade)]
         case .product: [
             Line(prompt: "Product name", text: "Your product", from: 0, places: 1, y: 0.115, size: 0.14, face: .poster, color: .black, back: .plain, motion: .rise, tall: 0.17),
@@ -216,6 +226,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         case .oneDay: return [slot(2, .card, .cut), slot(1.8, .card, .fade), slot(1.8, .card, .fade), slot(1.8, .card, .fade), slot(2.4, .card, .fade)]
         case .peopleFirst: return [slot(2.6, .full, .cut, dim: 0.3), slot(2.6, .develop, .fade), slot(2.4, .card, .fade, -2), slot(2.6, .develop, .fade), slot(2.8, .full, .fade, dim: 0.35)]
         case .threeWords: return [slot(1.9, .full, .cut, dim: 0.3), slot(1.9, .full, .fade, dim: 0.3), slot(1.9, .full, .fade, dim: 0.3), slot(2.8, .blur, .fade, dim: 0.35, again: true)]
+        case .beforeAfter: return [slot(2.2, .full, .cut, dim: 0.12), slot(3.4, .full, .sweep)]
+        case .list: return [slot(2, .full, .cut, dim: 0.4), slot(1.8, .full, .slide, dim: 0.12), slot(1.8, .full, .slide, dim: 0.12), slot(1.8, .full, .slide, dim: 0.12), slot(1.8, .full, .slide, dim: 0.12), slot(2.4, .full, .zoom, dim: 0.12)]
         case .product: return [slot(2.2, .card, .cut, -2), slot(2, .full, .slide), slot(2, .full, .slide), slot(1.6, .stack, .zoom, 2), slot(2.6, .card, .rise, 2)]
         }
     }

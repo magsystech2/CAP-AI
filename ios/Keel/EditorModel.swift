@@ -117,6 +117,8 @@ final class EditorModel {
     private var asked: Set<Int> = []
     private var opened: Set<Int> = []
     var reviewItem: ReviewItem? { reviewAt.flatMap { review.indices.contains($0) ? review[$0] : nil } }
+    /// Something is still cut that hasn't been agreed to. Once everything is back in, there is nothing left to hold the export.
+    var holdsExport: Bool { reviewAt != nil && needsReview }
     var unopened: Int { review.count { !opened.contains($0.id) } }
     func isCut(_ item: ReviewItem) -> Bool { !item.ids.contains(where: kept.contains) }
 
@@ -150,8 +152,13 @@ final class EditorModel {
         Spoken.say("Cuts confirmed. You can export now")
     }
 
+    /// Plays the earlier try at a line in place of the later one, or goes back.
+    func swapTakes(_ item: ReviewItem) { update(by: .person) { $0.swapTakes(item) } }
+
     /// Puts the cut back in the video, or takes it out again.
     func flip(_ item: ReviewItem) {
+        // Cutting the earlier try while it stands in for the later one would lose the line.
+        if project.usesEarlier(item) { swapTakes(item); return }
         let back = isCut(item)
         update { project in
             for word in project.take.words where item.ids.contains(word.id) && !project.edits.locked.contains(word.id) {
@@ -568,6 +575,12 @@ final class EditorModel {
     var folder: URL { library.folder(project) }
     func file(_ name: String) -> URL { library.folder(project).appending(path: name) }
 
+    private static let lost = "A video in this project is missing or damaged, so it can't play. Start a new project from the original video."
+    private func hasLostVideo() async -> Bool {
+        for clip in project.clips where (try? await Media.info(AVURLAsset(url: file(clip.file)))) == nil { return true }
+        return false
+    }
+
     private func rebuild(from source: Double?, wait: Bool = false) {
         building?.cancel()
         building = Task {
@@ -596,7 +609,7 @@ final class EditorModel {
                 if isPlaying { player.play() }
             } catch {
                 guard !Task.isCancelled else { return }
-                problem = "The preview couldn't be built. Go back and open this cut again."
+                problem = await hasLostVideo() ? Self.lost : "The preview couldn't be built. Go back and open this cut again."
             }
             building = nil
         }
@@ -629,9 +642,12 @@ final class EditorModel {
                 if inPhotos { markExported() } else if !onMac { library.saveWentWrong() }
                 export = .done(url, inPhotos: inPhotos)
                 Spoken.say(inPhotos ? "Saved to Photos" : "Your video is ready")
+                Notices.post(inPhotos ? "Your video is saved to Photos" : "Your video is ready", project.title)
             } catch {
                 guard run == exportRun else { return }
-                export = error is CancellationError ? .idle : .failed(error.localizedDescription)
+                let lost = error is CancellationError ? false : await hasLostVideo()
+                guard run == exportRun else { return }
+                export = error is CancellationError ? .idle : .failed(lost ? Self.lost : error.localizedDescription)
                 if case .failed(let why) = export { library.saveWentWrong(); Spoken.say("That didn't save. \(why)") }
             }
         }

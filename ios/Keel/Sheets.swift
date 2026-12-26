@@ -143,7 +143,7 @@ struct ExportSheet: View {
                     }
                 }
                 .card(20)
-                Button("Cancel") { dismiss() }.frame(minHeight: 44)
+                Button { dismiss() } label: { Text("Cancel").frame(minWidth: 88, minHeight: 44).contentShape(.rect) }
             case .working(let done):
                 Beaver(mood: .cutting, height: 96).padding(.top, 16)
                 title("Saving your video", "Keep LineCut open until this finishes.")

@@ -80,8 +80,8 @@ struct EditorView: View {
                     .accessibilityLabel("\(model.project.title), \(Spoken.time(model.cutLength))").accessibilityAddTraits(.isHeader)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { finish() } label: { Text(finishTitle).font(.subheadline.weight(.semibold)).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted) }
-                    .buttonStyle(.glassProminent).tint(Color.walnut).disabled(model.reviewAt != nil).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Button { finish() } label: { Text(finishTitle).font(.subheadline.weight(.semibold)).foregroundStyle(!model.holdsExport ? Color.onWalnut : Color.muted) }
+                    .buttonStyle(.glassProminent).tint(Color.walnut).disabled(model.holdsExport).dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
@@ -306,7 +306,7 @@ struct EditorView: View {
             Button { openTool(.ask) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "sparkles").foregroundStyle(Color.brass)
-                    Text("Ask LineCut to change something").foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("Ask LineCut to change something").foregroundStyle(Color.muted).lineLimit(textSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
                 .font(.callout).padding(.horizontal, 14).frame(minHeight: 44)
@@ -453,10 +453,10 @@ struct EditorView: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 150).keyTag("⌥⌘O", .corner)
                 Button { finish() } label: {
                     Label(finishTitle, systemImage: finishTitle == "Review" ? "checklist" : "square.and.arrow.up")
-                        .font(.headline).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted).padding(.horizontal, 18)
-                        .frame(height: 40).gloss(model.reviewAt == nil, in: .rect(cornerRadius: 9)).contentShape(.rect)
-                }.keyTag("⌘E", .corner).disabled(model.reviewAt != nil)
-                .help(model.reviewAt != nil ? "Say the cuts look right first" : model.needsReview ? "Look at the cuts, then export (⌘E)" : "Export the edited video (⌘E)")
+                        .font(.headline).foregroundStyle(!model.holdsExport ? Color.onWalnut : Color.muted).padding(.horizontal, 18)
+                        .frame(height: 40).gloss(!model.holdsExport, in: .rect(cornerRadius: 9)).contentShape(.rect)
+                }.keyTag("⌘E", .corner).disabled(model.holdsExport)
+                .help(model.holdsExport ? "Say the cuts look right first" : model.needsReview ? "Look at the cuts, then export (⌘E)" : "Export the edited video (⌘E)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -741,7 +741,7 @@ struct EditorView: View {
         }.overlay {
             screen
                 .overlay {
-                    if !model.isPlaying && model.placing == nil && model.problem == nil {
+                    if !model.isPlaying && model.placing == nil && model.problem == nil && model.length > 0 {
                         Image(systemName: "play.fill").font(tiny && !byHand ? .footnote : .title2).foregroundStyle(.white)
                             .frame(width: tiny && !byHand ? 36 : 60, height: tiny && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
                             .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }.allowsHitTesting(false).accessibilityHidden(true)
@@ -771,6 +771,7 @@ struct EditorView: View {
     private var screen: some View {
         ZStack {
             PlayerLayer(player: model.player)
+            if model.length == 0, model.problem == nil { ProgressView().tint(.white).accessibilityLabel("Opening the preview") }
             if let problem = model.problem {
                 Text(problem).font(.callout).foregroundStyle(.white).multilineTextAlignment(.center).padding(24)
             }
@@ -997,14 +998,15 @@ struct EditorView: View {
             Spacer(minLength: 0)
             if model.pass == nil { tightness { Image(systemName: "arrow.right.and.line.vertical.and.arrow.left").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle) }.help("How short the pauses get") }
             if !removed.isEmpty {
-                Menu("Put back") {
+                Menu {
                     ForEach(removed, id: \.reason) { item in
                         Button(item.text) { model.update { $0.putBack(item.reason) } }
                     }
+                } label: {
+                    Text("Put back").font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule).contentShape(.capsule)
                 }
-                .flatMenu()
-                .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
-                .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule)
+                .flatMenu().fixedSize()
             }
         }
     }
@@ -1030,10 +1032,10 @@ struct EditorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.bubble").font(.footnote)
             if !model.project.hasTranscript, !model.project.take.isQuiet, model.project.template == nil {
-                Button(model.isReading ? "Reading…" : "Try reading again") { model.startReading() }
+                Button { model.startReading() } label: {
+                    Text(model.isReading ? "Reading…" : "Try reading again").fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect)
+                }
                 .disabled(model.isReading)
-                .fontWeight(.medium).foregroundStyle(Color.brass)
-                .frame(minHeight: 44)
             }
         }
         .foregroundStyle(Color.ink)

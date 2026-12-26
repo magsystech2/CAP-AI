@@ -44,13 +44,18 @@ struct CutReviewBar: View {
                     quiet("Hear it", "play") { model.hear(item) }.keyTag("⌥H").accessibilityHint("Plays the video around this cut")
                     quiet(cut ? "Put back" : "Cut it", cut ? "arrow.uturn.backward" : "scissors") { move { model.flip(item) } }.keyTag("⌥↩")
                 }
+                if model.project.laterTake(of: item) != nil {
+                    let earlier = model.project.usesEarlier(item)
+                    quiet(earlier ? "Use the later take again" : "Use this take instead", "arrow.left.arrow.right") { move { model.swapTakes(item) } }
+                        .accessibilityHint(earlier ? "Cuts this take and brings the later one back" : "Keeps this take and cuts the one said later")
+                }
                 HStack(spacing: 10) {
                     quiet("Not now") { move { model.leaveReview() } }.accessibilityHint("Closes the review. You can't export until it's done")
                     Button { move { model.confirmReview() } } label: {
-                        Text(left == 0 ? "Looks right" : "Looks right, skip \(left)").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip \(left)").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48).background(Color.walnut, in: .rect(cornerRadius: 11)).contentShape(.rect)
                     }
-                    .keyTag("⌥⌘↩", .corner).accessibilityLabel(left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
+                    .keyTag("⌥⌘↩", .corner).accessibilityLabel(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
                     .accessibilityHint("Confirms the cuts so you can export")
                 }
             }

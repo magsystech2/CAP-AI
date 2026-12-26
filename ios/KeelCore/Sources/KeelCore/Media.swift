@@ -2,11 +2,12 @@
 import Speech
 
 public enum MediaError: LocalizedError {
-    case noVideo, noSound, tooLong, tooLongTogether, unreadable, exportFailed(String)
+    case noVideo, noSound, tooShort, tooLong, tooLongTogether, unreadable, exportFailed(String)
     public var errorDescription: String? {
         switch self {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
+        case .tooShort: "This video is only a single moment, too short to cut. Choose a longer one."
         case .tooLongTogether: "A project can hold up to 60 minutes. Trim a clip in Photos, or start another project."
         case .tooLong: "LineCut cuts videos up to 60 minutes. Trim this one in Photos and try again."
         case .unreadable: "LineCut couldn't read this video. Try saving it to Photos again first."
@@ -31,6 +32,7 @@ public enum Media {
         let (size, turn, fps, range, shortest) = try await video.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange, .minFrameDuration)
         let duration = min(try await asset.load(.duration).seconds, range.end.seconds)
         guard duration.isFinite, duration > 0 else { throw MediaError.unreadable }
+        guard duration >= 0.1 else { throw MediaError.tooShort }
         guard duration <= limit else { throw MediaError.tooLong }
         let shown = CGRect(origin: .zero, size: size).applying(turn)
         return SourceInfo(duration: duration, width: abs(shown.width), height: abs(shown.height),

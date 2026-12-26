@@ -121,6 +121,7 @@ final class Library {
         // A single export stays available for ShareLink until the next export or launch.
         ProjectStore.removeAllExports()
         findRecordings()
+        findQueue()
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
@@ -474,6 +475,7 @@ final class Library {
         (run.waiting, run.finished) = (waiting, ids.isEmpty)
         saving = run
         guard !ids.isEmpty else { return }
+        if ids.count > 1 { Notices.ask() }
         // A stopped run can finish late, and must not touch the one after it.
         let note: @MainActor @Sendable ((inout Saving) -> Void) -> Void = { [self] edit in
             guard var now = saving, now.id == run.id else { return }
@@ -498,6 +500,7 @@ final class Library {
             }
             if !Task.isCancelled {
                 note { $0.finished = true }
+                if let saving, saving.id == run.id, !saving.blocked, saving.saved > 0 { Notices.post("\(saving.saved) of \(saving.count) saved to Photos", "Open LineCut to see how it went.") }
                 if let saving, saving.id == run.id, !saving.blocked { Spoken.say("\(saving.saved) of \(saving.count) saved to Photos" + (waiting.isEmpty ? "" : ". \(waiting.count) still to review")) }
             }
         }
@@ -535,32 +538,89 @@ final class Library {
     // MARK: Several at once
 
     struct Job: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let name: String
-        let loads: [Load]
+        var loads: [Load]
         var manual = false
         var plain = false
         var problem: String?
+        /// Names of its videos in the shelf. Nil until they are all there.
+        var files: [String]?
     }
     private(set) var queue: [Job] = []
     private var working: Task<Void, Never>?
     private(set) var currentJob: UUID?
     private(set) var joiningIndex = 1
     var isWorking: Bool { working != nil }
+    /// Videos left over from when LineCut was closed. They wait until the person says to carry on.
+    private(set) var isPaused = false
+    private let waitingShelf = QueueShelf()
+    private var shelving: [UUID: Task<Void, Never>] = [:]
+    private var finishedJobs = 0
 
     func enqueue(_ items: [(String, Load)], combine: Bool, manual: Bool = false, plain: Bool = false) {
         guard !items.isEmpty else { return }
+        if items.count > 1 { Notices.ask() }
         if combine {
             queue.append(Job(name: "Combined cut", loads: items.map { $0.1 }, manual: manual, plain: plain))
         } else {
             queue += items.map { Job(name: $0.0, loads: [$0.1], manual: manual, plain: plain) }
         }
+        isPaused = false
         advance()
+        // The rest go on the shelf one at a time, so quitting doesn't lose them.
+        Task { for job in queue where job.files == nil { await keep(job.id) } }
+    }
+
+    /// Copies a waiting job's videos to the shelf. Without room or a readable video it stays as it was, and lasts until LineCut closes.
+    private func keep(_ id: UUID) async {
+        if let going = shelving[id] { return await going.value }
+        guard let job = queue.first(where: { $0.id == id }), job.files == nil else { return }
+        let task = Task {
+            var files: [String] = []
+            for load in job.loads {
+                guard queue.contains(where: { $0.id == id }), !Task.isCancelled, let url = try? await load() else { break }
+                guard let name = await waitingShelf.put(url) else { break }
+                files.append(name)
+            }
+            if files.count == job.loads.count, let at = queue.firstIndex(where: { $0.id == id }) {
+                queue[at].files = files
+                queue[at].loads = files.map(waitingShelf.load)
+                remember()
+            } else { waitingShelf.remove(files) }
+            shelving[id] = nil
+        }
+        shelving[id] = task
+        await task.value
+    }
+
+    private func remember() {
+        waitingShelf.save(queue.compactMap { job in job.files.map { QueueShelf.Entry(id: job.id, name: job.name, files: $0, manual: job.manual, plain: job.plain) } })
+    }
+
+    private func findQueue() {
+        queue = waitingShelf.open().map { Job(id: $0.id, name: $0.name, loads: $0.files.map(waitingShelf.load), manual: $0.manual, plain: $0.plain, files: $0.files) }
+        isPaused = !queue.isEmpty
+    }
+
+    func carryOn() { isPaused = false; Notices.ask(); advance() }
+
+    private func remove(_ id: UUID) {
+        guard let at = queue.firstIndex(where: { $0.id == id }) else { return }
+        shelving[id]?.cancel()
+        let files = queue.remove(at: at).files
+        remember()
+        if let files { waitingShelf.remove(files) }
     }
 
     private func advance() {
-        guard working == nil, let job = queue.first(where: { $0.problem == nil }) else { return }
-        currentJob = job.id
+        guard working == nil, !isPaused else { return }
+        guard let next = queue.first(where: { $0.problem == nil })?.id else {
+            if finishedJobs > 0 { Notices.post(finishedJobs == 1 ? "Your video is cut" : "Your \(finishedJobs) videos are cut", "Open LineCut to look at the cuts.") }
+            finishedJobs = 0
+            return
+        }
+        currentJob = next
         joiningIndex = 1
         working = Task {
             let wasDisabled = UIApplication.shared.isIdleTimerDisabled
@@ -571,9 +631,12 @@ final class Library {
                 currentJob = nil
                 advance()
             }
+            await keep(next)
+            guard !Task.isCancelled, let job = queue.first(where: { $0.id == next }) else { return }
             do {
                 _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual, plain: job.plain)
-                queue.removeAll { $0.id == job.id }
+                finishedJobs += 1
+                remove(job.id)
             } catch {
                 if let i = queue.firstIndex(where: { $0.id == job.id }) {
                     queue[i].problem = (job.loads.count > 1 ? "Clip \(joiningIndex): " : "") + Self.explain(error)
@@ -585,13 +648,19 @@ final class Library {
     func retry(_ job: Job) {
         guard let i = queue.firstIndex(where: { $0.id == job.id }) else { return }
         queue[i].problem = nil
+        isPaused = false
         advance()
     }
 
-    func stopQueue() { working?.cancel(); queue = [] }
+    func stopQueue() {
+        working?.cancel()
+        isPaused = false
+        for job in queue { remove(job.id) }
+    }
     func dismiss(_ job: Job) {
         if currentJob == job.id { working?.cancel() }
-        queue.removeAll { $0.id == job.id }
+        remove(job.id)
+        if queue.isEmpty { isPaused = false }
     }
 
     static func explain(_ error: Error) -> String {

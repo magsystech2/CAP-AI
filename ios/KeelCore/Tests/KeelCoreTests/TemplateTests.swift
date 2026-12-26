@@ -41,6 +41,8 @@ private func photos(_ template: Template) -> [Int] {
     case .oneDay: [12, 6, 3, 2, 5]
     case .peopleFirst: [2, 0, 4, 1, 0]
     case .threeWords: [0, 4, 12]
+    case .beforeAfter: [3, 4]
+    case .list: [2, 1, 3, 0, 5, 6]
     case .quote: [3]
     case .bigWords: [1, 4, 0, 5, 7, 2, 3, 6, 13, 10]
     case .birthday: [8, 9, 2, 6, 1, 0]

@@ -1116,7 +1116,7 @@ struct HomeView: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if picked == nil {
-                        Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).frame(width: 36, height: 36)
+                        Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white).frame(width: 36, height: 36)
                             .background(.black.opacity(0.55), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.2) }.padding(8).accessibilityHidden(true)
                     }
                 }
@@ -1146,10 +1146,17 @@ struct HomeView: View {
     @ViewBuilder private var jobs: some View {
         if !library.queue.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
+                if library.isPaused {
+                    Text(library.queue.count == 1 ? "1 video is still waiting" : "\(library.queue.count) videos are still waiting").font(.display(.headline)).foregroundStyle(Color.ink)
+                    Text("LineCut closed before it got to them.").font(.footnote).foregroundStyle(Color.muted)
+                }
                 ForEach(library.queue) { job in jobRow(job) }
+                if library.isPaused {
+                    Button { library.carryOn() } label: { Text("Carry on").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity) }.mainButton()
+                }
                 if library.isWorking {
                     HStack {
-                        Text("Keep LineCut open while processing.").font(.footnote).foregroundStyle(Color.muted)
+                        Text(onMac ? "You can use other apps meanwhile." : "Keep LineCut open. If it closes, the rest will wait here.").font(.footnote).foregroundStyle(Color.muted)
                         Spacer()
                         Button("Stop all", role: .destructive) { library.stopQueue() }.font(.footnote.weight(.medium)).frame(minHeight: 44)
                     }

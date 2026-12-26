@@ -149,7 +149,28 @@ public enum WordTimes {
             cursor = item.end
         }
         if duration - cursor >= pause { rest(duration) }
-        return markRetakes(out)
+        return markRetakes(markAsides(out))
+    }
+
+    /// Marks "like" and "you know" where they only fill time: said on their own, between commas or pauses.
+    /// "I like it" and "do you know" mean something, so they are never marked.
+    static func markAsides(_ words: [Word]) -> [Word] {
+        var out = words
+        func ends(_ word: Word, _ marks: String) -> Bool { word.text.last.map { marks.contains($0) } ?? false }
+        for first in out.indices {
+            for phrase in [["you", "know"], ["like"]] {
+                let last = first + phrase.count - 1
+                guard last < out.count, (first...last).allSatisfy({ out[$0].kind == .word && out[$0].auto == nil && plain(out[$0].text) == phrase[$0 - first] }) else { continue }
+                let before = first > 0 ? out[first - 1] : nil, after = last + 1 < out.count ? out[last + 1] : nil
+                let apart = before.map { $0.kind == .pause || $0.auto == .filler || ends($0, ",.?!") } ?? true
+                let closed = ends(out[last], ",") || after?.kind == .pause || after?.auto == .filler || (before.map { ends($0, ",") } == true && ends(out[last], ".?!"))
+                // Opening a sentence, only a comma says that it stands alone.
+                let opens = before.map { ends($0, ".?!") } ?? true
+                guard apart, closed, !opens || ends(out[last], ",") else { continue }
+                for at in first...last { out[at].auto = .filler }
+            }
+        }
+        return out
     }
 
     /// Marks the earlier attempt when a line is said again. The last complete take wins.

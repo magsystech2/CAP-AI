@@ -17,7 +17,7 @@ func marked(_ line: String, _ reason: Reason) -> String {
 }
 
 @Test func fillersComeFromTheClosedList() {
-    #expect(marked("Um, so I like, you know, uh hmm it", .filler) == "Um, uh hmm")
+    #expect(marked("Um, so I like, you know, uh hmm it", .filler) == "Um, you know, uh hmm")
 }
 
 @Test(arguments: [

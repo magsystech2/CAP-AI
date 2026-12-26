@@ -320,8 +320,8 @@ struct TemplatesSheet: View {
         func holds(_ template: Template) -> Bool {
             switch self {
             case .all, .saved: true
-            case .photos: [.photoDump, .filmCuts, .recap, .oneDay, .peopleFirst, .birthday, .holiday, .product].contains(template)
-            case .words: [.photoWords, .storyText, .threeWords, .quote, .bigWords].contains(template)
+            case .photos: [.photoDump, .filmCuts, .recap, .oneDay, .peopleFirst, .beforeAfter, .birthday, .holiday, .product].contains(template)
+            case .words: [.photoWords, .storyText, .threeWords, .list, .quote, .bigWords].contains(template)
             case .one: template.most == 1
             }
         }
@@ -502,13 +502,13 @@ struct SavedTemplates {
 extension Template {
     func matches(_ search: String) -> Bool {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .product ? "shop sell ad" : "")".lowercased()
+        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .beforeAfter ? "makeover change progress transformation" : self == .list ? "top five favorites tips countdown" : self == .product ? "shop sell ad" : "")".lowercased()
         return words.allSatisfy { text.contains($0) }
     }
 }
 
 private extension Template {
-    var kind: String { most == 1 ? "One photo" : [.photoWords, .storyText, .threeWords, .bigWords].contains(self) ? "Words" : "Photo set" }
+    var kind: String { most == 1 ? "One photo" : [.photoWords, .storyText, .threeWords, .list, .bigWords].contains(self) ? "Words" : "Photo set" }
     /// The newest ones, shown larger.
     static let newest: [Template] = [.peopleFirst, .oneDay, .threeWords]
     var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
@@ -751,9 +751,10 @@ private struct TemplatePage: View {
         if !items.isEmpty, items.count < spots { text = "\(items.count) of \(spots) chosen. They repeat to fill the rest." }
         if items.count > spots { text = spots == 1 ? "Only the first one is used." : "Only the first \(spots) fit." }
         if template == .oneDay { text += " They go in the order they were taken." }
+        if template == .beforeAfter { text += " The older one goes first." }
         if template == .peopleFirst { text += " Photos with faces go first." }
         if items.contains(where: \.isPhoto) { text += " Tap a photo to restore it, change its look or move it." } else if items.count > 1 { text += " Tap a video to move or remove it." }
-        if items.count > 1 { text += " Pick for me matches framing and clip length." }
+        if items.count > 1, template != .beforeAfter { text += " Pick for me matches framing and clip length." }
         if missing > 0 { text += " \(missing) couldn't be opened." }
         return text
     }
@@ -829,7 +830,7 @@ private struct TemplatePage: View {
 
     /// Some designs have an order of their own. It can still be changed by hand.
     private func sort() {
-        if template == .oneDay, items.allSatisfy({ $0.taken != nil }) { items.sort { $0.taken! < $1.taken! } }
+        if template == .oneDay || template == .beforeAfter, items.allSatisfy({ $0.taken != nil }) { items.sort { $0.taken! < $1.taken! } }
         if template == .peopleFirst { items = items.filter(\.hasPeople) + items.filter { !$0.hasPeople } }
     }
 

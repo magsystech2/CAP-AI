@@ -721,17 +721,32 @@ struct ScriptSheet: View {
     @Binding var script: String
     @Binding var speed: Double
     @Binding var size: Double
+    @State private var choosing = false
+    @State private var problem: String?
+    @State private var old: String?
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form { Group {
                 Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
-                    footer: { Text("It rolls up the screen while you film, and waits when you pause.") }
+                    footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.") }
+                Section {
+                    Button("Bring in a script file", systemImage: "doc.text") { choosing = true }
+                    if !script.isEmpty { Button("Clear script", systemImage: "xmark.circle", role: .destructive) { old = script; script = "" } }
+                    if let old { Button("Undo", systemImage: "arrow.uturn.backward") { script = old; self.old = nil } }
+                } footer: { Text("Text, RTF or PDF. It replaces the script above.") }
                 Section {
                     Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }
                     Dial(title: "Text size", value: size, range: 16...40, shown: size < 20 ? "Small" : size < 28 ? "Normal" : "Large") { size = $0 }
                 }
             }.listRowBackground(Color.surface) }
+            .fileImporter(isPresented: $choosing, allowedContentTypes: ScriptFile.types) { result in
+                guard case .success(let url) = result else { return }
+                do {
+                    let text = try ScriptFile.read(url)
+                    (old, script, problem) = (script.isEmpty ? nil : script, text, nil)
+                } catch { problem = error.localizedDescription }
+            }
             .navigationTitle("Script").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

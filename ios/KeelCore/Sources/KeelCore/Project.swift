@@ -404,9 +404,12 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public mutating func trim(_ scene: Int, start: Double = 0, end: Double = 0) {
         var list = scenes
         guard let index = list.firstIndex(where: { $0.id == scene }) else { return }
+        let before = edits.scenes, length = plan.length
         list[index].trimStart = ((list[index].trimStart + start) * 100).rounded() / 100
         list[index].trimEnd = ((list[index].trimEnd + end) * 100).rounded() / 100
         edits.scenes = list
+        // Never past what the scene holds, or the first steps back would seem to do nothing.
+        if start > 0 || end > 0, plan.length >= length - 0.001 { edits.scenes = before }
     }
 
     /// Starts an edit by hand: nothing is cut, and each pause, filler and retake can still be cut with a tap.

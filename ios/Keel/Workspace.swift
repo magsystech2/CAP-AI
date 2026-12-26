@@ -222,6 +222,9 @@ struct PreferencesView: View {
     @AppStorage("cameraGrid") private var grid = false
     @AppStorage(HeldKeys.listKey) private var showsKeyList = true
     @AppStorage(Usual.onKey) private var usual = true
+    @AppStorage(Notices.key) private var notices = true
+    @State private var refused = false
+    @State private var breathing = false
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
 
@@ -244,6 +247,14 @@ struct PreferencesView: View {
                         Text("Hold ⌘, ⌥ or ⌃ to list shortcuts that have no button in sight. Buttons always show their own.").font(.footnote).foregroundStyle(Color.muted)
                     }
                 }
+                Toggle(isOn: $notices) {
+                    Text("Tell me when it's done")
+                    Text(refused ? "Turn on notifications for LineCut in your \(thisDevice)'s Settings first." : "A notification when long work finishes while you're in another app.").font(.footnote).foregroundStyle(Color.muted)
+                }
+                .onChange(of: notices) { _, on in
+                    guard on else { refused = false; return }
+                    Task { if await Notices.allowed() { refused = false } else { refused = true; notices = false } }
+                }
                 Toggle("Camera grid", isOn: $grid)
                 Picker("Language you speak", selection: $language) {
                     ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
@@ -254,6 +265,21 @@ struct PreferencesView: View {
                 Button("Replay introduction", action: replay)
             } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
+            Section {
+                Button { breathing = true } label: {
+                    HStack(spacing: 12) {
+                        Beaver(mood: .calm, height: 34).allowsHitTesting(false)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Take a breather").foregroundStyle(Color.ink)
+                            Text("15 quiet seconds with the beaver.").font(.footnote).foregroundStyle(Color.muted)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .sheet(isPresented: $breathing) { BreatherView().sharing(library, compact: true) }
+            }
+            .listRowBackground(Color.frost)
             MembershipSection()
             Section {
                 ForEach(library.projects.sorted { storage[$0.id, default: 0] > storage[$1.id, default: 0] }) { project in
@@ -263,8 +289,8 @@ struct PreferencesView: View {
                         if let bytes = storage[project.id] {
                             Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).foregroundStyle(.secondary)
                         }
-                        Button("Delete \(project.title)", systemImage: "trash") { removing = project }
-                            .buttonStyle(.borderless).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(minWidth: 44, minHeight: 44)
+                        Button { removing = project } label: { Image(systemName: "trash").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                            .buttonStyle(.borderless).foregroundStyle(Color.muted).accessibilityLabel("Delete \(project.title)")
                     }
                 }
                 if library.projects.isEmpty { Text("No projects yet") }
