@@ -479,7 +479,7 @@ struct HomeView: View {
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.keyTag("⌘,")
             HStack {
-                Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).keyTag("⇧⌘L", .above).accessibilityHidden(true)
+                Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).keyTag("⌥⌘L", .above).accessibilityHidden(true)
                 Spacer(minLength: 6)
                 LookPicker()
             }
@@ -554,7 +554,7 @@ struct HomeView: View {
                 if !dark, let latest = library.projects.first {
                     HStack(spacing: 20) { continueCard(latest).keyTag(latest.id == lastProject ? "⌘↩" : nil, .low); quickStart.frame(width: 300) }.frame(height: 312).padding(.top, 28)
                 } else {
-                    HStack(alignment: .top, spacing: dark ? 18 : 20) { autoCard.keyTag("⇧⌘A", .top); manualCard.keyTag("⇧⌘E", .top); trendCard.keyTag("⌘T", .top) }
+                    HStack(alignment: .top, spacing: dark ? 18 : 20) { autoCard.keyTag("⌥⌘A", .top); manualCard.keyTag("⌥⌘E", .top); trendCard.keyTag("⌘T", .top) }
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 28)
                 }
                 jobs.padding(.top, library.queue.isEmpty ? 0 : 24)
@@ -609,8 +609,8 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Quick start").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
             VStack(spacing: 12) {
-                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }.keyTag("⇧⌘A", .corner)
-                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }.keyTag("⇧⌘E", .corner)
+                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }.keyTag("⌥⌘A", .corner)
+                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }.keyTag("⌥⌘E", .corner)
                 quick("TrendFrame", "chart.line.uptrend.xyaxis", "Templates for your photos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
             }
         }
@@ -959,7 +959,7 @@ struct HomeView: View {
                 if !selecting && !library.projects.isEmpty { searchField.frame(maxWidth: 280).keyTag(search.isEmpty ? "⌘F" : nil) }
                 if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton().keyTag("⌥⌘S", .corner) }
                 if !selecting {
-                    Button { add(.auto) } label: { Label("New cut", systemImage: "plus") }.mainButton().keyTag("⇧⌘A", .corner).disabled(!canStart)
+                    Button { add(.auto) } label: { Label("New cut", systemImage: "plus") }.mainButton().keyTag("⌥⌘A", .corner).disabled(!canStart)
                 }
             }
         }

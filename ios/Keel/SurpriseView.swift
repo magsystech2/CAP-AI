@@ -533,11 +533,11 @@ struct SurpriseView: View {
             HStack(spacing: 10) { editButton; styleButton }
             HStack {
                 if maker.fromLibrary, !maker.week {
-                    Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.keyTag("⇧⌘R", .corner).disabled(busy)
+                    Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.keyTag("⌥⌘N", .corner).disabled(busy)
                     Spacer()
                     Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
                 } else {
-                    Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.keyTag("⇧⌘P", .corner).disabled(busy)
+                    Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.keyTag("⌥⌘P", .corner).disabled(busy)
                 }
             }
             .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).quietButton()
@@ -587,7 +587,7 @@ struct SurpriseView: View {
     }
     private var styleButton: some View {
         Button { styling = true } label: { Label("Another style", systemImage: "play.rectangle.on.rectangle").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 26) }
-            .plainButton().keyTag("⇧⌘T", .corner).disabled(busy).help("Choose a different TrendFrame")
+            .plainButton().keyTag("⌥⌘K", .corner).disabled(busy).help("Choose a different TrendFrame")
     }
 
     @ViewBuilder private var more: some View {

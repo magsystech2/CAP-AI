@@ -109,10 +109,11 @@ struct MenuCommands: Commands {
         CommandGroup(after: .newItem) {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
+            // The same keys choose every project while choosing.
+            Button(picks == nil ? "Auto Cut…" : "Choose All or None") { if let picks { picks.all() } else { home?.add(.auto) } }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(home == nil && picks == nil)
             Group {
-                Button("Auto Cut…") { home?.add(.auto) }.keyboardShortcut("a", modifiers: [.command, .shift])
-                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("e", modifiers: [.command, .shift])
-                Button("Describe…") { home?.add(.describe) }.keyboardShortcut("d", modifiers: [.command, .shift])
+                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("e", modifiers: [.command, .option])
+                Button("Describe…") { home?.add(.describe) }.keyboardShortcut("j", modifiers: [.command, .option])
             }.disabled(home == nil)
             Divider()
             Button(surprise == nil ? "Open Last Project" : "Open in the Editor") { if let surprise { surprise.edit() } else { home?.last?() } }.keyboardShortcut(.return).disabled(surprise == nil && home?.last == nil)
@@ -138,10 +139,9 @@ struct MenuCommands: Commands {
             Divider()
             Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
             Button(picks == nil ? "Choose Projects" : "Stop Choosing") { if let picks { picks.done() } else { home?.pick?() } }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(picks == nil && home?.pick == nil)
-            Button("Choose All or None") { picks?.all() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(picks == nil)
             Button("Grid or List") { home?.layout() }.keyboardShortcut("g", modifiers: [.command, .option]).disabled(home == nil)
             Button("Close Project") { page?.back() }.keyboardShortcut("[").disabled(page == nil)
-            Button("Switch Light or Dark") { look = look == .dark || look == .system && UITraitCollection.current.userInterfaceStyle == .dark ? .light : .dark }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Switch Light or Dark") { look = look == .dark || look == .system && UITraitCollection.current.userInterfaceStyle == .dark ? .light : .dark }.keyboardShortcut("l", modifiers: [.command, .option])
             Button("Show or Hide the Sidebar") { home?.sidebar() }.keyboardShortcut("s", modifiers: [.command, .control]).disabled(home == nil)
             Menu("Appearance") {
                 ForEach(Array([Appearance.system, .light, .dark].enumerated()), id: \.element) { place, one in
@@ -151,10 +151,10 @@ struct MenuCommands: Commands {
         }
         CommandMenu("Cut") {
             Button("Play or Pause") { if let editor { editor.toggle() } else { surprise?.play() } }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil && surprise == nil || typing.isOn)
-            Button("Sound On or Off") { page?.mute() }.keyboardShortcut("m", modifiers: [.command, .shift]).disabled(page == nil)
-            Button("Full Screen Preview") { page?.fullScreen() }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(page == nil)
-            Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(page == nil)
-            Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(page?.compare == nil)
+            Button("Sound On or Off") { page?.mute() }.keyboardShortcut("u", modifiers: [.command, .option]).disabled(page == nil)
+            Button("Full Screen Preview") { page?.fullScreen() }.keyboardShortcut("f", modifiers: [.command, .option]).disabled(page == nil)
+            Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .option]).disabled(page == nil)
+            Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(page?.compare == nil)
             Divider()
             Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
@@ -162,9 +162,9 @@ struct MenuCommands: Commands {
             Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil)
             Divider()
             Group {
-                Button("First Pass") { page?.pass?() }.keyboardShortcut("f", modifiers: [.command, .option]).disabled(page?.pass == nil)
+                Button("First Pass") { page?.pass?() }.keyboardShortcut("x", modifiers: [.command, .option]).disabled(page?.pass == nil)
                 Button(editor?.isPreviewing == true ? "Cut These" : "Looks Right") { page?.confirm?() }.keyboardShortcut(.return, modifiers: [.command, .option]).disabled(page?.confirm == nil)
-                Button("Next Pause Length") { page?.pauses?() }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(page?.pauses == nil)
+                Button(surprise == nil ? "Next Pause Length" : "Choose Other Photos…") { if let surprise { surprise.photos() } else { page?.pauses?() } }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(page?.pauses == nil && surprise == nil)
                 Button(surprise == nil ? "Next Shape" : "Tall or Wide") { if let surprise { surprise.turn() } else { page?.shape() } }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(page == nil && surprise == nil)
                 Button("Faster") { page?.speed(0.25) }.keyboardShortcut("=", modifiers: [.command, .option]).disabled(page == nil)
                 Button("Slower") { page?.speed(-0.25) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(page == nil)
@@ -183,7 +183,7 @@ struct MenuCommands: Commands {
                     Button(tool.rawValue.capitalized) { page?.tool(tool) }.keyboardShortcut(KeyEquivalent(Character("\(place + 2)")), modifiers: [.command, .option])
                 }
                 Button("Cover") { page?.cover() }.keyboardShortcut("0", modifiers: [.command, .option])
-                Button("Layouts") { page?.tool(.layouts) }.keyboardShortcut("l", modifiers: [.command, .option])
+                Button("Layouts") { page?.tool(.layouts) }.keyboardShortcut("y", modifiers: [.command, .option])
                 Button("Brand") { page?.tool(.brand) }.keyboardShortcut("b", modifiers: [.command, .option])
                 Divider()
                 Button("Shrink or Show the Tools") { page?.fold() }.keyboardShortcut("i", modifiers: [.command, .option])
@@ -192,9 +192,8 @@ struct MenuCommands: Commands {
         }
         CommandMenu("Surprise") {
             Group {
-                Button("Surprise Me Again") { surprise?.again?() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(surprise?.again == nil)
-                Button("Another Style…") { surprise?.style() }.keyboardShortcut("t", modifiers: [.command, .shift])
-                Button("Choose Other Photos…") { surprise?.photos() }.keyboardShortcut("p", modifiers: [.command, .shift])
+                Button("Surprise Me Again") { surprise?.again?() }.keyboardShortcut("n", modifiers: [.command, .option]).disabled(surprise?.again == nil)
+                Button("Another Style…") { surprise?.style() }.keyboardShortcut("k", modifiers: [.command, .option])
             }.disabled(surprise == nil)
         }
     }

@@ -18,23 +18,23 @@ enum KeyPlace: String, CaseIterable, Identifiable {
     /// Each of these is also in the menu bar, or in the page's own keys.
     var shortcuts: [Shortcut] {
         let list: [(String, String)] = switch self {
-        case .home: [("⌘I", "Import a video"), ("⌘R", "Record"), ("⇧⌘A", "Auto cut"), ("⇧⌘E", "Manual edit"), ("⇧⌘D", "Describe"), ("⌘↩", "Open your last project"),
+        case .home: [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌥⌘A", "Auto cut"), ("⌥⌘E", "Manual edit"), ("⌥⌘J", "Describe"), ("⌘↩", "Open your last project"),
                      ("⌘1", "Home"), ("⌘2", "Projects"), ("⌘3", "Multi"), ("⌘4", "Surprise"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘,", "Settings"),
                      ("⌘F", "Find a project"), ("⌥⌘S", "Choose projects"), ("⌥⌘G", "Grid or list"), ("⌃⌘S", "Show or hide the sidebar")]
         case .picking: [("⌥⌘A", "Choose all, or none"), ("⌘E", "Change size or split"), ("⌘S", "Save to Photos"), ("⌘⌫", "Delete"), ("⌥⌘S", "Stop choosing")]
-        case .surprise: [("⌘S", "Save the video"), ("⌘↩", "Open it in the editor"), ("⇧⌘R", "Surprise me again"), ("⇧⌘T", "Another style"), ("⇧⌘P", "Choose other photos"), ("⌥⌘R", "Tall or wide"), ("Space", "Play or pause")]
+        case .surprise: [("⌘S", "Save the video"), ("⌘↩", "Open it in the editor"), ("⌥⌘N", "Surprise me again"), ("⌥⌘K", "Another style"), ("⌥⌘P", "Choose other photos"), ("⌥⌘R", "Tall or wide"), ("Space", "Play or pause")]
         case .playing: [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"),
-                        ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview"), ("⇧⌘M", "Sound on or off")]
-        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⇧⌘O", "Original or cut"), ("⇧⌘C", "Compare cuts"),
-                        ("⌥⌘F", "First pass"), ("⌥⌘P", "Next pause length"), ("⌥⌘R", "Next shape"), ("⌥⌘=", "Faster"), ("⌥⌘−", "Slower"),
+                        ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⌥⌘F", "Full screen preview"), ("⌥⌘U", "Sound on or off")]
+        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌥⌘O", "Original or cut"), ("⌥⌘C", "Compare cuts"),
+                        ("⌥⌘X", "First pass"), ("⌥⌘P", "Next pause length"), ("⌥⌘R", "Next shape"), ("⌥⌘=", "Faster"), ("⌥⌘−", "Slower"),
                         ("⌘=", "Zoom in"), ("⌘−", "Zoom out"), ("⌘0", "Whole video"), ("⌘E", "Review, or export"), ("⌘[", "Close the project")]
         case .words: [("⌘F", "Find a word"), ("⌘D", "Cut or put back this line"), ("⌥↩", "Cut or put back this word"), ("⌥←  ⌥→", "Previous or next word"), ("⌥↑  ⌥↓", "Previous or next line"), ("⌥⌘V", "Show or hide the picture")]
         case .review: [("⌥←  ⌥→", "Previous or next cut"), ("⌥↩", "Put back, or cut again"), ("⌥H", "Hear it"), ("⌥⌘↩", "Looks right")]
         case .tools: [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) }
-                     + [("⌥⌘0", "Cover"), ("⌥⌘L", "Layouts"), ("⌥⌘B", "Brand"), ("⌥⌘I", "Shrink or show the tools"), ("Esc", "Close the tool")]
+                     + [("⌥⌘0", "Cover"), ("⌥⌘Y", "Layouts"), ("⌥⌘B", "Brand"), ("⌥⌘I", "Shrink or show the tools"), ("Esc", "Close the tool")]
         case .trend: [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]
         case .camera: [("Space", "Start or pause filming"), ("Return", "Done"), ("⌫", "Delete the last part"), ("F", "Switch camera"), ("L", "Light"), ("T", "Timer"), ("S", "Script"), ("G", "Grid"), (",", "Camera settings"), ("Esc", "Close")]
-        case .always: [("⌃⌘1", "Match this Mac"), ("⌃⌘2", "Light"), ("⌃⌘3", "Dark"), ("⇧⌘L", "Light or dark"), ("⌘N", "New window"), ("⌘/", "All shortcuts")]
+        case .always: [("⌃⌘1", "Match this Mac"), ("⌃⌘2", "Light"), ("⌃⌘3", "Dark"), ("⌥⌘L", "Light or dark"), ("⌘N", "New window"), ("⌘/", "All shortcuts")]
         }
         return list.map { Shortcut($0.0, $0.1) }
     }

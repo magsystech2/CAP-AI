@@ -331,7 +331,7 @@ struct EditorView: View {
                 else if let pass = model.pass { passLabel("First pass, −\(max(0.1, model.cutLength - pass.length).formatted(.number.precision(.fractionLength(1))))s", "scissors") }
                 else { passLabel("First pass", "scissors") }
             }
-            .quietButton().keyTag("⌥⌘F").disabled(model.isReading)
+            .quietButton().keyTag("⌥⌘X").disabled(model.isReading)
             .help("Marks the pauses, ums and retakes, and cuts them when you say so")
             .accessibilityHint(model.pass == nil ? "Reads the words, then shows what it would cut" : "Shows what it would cut first")
         } else if let note = model.passNote {
@@ -376,8 +376,8 @@ struct EditorView: View {
                 icon("Forward 5 seconds", "goforward.5") { model.seek(min(model.length, model.time + 5)) }.keyTag("⇧→", .foot).help("Forward 5 seconds (⇧→)")
                 HStack(spacing: 0) {
                     icon(muted ? "Sound on" : "Sound off", muted ? "speaker.slash" : "speaker.wave.2") { muted.toggle(); model.player.isMuted = muted }
-                        .keyTag("⇧⌘M", .foot).help(muted ? "Sound on (⇧⌘M)" : "Sound off, in this preview only (⇧⌘M)")
-                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.keyTag("⇧⌘F", .foot).help("Full screen (⇧⌘F)")
+                        .keyTag("⌥⌘U", .foot).help(muted ? "Sound on (⌥⌘U)" : "Sound off, in this preview only (⌥⌘U)")
+                    icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.keyTag("⌥⌘F", .foot).help("Full screen (⌥⌘F)")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -432,7 +432,7 @@ struct EditorView: View {
                     Text("Original").tag(false)
                     Text("Cut").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 150).keyTag("⇧⌘O", .corner)
+                .pickerStyle(.segmented).labelsHidden().frame(width: 150).keyTag("⌥⌘O", .corner)
                 Button { finish() } label: {
                     Label(finishTitle, systemImage: finishTitle == "Review" ? "checklist" : "square.and.arrow.up")
                         .font(.headline).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted).padding(.horizontal, 18)
@@ -465,7 +465,7 @@ struct EditorView: View {
                         toolRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.keyTag("⌘J")
                         ForEach(Tool.rail.filter { !Tool.tabs.contains($0) }) { item in toolRow(item.title, item.icon) { openTool(item) }.keyTag(item.keys) }
                         toolRow("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.keyTag("⌥⌘0")
-                        if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⇧⌘C") }
+                        if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⌥⌘C") }
                     }
                     .padding(14)
                 }
@@ -507,7 +507,7 @@ struct EditorView: View {
                 icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.keyTag("⌘J", .foot).help("Ask LineCut (⌘J)")
                 ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.keyTag(item.keys, .foot).help(item.title) }
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.keyTag("⌥⌘0", .foot).help("Cover")
-                if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⇧⌘C", .foot).help("Compare cuts") }
+                if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.keyTag("⌥⌘C", .foot).help("Compare cuts") }
             }
             .quietButton().padding(.vertical, 8)
         }
@@ -550,7 +550,7 @@ struct EditorView: View {
     enum Tool: String, CaseIterable, Identifiable {
         /// What opens it on a Mac.
         var keys: String? {
-            switch self { case .layouts: "⌥⌘L"; case .brand: "⌥⌘B"; case .ask: "⌘J"; default: Tool.rail.firstIndex(of: self).map { "⌥⌘\($0 + 2)" } }
+            switch self { case .layouts: "⌥⌘Y"; case .brand: "⌥⌘B"; case .ask: "⌘J"; default: Tool.rail.firstIndex(of: self).map { "⌥⌘\($0 + 2)" } }
         }
         case ask, studio, captions, text, sound, look, scenes, length, brief, layouts, brand
         /// Always in sight beside the picture on a Mac.
