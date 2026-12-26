@@ -11,13 +11,13 @@ struct KeelApp: App {
         #if targetEnvironment(macCatalyst)
         UINavigationBar.appearance().preferredBehavioralStyle = .pad // or a page's own buttons go to a window bar that isn't there
         #endif
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 32, weight: .bold))]
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(descriptor: UIFont.systemFont(ofSize: 32, weight: .medium).fontDescriptor.withDesign(.serif) ?? .preferredFontDescriptor(withTextStyle: .largeTitle), size: 32))]
     }
 
     @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup { HomeView().sharing(library).preferredColorScheme(look.scheme).macWindow() }
+        WindowGroup { HomeView().environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow() }
             #if targetEnvironment(macCatalyst)
             .defaultSize(width: 1240, height: 860)
             .commands { MenuCommands() }
@@ -38,37 +38,38 @@ extension Color {
     private static func pair(light: UIColor, dark: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark }) }
     private static func rgb(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: alpha) }
 
-    /// The page. Almost black or a warm white, so the pictures carry the color.
-    static let paper = pair(light: rgb(0.972, 0.968, 0.98), dark: rgb(0.039, 0.037, 0.045))
-    static let surface = pair(light: rgb(1, 1, 1), dark: rgb(0.10, 0.098, 0.115))
+    /// The page: warm paper, or charcoal.
+    static let paper = pair(light: rgb(0.937, 0.918, 0.882), dark: rgb(0.071, 0.071, 0.071))
+    static let surface = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
     /// Cards and rows, a step lighter than the page.
-    static let frost = pair(light: rgb(1, 1, 1, 0.85), dark: rgb(1, 1, 1, 0.07))
+    static let frost = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
     /// A quiet fill for something inside a card or a bar.
-    static let lift = pair(light: rgb(0.07, 0.06, 0.08, 0.065), dark: rgb(1, 1, 1, 0.10))
+    static let lift = pair(light: rgb(0.36, 0.24, 0.10, 0.075), dark: rgb(1, 1, 1, 0.08))
     /// A light touch behind the words of a floating bar. Any stronger and it stops looking like glass.
-    static let glaze = pair(light: rgb(1, 1, 1, 0.30), dark: rgb(0, 0, 0, 0.30))
-    static let ink = pair(light: rgb(0.105, 0.105, 0.155), dark: rgb(0.97, 0.957, 0.937))
-    static let muted = pair(light: rgb(0.40, 0.385, 0.40), dark: rgb(0.68, 0.665, 0.655))
-    static let hairline = pair(light: rgb(0.07, 0.06, 0.08, 0.11), dark: rgb(1, 1, 1, 0.13))
+    static let glaze = pair(light: rgb(1, 0.99, 0.96, 0.82), dark: rgb(0.07, 0.07, 0.07, 0.70))
+    static let ink = pair(light: rgb(0.110, 0.098, 0.082), dark: rgb(0.961, 0.961, 0.961))
+    static let muted = pair(light: rgb(0.420, 0.396, 0.376), dark: rgb(0.627, 0.627, 0.627))
+    static let hairline = pair(light: rgb(0.110, 0.098, 0.082, 0.08), dark: rgb(1, 1, 1, 0.08))
     /// Behind the picture in the Mac editor.
-    static let stage = pair(light: rgb(0.90, 0.895, 0.925), dark: rgb(0.075, 0.072, 0.088))
-    /// The one main button of a screen: ivory with dark words, or the reverse on a light page.
-    static let ivory = pair(light: rgb(0.105, 0.11, 0.16), dark: rgb(0.97, 0.957, 0.937))
-    static let onIvory = pair(light: rgb(0.98, 0.97, 0.955), dark: rgb(0.07, 0.066, 0.078))
-    /// The ember of the icon. An accent only: what is chosen, cut or recording. Deeper on a light page, to stay readable.
-    static let brass = pair(light: rgb(0.68, 0.21, 0.05), dark: rgb(1, 0.50, 0.27))
-    /// Behind the chosen tab, solid enough for its orange name to read over warm pictures.
-    static let chosen = pair(light: rgb(1, 0.90, 0.84, 0.88), dark: rgb(0.24, 0.12, 0.08, 0.85))
-    static let brassSoft = pair(light: rgb(1, 0.50, 0.20, 0.20), dark: rgb(1, 0.50, 0.27, 0.16))
+    static let stage = pair(light: rgb(0.941, 0.922, 0.894), dark: rgb(0.050, 0.050, 0.050))
+    /// Play, and what is picked in a row of choices.
+    static let ivory = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let onIvory = pair(light: rgb(1, 0.985, 0.955), dark: rgb(0.102, 0.102, 0.102))
+    /// The accent, for what is chosen, cut or linked. Deeper on a light page, to stay readable.
+    static let brass = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    /// Behind the chosen tab.
+    static let chosen = pair(light: rgb(0.941, 0.902, 0.839), dark: rgb(0.165, 0.165, 0.165))
+    static let brassSoft = pair(light: rgb(0.918, 0.863, 0.780), dark: rgb(0.215, 0.190, 0.165))
     /// The sound wave drawn over pictures.
-    static let onFilm = Color(red: 1.0, green: 0.72, blue: 0.55)
-}
-
-extension LinearGradient {
-    /// Night into ember, for the first thing to do.
-    static let dusk = LinearGradient(stops: [.init(color: Color(red: 0.10, green: 0.11, blue: 0.16), location: 0.2), .init(color: Color(red: 0.27, green: 0.14, blue: 0.23), location: 0.56), .init(color: Color(red: 0.92, green: 0.33, blue: 0.13), location: 1)], startPoint: .init(x: 0.1, y: 0.1), endPoint: .init(x: 1, y: 1))
-    /// The film button.
-    static let ember = LinearGradient(colors: [Color(red: 1, green: 0.54, blue: 0.25), Color(red: 0.92, green: 0.34, blue: 0.08)], startPoint: .top, endPoint: .bottom)
+    static let onFilm = Color(red: 0.93, green: 0.80, blue: 0.60)
+    /// For large marks and icons, where it needn't carry small words.
+    static let gold = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    /// Fine underlines.
+    static let accentSoft = pair(light: rgb(0.769, 0.643, 0.518), dark: rgb(0.769, 0.643, 0.518))
+    /// The brass of every main button.
+    static let walnut = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    /// Words on a main button: white on the deep brass of light, near black on the pale brass of dark.
+    static let onWalnut = pair(light: .white, dark: rgb(0.102, 0.102, 0.102))
 }
 
 extension View {
@@ -78,7 +79,7 @@ extension View {
     func plainButton() -> some View { buttonStyle(GlossButton(strong: false)) }
 }
 
-/// A slim, glossy pill.
+/// A flat button with softly rounded corners.
 struct GlossButton: ButtonStyle {
     let strong: Bool
     func makeBody(configuration: Configuration) -> some View { Pill(configuration: configuration, strong: strong) }
@@ -89,18 +90,18 @@ struct GlossButton: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
-            configuration.label.font(.headline).foregroundStyle(!enabled ? Color.muted : strong ? .white : Color.ink)
+            configuration.label.font(.headline).foregroundStyle(!enabled ? Color.muted : strong ? Color.onWalnut : Color.ink)
                 .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 48)
-                .gloss(strong && enabled, in: .capsule)
+                .gloss(strong && enabled, in: .rect(cornerRadius: 12))
                 .opacity(enabled ? 1 : 0.7)
                 .environment(\.sunk, configuration.isPressed).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
-                .contentShape(.capsule)
+                .contentShape(.rect(cornerRadius: 12))
         }
     }
 }
 
 extension View {
-    /// The polished face of the buttons, in the app's orange or in clear glass.
+    /// The face of the buttons: solid walnut, or paper with a fine line round it.
     func gloss(_ strong: Bool, in shape: some InsettableShape) -> some View { modifier(Gloss(strong: strong, shape: shape)) }
 }
 
@@ -112,53 +113,24 @@ private struct Gloss<S: InsettableShape>: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
         if contrast == .increased {
-            content.background(strong ? Color(red: 0.63, green: 0.18, blue: 0.03) : Color.surface, in: shape)
+            content.background(strong ? Color.walnut : Color.surface, in: shape)
                 .overlay { shape.strokeBorder(Color.ink, lineWidth: sunk ? 3 : 1).allowsHitTesting(false) }
         } else {
-            content.background { sheet(scheme == .light) }.scaleEffect(sunk ? 0.98 : 1)
+            content.background { face }.scaleEffect(sunk ? 0.98 : 1)
         }
     }
 
-    /// One thin sheet of glass: the page shows through, light lies across its upper half, and a fine bright line runs round it.
-    private func sheet(_ light: Bool) -> some View {
-        shape.fill(face(light))
-            .shadow(color: strong ? Color(red: 0.80, green: 0.28, blue: 0.08).opacity(0.26) : Color(red: 0.16, green: 0.12, blue: 0.30).opacity(light ? 0.10 : 0.35), radius: sunk ? 3 : 8, y: sunk ? 1 : 3)
-            .overlay { Sheen(strong ? 0.46 : light ? 1 : 0.26, in: shape) }
-            // Light that went through the glass and gathers at its foot.
-            .overlay { shape.inset(by: 1).fill(LinearGradient(colors: [.clear, strong ? Color(red: 1, green: 0.62, blue: 0.32).opacity(0.45) : .white.opacity(light ? 0.55 : 0.07)], startPoint: .init(x: 0.5, y: 0.62), endPoint: .bottom)) }
-            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(strong ? 0.80 : light ? 1 : 0.50), .white.opacity(strong ? 0.15 : light ? 0.5 : 0.08), .white.opacity(strong ? 0.40 : light ? 0.9 : 0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
-            .overlay { if light && !strong { shape.stroke(Color(red: 0.30, green: 0.26, blue: 0.45).opacity(0.16), lineWidth: 0.5) } }
-    }
-    private func face(_ light: Bool) -> LinearGradient {
-        let colors = strong ? [Color(red: 0.90, green: 0.38, blue: 0.14), Color(red: 0.76, green: 0.24, blue: 0.05)]
-            : light ? [Color(red: 0.96, green: 0.96, blue: 1).opacity(0.46), Color(red: 0.86, green: 0.86, blue: 0.96).opacity(0.42)] : [.white.opacity(0.13), .white.opacity(0.07)]
-        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    private var face: some View {
+        shape.fill(strong ? Color.walnut : Color.surface)
+            .shadow(color: .black.opacity(scheme == .light ? (strong ? 0.16 : 0.05) : 0), radius: sunk ? 1 : 3, y: sunk ? 0 : 1.5)
+            .overlay { if !strong { shape.strokeBorder(Color.hairline, lineWidth: 1) } }
     }
 }
 
 extension View {
-    /// The same polish over one solid color.
+    /// The same face in one solid color.
     func polished(_ color: Color, in shape: some InsettableShape) -> some View {
-        background {
-            shape.fill(color)
-                .overlay { Sheen(0.32, in: shape) }
-                .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.28)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
-                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
-        }
-    }
-}
-
-/// The reflection that makes a surface look polished: a bright curve over its upper half, with a clean edge.
-struct Sheen<S: InsettableShape>: View {
-    let strength: Double
-    let shape: S
-    init(_ strength: Double, in shape: S) { (self.strength, self.shape) = (strength, shape) }
-    var body: some View {
-        GeometryReader { box in
-            Ellipse().fill(LinearGradient(colors: [.white.opacity(strength), .white.opacity(strength * 0.28)], startPoint: .center, endPoint: .bottom))
-                .frame(width: box.size.width * 1.7, height: box.size.height * 1.1).position(x: box.size.width / 2, y: -box.size.height * 0.06)
-        }
-        .clipShape(shape.inset(by: 1)).allowsHitTesting(false)
+        background { shape.fill(color).shadow(color: .black.opacity(0.12), radius: 3, y: 1.5) }
     }
 }
 
@@ -176,8 +148,8 @@ struct SinkButton: ButtonStyle {
 }
 
 extension Font {
-    /// Headings.
-    static func display(_ style: Font.TextStyle, _ weight: Font.Weight = .bold) -> Font { .system(style, weight: weight) }
+    /// Headings, in the serif of the name.
+    static func display(_ style: Font.TextStyle, _ weight: Font.Weight = .medium) -> Font { .system(style, design: .serif, weight: weight) }
 }
 
 func clock(_ seconds: Double) -> String {

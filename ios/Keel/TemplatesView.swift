@@ -91,6 +91,7 @@ struct TemplatesSheet: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if onMac { Text("TrendFrame").font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
                     if search.isEmpty {
                         if group == .all { hero(.recap) }
                         pills
@@ -108,7 +109,7 @@ struct TemplatesSheet: View {
             .searchable(text: $search, prompt: "Birthday, recap, beat")
             // A button until it is wanted, so the pictures stay clear.
             .searchToolbarBehavior(.minimize)
-            .navigationTitle("TrendFrame")
+            .navigationTitle(onMac ? "" : "TrendFrame")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(path.isEmpty ? .cancelAction : nil) } }
             .navigationDestination(for: Step.self) { step in
                 switch step {
@@ -128,7 +129,7 @@ struct TemplatesSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(template.title).font(.display(.largeTitle))
                 Label("Try it", systemImage: "play.fill").font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                    .foregroundStyle(.white).gloss(true, in: .capsule).padding(.top, 10)
+                    .foregroundStyle(Color.onWalnut).gloss(true, in: .capsule).padding(.top, 10)
             }
             .foregroundStyle(.white).padding(20).environment(\.colorScheme, .dark)
             .frame(maxWidth: .infinity, minHeight: 300, alignment: .bottomLeading)

@@ -188,7 +188,7 @@ extension View {
     /// What every page needs. A Mac doesn't pass these on to a sheet, so each one is given them.
     @ViewBuilder func sharing(_ library: Library, compact: Bool = false) -> some View {
         let page = environment(library).tint(Color.ivory).toggleStyle(SwitchToggleStyle(tint: .brass))
-        if onMac && compact { page.buttonStyle(.borderless) } else if onMac { page.buttonStyle(.borderless).presentationSizing(.page) } else { page }
+        if onMac && compact { page.buttonStyle(.borderless).environment(\.popped, true).presentationCornerRadius(16) } else if onMac { page.buttonStyle(.borderless).environment(\.popped, true).presentationSizing(.page).presentationCornerRadius(16) } else { page }
     }
 
     /// Lets a menu keep its own drawn label instead of a Mac pop-up button.
@@ -198,7 +198,7 @@ extension View {
 
     /// A short sheet that shows everything at once, on a solid page.
     @ViewBuilder func fitsMac(height: CGFloat) -> some View {
-        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.paper) } else { self }
+        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.surface).presentationCornerRadius(16) } else { self }
     }
 
     /// Keeps a page from stretching across a wide window.
