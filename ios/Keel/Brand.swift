@@ -289,3 +289,19 @@ struct DoneItem: ToolbarContent {
         }
     }
 }
+
+/// The first words on Home. They follow the time of day.
+struct Greeting: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    static func words(_ hour: Int) -> String { hour < 5 || hour >= 17 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon" }
+    var body: some View {
+        TimelineView(.everyMinute) { now in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.words(Calendar.current.component(.hour, from: now.date)) + ",").font(.system(onMac ? .title2 : .title3, design: .serif)).italic()
+                Text("Let’s create something great.").font(.system(.largeTitle, design: .serif))
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.6)
+            }
+            .foregroundStyle(Color.ink).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        }
+    }
+}

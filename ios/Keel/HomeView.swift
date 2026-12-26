@@ -498,10 +498,7 @@ struct HomeView: View {
                 HStack(spacing: 14) {
                     if !sidebarVisible { sidebarToggle }
                     // Out of sight here, but its shortcut still works.
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Home").font(heading(36, dark: 30)).accessibilityAddTraits(.isHeader)
-                        if !dark { Text(library.projects.isEmpty ? "Start something new." : "Continue editing or start something new.").font(.system(size: 15)).foregroundStyle(Color.muted) }
-                    }
+                    Greeting()
                         .background { if sidebarVisible { sidebarToggle.opacity(0).allowsHitTesting(false).accessibilityHidden(true) } }
                     Spacer()
                     if !dark && !library.projects.isEmpty {
@@ -691,6 +688,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
                     top.sealed()
+                    Greeting().frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 4)
                     autoCard.sealed()
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
