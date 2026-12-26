@@ -18,6 +18,9 @@ import Vision
     private(set) var template = Template.recap
     private(set) var items: [TemplateItem] = []
     let player = AVQueuePlayer()
+    /// Always this week's photos, for TrendFrame. Otherwise a day of its own choosing.
+    let week: Bool
+    init(week: Bool = false) { self.week = week }
 
     private var moments: [Surprise.Moment] = []
     private var at = -1
@@ -48,7 +51,30 @@ import Vision
     /// Made ahead of time, and nobody has seen it yet.
     private var waiting = false
 
+    /// The mood someone asked for. Nothing means the photos decide.
+    private(set) var asked: Surprise.Mood?
+    /// The mood of the video shown, for this week's photos.
+    private(set) var mood = Surprise.Mood.calm
+    /// The week's good photos, so another mood doesn't look through them all again.
+    private var good: [Looked] = []
+    private var moment: Surprise.Moment?
+
+    func feel(_ next: Surprise.Mood?) {
+        guard week, next != asked, let moment else { return }
+        asked = next
+        run { [self] in
+            note = "Choosing photos…"
+            guard try await fill(moment) else { step = .nothing; return }
+            try await render()
+        }
+    }
+
     private func pick() {
+        if week, fromLibrary {
+            let styles = mood.styles(wide: wide)
+            template = Surprise.next(styles.isEmpty ? Surprise.styles(items.count, wide: true) : styles, seen: seen)
+            return
+        }
         let dates = items.compactMap(\.taken), first = dates.first
         let oneDay = first.map { first in dates.count == items.count && dates.allSatisfy { Calendar.current.isDate($0, inSameDayAs: first) } } ?? false
         template = Surprise.next(Surprise.styles(items.count, people: items.contains(where: \.hasPeople), oneDay: oneDay, wide: wide), seen: seen)
@@ -58,14 +84,14 @@ import Vision
     /// It never asks for photos by itself.
     func open() {
         visible = true
-        if step == .ready { show() } else if step != .working, Self.allowed { surprise() } else if step == .denied { step = .welcome }
+        if step == .ready { show() } else if step != .working, week || Self.allowed { start() } else if step == .denied { step = .welcome }
     }
 
     private func show() {
         if waiting {
             waiting = false
             seen.append(template)
-            if let first = shown.first, !wantsWeek { UserDefaults.standard.set(first, forKey: Self.lastKey) }
+            if let first = shown.first, !week { UserDefaults.standard.set(first, forKey: Self.lastKey) }
         }
         player.play()
     }
@@ -74,6 +100,13 @@ import Vision
     func close() {
         visible = false
         player.pause()
+        if week {
+            work?.cancel()
+            stop()
+            replace([], ranks: [:])
+            (step, shown, asked, good, moment) = (.welcome, [], nil, [], nil)
+            return
+        }
         // Photos someone chose stay, in a new style.
         if step == .ready, !fromLibrary { run { [self] in pick(); try await render() } }
         else if step == .ready || step == .welcome, Self.allowed { surprise() }
@@ -84,8 +117,6 @@ import Vision
         if step == .welcome, !visible, Self.allowed, UserDefaults.standard.string(forKey: Self.lastKey) != nil { surprise() }
     }
 
-    /// Whether the last seven days were asked for.
-    private(set) var wantsWeek = false
     /// A few of this week's photos, only once LineCut may see them.
     private(set) var recent: [UIImage] = []
 
@@ -100,13 +131,7 @@ import Vision
         recent = found
     }
 
-    /// Gets ready to make this week's video. Without access, the page explains first.
-    func week() {
-        wantsWeek = true
-        if Self.allowed { start() } else { step = .welcome }
-    }
-
-    func start() { if wantsWeek { makeWeek() } else { surprise() } }
+    func start() { if week { makeWeek() } else { surprise() } }
 
     private func mayLook() async -> Bool {
         note = "Looking through your photos…"
@@ -118,14 +143,13 @@ import Vision
     private func makeWeek() {
         run { [self] in
             guard await mayLook() else { step = .denied; return }
-            let hidden = hidden
+            let hidden = Set(UserDefaults.standard.stringArray(forKey: Self.key) ?? []) // Surprise may have hidden some since
             guard let week = await Task.detached(operation: { Surprise.week(Self.photos(), hidden: hidden) }).value, try await load(week) else { step = .nothing; return }
             try await render()
         }
     }
 
     func surprise() {
-        wantsWeek = false
         run { [self] in
             guard await mayLook() else { step = .denied; return }
             if at + 1 >= moments.count {
@@ -191,7 +215,7 @@ import Vision
         items = []
         work?.cancel()
         stop()
-        (step, wantsWeek) = (.welcome, false)
+        step = .welcome
         return order
     }
 
@@ -281,11 +305,22 @@ import Vision
         var seen: [Looked] = []
         for photo in sample {
             try Task.checkCancellation()
-            guard let asset = assets[photo.id], let small = await Self.image(asset, side: 448), let look = await Self.look(small, id: photo.id, favorite: photo.favorite) else { continue }
+            guard let asset = assets[photo.id], let small = await Self.image(asset, side: 448), let look = await Self.look(small, id: photo.id, favorite: photo.favorite, feeling: week) else { continue }
             seen.append(look)
         }
-        let best = Self.withoutLookalikes(seen)
-        let scores = Dictionary(uniqueKeysWithValues: best.map { ($0.id, $0.score) })
+        good = Self.withoutLookalikes(seen)
+        return try await fill(moment)
+    }
+
+    /// Opens the best of the good photos, the ones that suit the mood first.
+    private func fill(_ moment: Surprise.Moment) async throws -> Bool {
+        self.moment = moment
+        if week { mood = asked ?? Surprise.Mood.shared(good.map(\.fits)) }
+        // A mood someone asked for leaves out what doesn't fit it, if enough does.
+        let best = asked?.fitting(good) { $0.fits } ?? good
+        let scores = Dictionary(uniqueKeysWithValues: best.map { ($0.id, $0.score + (week ? $0.fits[mood, default: 0] : 0)) })
+        var assets: [String: PHAsset] = [:]
+        PHAsset.fetchAssets(withLocalIdentifiers: best.map(\.id), options: nil).enumerateObjects { asset, _, _ in assets[asset.localIdentifier] = asset }
         var found: [TemplateItem] = [], ranks: [UUID: Double] = [:]
         for id in Surprise.choose(best.map(\.id), scores: scores) {
             if Task.isCancelled { found.forEach { $0.remove() }; throw CancellationError() }
@@ -321,15 +356,21 @@ import Vision
         return TemplateItem(url: place, isPhoto: true, picture: small, hasPeople: small.cgImage.flatMap(Still.faces) != nil)
     }
 
-    private struct Looked { var id: String, score: Double, print: FeaturePrintObservation? }
+    private struct Looked { var id: String, score: Double, print: FeaturePrintObservation?, fits: [Surprise.Mood: Double] = [:] }
 
     /// How good a photo is, or nothing for receipts, notes and the like.
-    nonisolated private static func look(_ image: UIImage, id: String, favorite: Bool) async -> Looked? {
+    nonisolated private static func look(_ image: UIImage, id: String, favorite: Bool, feeling: Bool) async -> Looked? {
         guard let picture = image.cgImage else { return nil }
         let beauty = try? await CalculateImageAestheticsScoresRequest().perform(on: picture)
         if let beauty, beauty.isUtility, !favorite { return nil }
         let print = try? await GenerateImageFeaturePrintRequest().perform(on: picture)
-        return Looked(id: id, score: Double(beauty?.overallScore ?? 0) + (favorite ? 0.5 : 0), print: print)
+        var fits: [Surprise.Mood: Double] = [:]
+        if feeling {
+            let seen = (try? await ClassifyImageRequest().perform(on: picture)) ?? []
+            let things = Dictionary(seen.map { ($0.identifier, Double($0.confidence)) }, uniquingKeysWith: max), people = Still.faces(picture) != nil
+            for mood in Surprise.Mood.allCases { fits[mood] = mood.fit(things, people: people) }
+        }
+        return Looked(id: id, score: Double(beauty?.overallScore ?? 0) + (favorite ? 0.5 : 0), print: print, fits: fits)
     }
 
     /// Closer than this, two photos show the same thing.
@@ -399,8 +440,10 @@ struct SurpriseView: View {
                 Color.black.ignoresSafeArea()
                 if maker.wide { video.frame(maxHeight: .infinity).padding(.bottom, 210) }
                 // Its title and times sit at the edges, where the buttons would cover them.
-                else if maker.template == .oneDay { video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
+                else if maker.template == .oneDay || maker.template == .photoDump { video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
                 else { video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
+                // Keeps the title clear of a bright sky.
+                LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).frame(height: 170).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea().allowsHitTesting(false)
                 VStack(spacing: 0) {
                     HStack {
                         round("xmark", "Close") { close?() }
@@ -413,6 +456,7 @@ struct SurpriseView: View {
                     controls
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)
+                .accessibilityElement(children: .contain).accessibilitySortPriority(1)
                 .environment(\.colorScheme, .dark)
             } else {
                 VStack(spacing: 0) {
@@ -435,10 +479,11 @@ struct SurpriseView: View {
     private var controls: some View {
         VStack(spacing: 10) {
             Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).frame(maxWidth: .infinity, alignment: .leading)
+            moods
             shapes
             saveButton
             if textSize.isAccessibilitySize { editButton; styleButton } else { HStack(spacing: 10) { editButton; styleButton } }
-            if maker.fromLibrary {
+            if maker.fromLibrary, !maker.week {
                 Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
                     .quietButton().disabled(busy)
             }
@@ -473,17 +518,18 @@ struct SurpriseView: View {
 
     private var about: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("MADE FOR YOU").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
+            Text(maker.week ? "FROM THIS WEEK" : "MADE FOR YOU").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
             Text(maker.title).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             Text(facts).foregroundStyle(Color.muted)
             HStack(spacing: 8) {
                 ForEach(maker.shownItems) { Image(uiImage: $0.picture).resizable().scaledToFill().frame(width: 46, height: 58).clipShape(.rect(cornerRadius: 8)) }
             }
             .accessibilityHidden(true)
+            moods
             saveButton.padding(.top, 6)
             HStack(spacing: 10) { editButton; styleButton }
             HStack {
-                if maker.fromLibrary {
+                if maker.fromLibrary, !maker.week {
                     Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
                     Spacer()
                     Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
@@ -497,6 +543,17 @@ struct SurpriseView: View {
 
     // MARK: Shared
 
+    /// Auto goes by what is in the photos.
+    @ViewBuilder private var moods: some View {
+        if maker.week, maker.fromLibrary {
+            Picker("Mood", selection: Binding { maker.asked } set: { maker.feel($0) }) {
+                Text("Auto").tag(Surprise.Mood?.none)
+                ForEach(Surprise.Mood.allCases) { Text($0.title).tag(Optional($0)) }
+            }
+            .pickerStyle(.segmented).labelsHidden().disabled(busy)
+        }
+    }
+
     private var shapes: some View {
         Picker("Shape", selection: Binding { maker.wide } set: { maker.turn($0) }) {
             Text("Tall 9:16").tag(false)
@@ -505,7 +562,7 @@ struct SurpriseView: View {
         .pickerStyle(.segmented).labelsHidden().disabled(busy)
     }
 
-    private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" }
+    private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" + (maker.week && maker.fromLibrary ? ", \(maker.mood.rawValue) mood" : "") }
 
     private var video: some View {
         Color.black.aspectRatio(maker.wide ? 16 / 9 : 9 / 16, contentMode: .fit)
@@ -531,9 +588,9 @@ struct SurpriseView: View {
     }
 
     @ViewBuilder private var more: some View {
-        if maker.fromLibrary { Button("Don't show these photos again", systemImage: "eye.slash") { hiding = true }.disabled(busy) }
+        if maker.fromLibrary, !maker.week { Button("Don't show these photos again", systemImage: "eye.slash") { hiding = true }.disabled(busy) }
         Button("Choose photos myself", systemImage: "photo.on.rectangle") { choosing = true }.disabled(busy)
-        if !maker.hidden.isEmpty { Button("Show hidden photos again", systemImage: "eye") { maker.showHidden() } }
+        if !maker.week, !maker.hidden.isEmpty { Button("Show hidden photos again", systemImage: "eye") { maker.showHidden() } }
     }
 
     private var message: some View {
@@ -542,7 +599,7 @@ struct SurpriseView: View {
             switch maker.step {
             case .working: ProgressView().controlSize(.large); words(maker.note, "")
             case .nothing:
-                words(maker.wantsWeek ? "Not enough photos this week" : "No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : maker.wantsWeek ? "It needs at least three good ones. LineCut can look through older photos too." : "It needs at least three good photos from the same day. You can also choose some yourself.")
+                words(maker.week ? "Not enough photos this week" : "No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : maker.week ? "It needs at least three good ones. You can also choose some yourself." : "It needs at least three good photos from the same day. You can also choose some yourself.")
             case .denied: words("LineCut can't see your photos", "Turn on Photos for LineCut in Settings, or choose just the ones you want to use.")
             case .failed: words("That video didn't work", "Your photos are fine. Try again, or choose different ones.")
             default:
@@ -567,12 +624,11 @@ struct SurpriseView: View {
             case .welcome: main("Continue") { maker.start() }
             case .failed: main("Try again") { maker.start() }
             case .denied: main("Choose photos myself") { choosing = true }
-            case .nothing where maker.wantsWeek: main("Surprise me instead") { maker.surprise() }
             default: main("Choose photos myself") { choosing = true }
             }
             if maker.step == .denied || (maker.step == .nothing && maker.isLimited), let url = URL(string: UIApplication.openSettingsURLString) { Link(destination: url) { quiet("Open Settings") } }
-            else if maker.step == .nothing, !maker.hidden.isEmpty { Button { maker.showHidden() } label: { quiet("Show hidden photos again") }.quietButton() }
-            else if maker.step != .nothing || maker.wantsWeek { Button { choosing = true } label: { quiet("Choose photos myself") }.quietButton() }
+            else if maker.step == .nothing, !maker.week, !maker.hidden.isEmpty { Button { maker.showHidden() } label: { quiet("Show hidden photos again") }.quietButton() }
+            else if maker.step != .nothing { Button { choosing = true } label: { quiet("Choose photos myself") }.quietButton() }
             if maker.step == .welcome, !SurpriseMaker.allowed { Text("Next, your \(thisDevice) asks for access to Photos.").font(.footnote).foregroundStyle(Color.muted) }
         }
     }

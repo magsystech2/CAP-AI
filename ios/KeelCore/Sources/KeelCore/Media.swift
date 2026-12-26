@@ -206,7 +206,10 @@ extension Media {
             if !last { samples.removeLast(samples.count - quietest(samples)) }
             let heard = try? await Transcriber.words(samples, language: language, onDownload: onDownload)
             try Task.checkCancellation()
-            var next = WordTimes.take(raw: heard?.words ?? [], pcm: samples, rate: rate)
+            let raw = heard?.words ?? []
+            let copy = await SpokenCopy.make(raw.map(\.text), language: language)
+            try Task.checkCancellation()
+            var next = WordTimes.take(raw: raw, pcm: samples, rate: rate, copy: copy)
             if last { next.duration = left }
             take.join(next)
             if let heard { recognized = true; fillers = fillers && heard.hearsFillers }

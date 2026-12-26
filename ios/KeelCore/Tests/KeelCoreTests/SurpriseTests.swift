@@ -74,3 +74,18 @@ private let now = at(2026, 12, 23)
     #expect(Surprise.following("gone", in: days) == days)
     #expect(Surprise.following(days[0].photos[0].id, in: [days[0]]) == [days[0]])
 }
+
+@Test func moodFollowsWhatIsInThePhotos() {
+    typealias Mood = Surprise.Mood
+    func fits(_ things: [String: Double], people: Bool = false) -> [Mood: Double] { Dictionary(uniqueKeysWithValues: Mood.allCases.map { ($0, $0.fit(things, people: people)) }) }
+    let lake = fits(["sky": 0.8, "lake": 0.6]), party = fits(["crowd": 0.7, "sky": 0.5, "people": 0.4]), friends = fits(["sky": 0.6], people: true)
+    #expect(Mood.shared([lake, lake, party]) == .calm)
+    #expect(Mood.shared([party, party, lake]) == .lively)
+    #expect(Mood.shared([friends, friends, lake]) == .together)
+    #expect(Mood.shared([]) == .calm)
+    for mood in Mood.allCases { #expect(!mood.styles().isEmpty) }
+    let coffee = fits(["cup": 0.7]), week = [("coffee", coffee), ("friends", friends), ("lake", lake), ("us", friends), ("party", party)]
+    #expect(Mood.together.fitting(week) { $0.1 }.map(\.0) == ["friends", "us", "party"])
+    #expect(Mood.lively.fitting(week) { $0.1 }.count == week.count) // one lively photo is no video
+    for template in Mood.allCases.flatMap({ $0.styles(wide: true) }) { #expect(template.suitsWide) }
+}

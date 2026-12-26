@@ -93,6 +93,49 @@ public enum Surprise {
         return (calm + (people ? [.peopleFirst] : []) + (oneDay ? [.oneDay] : [])).filter { !wide || $0.suitsWide }
     }
 
+    /// What a set of photos feels like.
+    public enum Mood: String, CaseIterable, Identifiable, Sendable {
+        case calm, lively, together
+        public var id: Self { self }
+        public var title: String { rawValue.capitalized }
+
+        private static let calmThings: Set<String> = ["sky", "blue_sky", "sunset_sunrise", "ocean", "lake", "water_body", "beach", "river", "waterfall", "mountain", "hill", "forest", "foliage", "flower",
+            "garden", "field", "grass", "land", "snow", "moon", "night_sky", "coffee", "tea_drink", "book", "candle", "cat", "path", "shore", "sand"]
+        private static let livelyThings: Set<String> = ["crowd", "concert", "celebration", "party", "fireworks", "sparkler", "sport", "ballgames", "dancing", "dog", "amusement_park", "carnival", "parade", "nightclub",
+            "disco_ball", "birthday_cake", "cake", "balloon", "bicycle", "surfing", "skiing", "swimming", "skateboarding", "soccer", "basketball", "stadium", "cityscape", "singer", "games", "rollercoaster", "motorcycle", "cocktail"]
+
+        /// How well one photo fits, from nothing to one, by what can be seen in it.
+        public func fit(_ things: [String: Double], people: Bool) -> Double {
+            func most(_ wanted: Set<String>) -> Double { things.filter { wanted.contains($0.key) }.values.max() ?? 0 }
+            return switch self {
+            case .calm: most(Self.calmThings) * (people || things["crowd", default: 0] > 0.3 ? 0.5 : 1) // friends under a blue sky are about the friends
+            case .lively: most(Self.livelyThings)
+            case .together: people ? 1 : things["people", default: 0]
+            }
+        }
+
+        /// The ones that suit this mood, or all of them when too few do.
+        public func fitting<Photo>(_ all: [Photo], _ fits: (Photo) -> [Mood: Double]) -> [Photo] {
+            let kept = all.filter { fits($0)[self, default: 0] >= 0.3 }
+            return kept.count >= Surprise.fewest ? kept : all
+        }
+
+        /// The mood most of the photos share. Calm when nothing stands out.
+        public static func shared(_ fits: [[Mood: Double]]) -> Mood {
+            func total(_ mood: Mood) -> Double { fits.reduce(0) { $0 + $1[mood, default: 0] } }
+            return allCases.reduce(.calm) { total($1) > total($0) + 0.001 ? $1 : $0 }
+        }
+
+        public func styles(wide: Bool = false) -> [Template] {
+            let all: [Template] = switch self {
+            case .calm: [.recap, .filmCuts]
+            case .lively: [.photoDump, .storyText]
+            case .together: [.peopleFirst, .recap]
+            }
+            return all.filter { !wide || $0.suitsWide }
+        }
+    }
+
     /// The style not seen for the longest time. The last one in the list was seen last.
     public static func next(_ styles: [Template], seen: [Template]) -> Template {
         styles.enumerated().min { (seen.lastIndex(of: $0.element) ?? -1, $0.offset) < (seen.lastIndex(of: $1.element) ?? -1, $1.offset) }?.element ?? .recap

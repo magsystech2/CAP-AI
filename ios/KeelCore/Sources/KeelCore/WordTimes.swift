@@ -10,7 +10,8 @@ public struct RawWord: Equatable, Sendable {
 }
 
 /// Speech recognition says which words were spoken, but its pause edges are loose. So the edges of each
-/// phrase come from the sound itself, and the recogniser only places words inside a phrase.
+/// phrase come from the sound itself. Inside a phrase, a spoken copy of the same words shows where each one starts,
+/// and the recogniser places them when there is no copy.
 public enum WordTimes {
     static let hop = 0.01, pause = 0.28, tail = 0.12, stray = 0.6
     struct Timed { var text: String; var start: Double; var end: Double }
@@ -18,10 +19,10 @@ public enum WordTimes {
     /// Apple's recogniser marks words slightly early. This suited eight test voices with known word times best.
     public static let early = 0.04
 
-    public static func take(raw: [RawWord], pcm: [Float], rate: Double, early: Double = early) -> Take {
+    public static func take(raw: [RawWord], pcm: [Float], rate: Double, early: Double = early, copy: SpokenCopy? = nil) -> Take {
         let raw = raw.map { RawWord($0.text, $0.start + early, $0.end + early) }
         let sounds = findSounds(pcm, rate: rate)
-        let timed = settleFillers(place(raw, on: sounds), pcm, rate: rate)
+        let timed = settleFillers(place(raw, on: sounds, shapes: copy?.starts.count == raw.count ? copy?.shapes(pcm) : nil), pcm, rate: rate)
         let duration = Double(pcm.count) / rate
         return Take(words: words(timed, duration: duration), duration: duration)
     }
@@ -69,10 +70,10 @@ public enum WordTimes {
         return merged.filter { $0.length >= 0.07 }
     }
 
-    static func place(_ raw: [RawWord], on sounds: [Span]) -> [Timed] {
-        var groups = sounds.map { (sound: $0, words: [RawWord]()) }
+    static func place(_ raw: [RawWord], on sounds: [Span], shapes: SpokenCopy.Shapes? = nil) -> [Timed] {
+        var groups = sounds.map { (sound: $0, words: [RawWord](), at: [Int]()) }
         var from = 0
-        for word in raw {
+        for (number, word) in raw.enumerated() {
             let time = (word.start + word.end) / 2
             var best: Int?
             var distance = stray
@@ -84,14 +85,17 @@ public enum WordTimes {
             guard let best else { continue } // a word over silence was not said
             from = best
             groups[best].words.append(word)
+            groups[best].at.append(number)
         }
-        return groups.flatMap { sound, words -> [Timed] in
+        return groups.flatMap { sound, words, at -> [Timed] in
             guard !words.isEmpty else { return [Timed(text: "", start: sound.start, end: sound.end)] }
+            var near = words.map(\.start)
+            if let shapes, at[at.count - 1] - at[0] == at.count - 1, let found = shapes.starts(of: at[0]..<at[0] + at.count, in: sound, near: near) { near = found }
             let room = min(0.02, sound.length / Double(words.count + 1))
             var starts = [sound.start]
             for index in words.indices.dropFirst() {
                 let highest = sound.end - room * Double(words.count - index)
-                starts.append(min(highest, max(starts[index - 1] + room, words[index].start)))
+                starts.append(min(highest, max(starts[index - 1] + room, near[index])))
             }
             return words.indices.map {
                 Timed(text: words[$0].text, start: starts[$0], end: $0 + 1 < starts.count ? starts[$0 + 1] : sound.end)

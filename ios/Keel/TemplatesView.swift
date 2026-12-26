@@ -97,11 +97,10 @@ struct TemplateChoice: Identifiable { let id = UUID(); var template: Template? }
 struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false; var grain = false; var light = false }
 
 struct TemplatesSheet: View {
-    let make: (TemplateOrder) -> Void
-    let maker: SurpriseMaker
-    /// Leaves for the Surprise page.
-    let week: () -> Void
-    private enum Step: Hashable { case look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
+    /// Makes the project, then opens it or saves it to Photos.
+    let make: (TemplateOrder, _ save: Bool) -> Void
+    @State private var maker = SurpriseMaker(week: true)
+    private enum Step: Hashable { case week, look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
     @State private var path: [Step]
     @State private var group = Group.all
     @State private var search = ""
@@ -111,8 +110,8 @@ struct TemplatesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(first: Template?, maker: SurpriseMaker, week: @escaping () -> Void, make: @escaping (TemplateOrder) -> Void) {
-        (self.make, self.maker, self.week) = (make, maker, week)
+    init(first: Template?, make: @escaping (TemplateOrder, _ save: Bool) -> Void) {
+        self.make = make
         _path = State(initialValue: first.map { [.look($0, Template.allCases)] } ?? [])
     }
 
@@ -149,8 +148,11 @@ struct TemplatesSheet: View {
             }
             .navigationDestination(for: Step.self) { step in
                 switch step {
+                case .week:
+                    SurpriseView(maker: maker, close: { path = [] }, finish: make).backdrop()
+                        .navigationTitle(onMac ? "From this week" : "").navigationBarTitleDisplayMode(.inline).toolbar(onMac ? .automatic : .hidden, for: .navigationBar)
                 case .look(let template, let all): TemplateViewer(first: template, all: all) { path.append(.fill($0, $1)) }
-                case .fill(let template, let picks): TemplatePage(template: template, first: picks, make: make)
+                case .fill(let template, let picks): TemplatePage(template: template, first: picks) { make($0, false) }
                 }
             }
         }
@@ -164,7 +166,7 @@ struct TemplatesSheet: View {
 
     /// The quickest start: this week's photos, already chosen.
     private var weekCard: some View {
-        Button(action: week) {
+        Button { path.append(.week) } label: {
             let wide = onMac && !textSize.isAccessibilitySize
             let layout = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
