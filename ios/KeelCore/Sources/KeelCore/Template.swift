@@ -162,8 +162,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             Line(prompt: "\(words.0) word", text: words.1, from: at, places: 1, y: 0.5, size: 0.24, face: .serif, color: .white, back: .shadow, motion: .fade)
         }
         case .beforeAfter: [
-            Line(prompt: "First label", text: "Before", from: 0, places: 1, y: 0.13, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.14),
-            Line(prompt: "Second label", text: "After", from: 1, places: 1, y: 0.13, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.4),
+            Line(prompt: "First label", text: "Before", from: 0, places: 1, y: 0.23, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.14),
+            Line(prompt: "Second label", text: "After", from: 1, places: 1, y: 0.23, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.4),
             Line(prompt: "What changed, if you want", text: "", from: 1, places: 1, y: 0.85, size: 0.085, face: .clean, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 1)]
         case .list: [Line(prompt: "Title", text: "5 small things I love", from: 0, places: 1, y: 0.48, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.36)]
             + zip(["First", "Second", "Third", "Fourth", "Fifth"], ["1. Golden evenings", "2. Long walks", "3. Good company", "4. City lights", "5. This face"]).enumerated().map { at, words in
