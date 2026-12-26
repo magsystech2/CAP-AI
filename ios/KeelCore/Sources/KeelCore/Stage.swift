@@ -63,7 +63,7 @@ struct Stage: @unchecked Sendable {
         case .blur: return (dark(blurred(shot.placed.place(frame).cropped(to: whole)), shot.dressing.dim), nil)
         case .inset:
             let back = dark(gray(shot.placed.place(frame).cropped(to: whole), 0), 0.25)
-            return (back, put(print(shot.placed.upright(frame)), at: CGPoint(x: size.width / 2, y: size.height / 2), turn: 0, scale: 0.72 + 0.08 * share))
+            return (back, put(print(shot.placed.upright(frame)), at: CGPoint(x: size.width / 2, y: size.height / 2), turn: 0, scale: (roomy ? 0.86 : 0.72) + 0.08 * share))
         case .full, .develop, .card, .stack: break
         }
         guard shot.dressing.layout == .card || shot.dressing.layout == .stack else {
@@ -76,19 +76,25 @@ struct Stage: @unchecked Sendable {
             return (dark(gray(placed.place(frame).cropped(to: whole), color), shot.dressing.dim), nil)
         }
         let print = print(shot.placed.upright(frame)), tilt = shot.dressing.tilt + (shot.index % 2 == 0 ? 1.5 : -1.5) * share
-        let middle = CGPoint(x: size.width / 2, y: size.height * 0.485), grow = 1 + 0.04 * share
+        let stacked = shot.dressing.layout == .stack
+        let middle = CGPoint(x: size.width / 2, y: size.height * (roomy ? (stacked ? 0.43 : 0.5) : 0.485)), grow = 1 + 0.04 * share
         var front = put(print, at: middle, turn: tilt, scale: grow)
-        if shot.dressing.layout == .stack {
-            let left = put(print, at: CGPoint(x: middle.x - size.width * 0.15, y: middle.y + size.height * 0.1), turn: tilt + 13 - 3 * share, scale: 0.8)
-            let right = put(print, at: CGPoint(x: middle.x + size.width * 0.16, y: middle.y - size.height * 0.09), turn: tilt - 11 + 3 * share, scale: 0.8)
+        if stacked {
+            let left = put(print, at: CGPoint(x: middle.x - size.width * 0.15, y: middle.y + size.height * (roomy ? 0.05 : 0.1)), turn: tilt + 13 - 3 * share, scale: 0.8)
+            let right = put(print, at: CGPoint(x: middle.x + size.width * 0.16, y: middle.y - size.height * (roomy ? 0.04 : 0.09)), turn: tilt - 11 + 3 * share, scale: 0.8)
             front = put(print, at: middle, turn: tilt, scale: grow * 0.86).composited(over: right).composited(over: left)
         }
-        return (paper ?? blurred(shot.placed.place(frame).cropped(to: whole)), front)
+        let back = paper ?? blurred(shot.placed.place(frame).cropped(to: whole))
+        // Words over it need the whole picture darker.
+        return shot.dressing.dim > 0 ? (dark(flat(back, front), shot.dressing.dim), nil) : (back, front)
     }
+
+    /// A wide picture without a border of its own has room for larger prints.
+    private var roomy: Bool { size.width > size.height && paper == nil }
 
     /// The picture with a white edge and a soft shadow, around its own middle.
     private func print(_ picture: CIImage) -> CIImage {
-        let scale = min(size.width * 0.76 / picture.extent.width, size.height * 0.54 / picture.extent.height), edge = size.width * 0.024
+        let scale = min(size.width * 0.76 / picture.extent.width, size.height * (roomy ? 0.76 : 0.54) / picture.extent.height), edge = roomy ? size.height * 0.02 : size.width * 0.024
         let small = picture.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let centered = small.transformed(by: CGAffineTransform(translationX: -small.extent.midX, y: -small.extent.midY))
         let sheet = centered.extent.insetBy(dx: -edge, dy: -edge)
@@ -182,9 +188,14 @@ struct Stage: @unchecked Sendable {
         for _ in 0..<8 { _ = random() }
         return canvas(size) { context in
             for index in 0..<count {
-                // One in each band, so they spread out, and none across the seam.
+                // One in each band, so they spread out.
                 let point = CGPoint(x: random() * size.width, y: size.height * (0.03 + 0.94 * (Double(index) + random()) / Double(count)))
-                draw(context, point, size.width, random)
+                // Whatever crosses the seam comes back in on the other side.
+                let before = state
+                for shift in [-1.0, 0, 1] {
+                    state = before
+                    draw(context, CGPoint(x: point.x, y: point.y + shift * size.height), min(size.width, size.height), random)
+                }
             }
         }
     }

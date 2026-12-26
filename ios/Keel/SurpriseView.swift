@@ -134,6 +134,15 @@ import Vision
         run { [self] in try await render() }
     }
 
+    private(set) var wide = false
+
+    func turn(_ wide: Bool) {
+        guard wide != self.wide else { return }
+        self.wide = wide
+        if wide, !template.suitsWide { template = Surprise.styles(items.count)[0] }
+        run { [self] in try await render() }
+    }
+
     /// Hands the photos over. The page starts fresh next time.
     func order() -> TemplateOrder {
         let order = composed
@@ -152,7 +161,7 @@ import Vision
     private var composed: TemplateOrder {
         let texts = Surprise.texts(template, title: title), room = template.room(texts)
         let best = Set(items.enumerated().sorted { (ranks[$0.element.id] ?? 0, -$0.offset) > (ranks[$1.element.id] ?? 0, -$1.offset) }.prefix(room).map(\.element.id))
-        return TemplateOrder(template: template, texts: texts, items: items.filter { best.contains($0.id) }, sound: false, title: title)
+        return TemplateOrder(template: template, texts: texts, items: items.filter { best.contains($0.id) }, sound: false, title: title, wide: wide)
     }
 
     private func run(_ job: @escaping @MainActor () async throws -> Void) {
@@ -317,7 +326,7 @@ struct SurpriseView: View {
             .onDisappear { maker.pause() }
             .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
             .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
-            .sheet(isPresented: $styling) { StylePicker(now: maker.template) { maker.change(to: $0) } }
+            .sheet(isPresented: $styling) { StylePicker(now: maker.template, wide: maker.wide) { maker.change(to: $0) } }
             .confirmationDialog("Don't show these photos again?", isPresented: $hiding, titleVisibility: .visible) {
                 Button("Don't show again", role: .destructive) { maker.hide() }
             } message: { Text("Surprise skips every photo from \(maker.title.lowercasedFirst). They stay in Photos.") }
@@ -329,7 +338,8 @@ struct SurpriseView: View {
         ZStack {
             if showsVideo {
                 Color.black.ignoresSafeArea()
-                video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top)
+                if maker.wide { video.frame(maxHeight: .infinity).padding(.bottom, 210) }
+                else { video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
                 VStack(spacing: 0) {
                     HStack {
                         round("xmark", "Close") { close?() }
@@ -364,6 +374,7 @@ struct SurpriseView: View {
     private var controls: some View {
         VStack(spacing: 10) {
             Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).frame(maxWidth: .infinity, alignment: .leading)
+            shapes
             saveButton
             HStack(spacing: 10) { editButton; styleButton }
             if maker.fromLibrary {
@@ -380,30 +391,13 @@ struct SurpriseView: View {
     private var page: some View {
         ScrollView {
             if showsVideo {
-                HStack(alignment: .center, spacing: 36) {
-                    video.frame(width: 300).clipShape(.rect(cornerRadius: 14))
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("MADE FOR YOU").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
-                        Text(maker.title).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                        Text(facts).foregroundStyle(Color.muted)
-                        HStack(spacing: 8) {
-                            ForEach(maker.shownItems) { Image(uiImage: $0.picture).resizable().scaledToFill().frame(width: 46, height: 58).clipShape(.rect(cornerRadius: 8)) }
+                Group {
+                    if maker.wide {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 32) { screen(480); about.frame(width: 360) }
+                            VStack(spacing: 28) { screen(520); about.frame(width: 520) }
                         }
-                        .accessibilityHidden(true)
-                        saveButton.padding(.top, 6)
-                        HStack(spacing: 10) { editButton; styleButton }
-                        HStack {
-                            if maker.fromLibrary {
-                                Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
-                                Spacer()
-                                Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
-                            } else {
-                                Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
-                            }
-                        }
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).quietButton()
-                    }
-                    .frame(maxWidth: 440)
+                    } else { HStack(spacing: 36) { screen(300); about.frame(maxWidth: 440) } }
                 }
                 .padding(28).background(Color.surface, in: .rect(cornerRadius: 16))
                 .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
@@ -412,12 +406,48 @@ struct SurpriseView: View {
         }
     }
 
+    private func screen(_ width: CGFloat) -> some View {
+        VStack(spacing: 14) { video.clipShape(.rect(cornerRadius: 14)); shapes.frame(maxWidth: 300) }.frame(width: width)
+    }
+
+    private var about: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("MADE FOR YOU").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
+            Text(maker.title).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Text(facts).foregroundStyle(Color.muted)
+            HStack(spacing: 8) {
+                ForEach(maker.shownItems) { Image(uiImage: $0.picture).resizable().scaledToFill().frame(width: 46, height: 58).clipShape(.rect(cornerRadius: 8)) }
+            }
+            .accessibilityHidden(true)
+            saveButton.padding(.top, 6)
+            HStack(spacing: 10) { editButton; styleButton }
+            HStack {
+                if maker.fromLibrary {
+                    Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                    Spacer()
+                    Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                } else {
+                    Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                }
+            }
+            .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).quietButton()
+        }
+    }
+
     // MARK: Shared
+
+    private var shapes: some View {
+        Picker("Shape", selection: Binding { maker.wide } set: { maker.turn($0) }) {
+            Text("Tall 9:16").tag(false)
+            Text("Wide 16:9").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden().disabled(busy)
+    }
 
     private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" }
 
     private var video: some View {
-        Color.black.aspectRatio(9 / 16, contentMode: .fit)
+        Color.black.aspectRatio(maker.wide ? 16 / 9 : 9 / 16, contentMode: .fit)
             .overlay { if let first = maker.items.first { Image(uiImage: first.picture).resizable().scaledToFill().blur(radius: 18).opacity(0.7) } }
             .overlay { if maker.step == .ready { SurpriseScreen(player: maker.player) } }
             .overlay { if busy { VStack(spacing: 14) { ProgressView().controlSize(.large); Text(maker.note).font(.subheadline.weight(.medium)) }.tint(.white).foregroundStyle(.white).padding(20).background(.black.opacity(0.5), in: .rect(cornerRadius: 16)) } }
@@ -524,6 +554,7 @@ struct SurpriseView: View {
 /// Every TrendFrame style, for the photos already here.
 private struct StylePicker: View {
     let now: Template
+    let wide: Bool
     let choose: (Template) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -531,8 +562,9 @@ private struct StylePicker: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    section("With several photos") { $0.move == nil && $0 != .quote && $0 != .product }
-                    section("With your best photo") { $0.move != nil || $0 == .quote }
+                    section("With several photos") { $0.move == nil && $0 != .quote && $0 != .product && (!wide || $0.suitsWide) }
+                    if wide { Text("These styles fit a wide video. Choose Tall to see them all.").font(.subheadline).foregroundStyle(Color.muted) }
+                    else { section("With your best photo") { $0.move != nil || $0 == .quote } }
                 }
                 .padding(20)
             }

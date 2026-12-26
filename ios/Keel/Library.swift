@@ -319,7 +319,7 @@ final class Library {
             }
         }
         // Fewer than the design has places for: they come round again.
-        guard let project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound) else { throw MediaError.unreadable }
+        guard let project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound, wide: order.wide) else { throw MediaError.unreadable }
         try Task.checkCancellation()
         return project
     }

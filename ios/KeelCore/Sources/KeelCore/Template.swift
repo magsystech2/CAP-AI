@@ -154,6 +154,25 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The ones also laid out for a wide picture.
+    public var suitsWide: Bool { [.recap, .filmCuts, .photoDump, .storyText].contains(self) }
+
+    /// The words placed for a wide picture, where sizes are shares of its height.
+    private var wideLines: [Line] {
+        guard suitsWide else { return lines }
+        /// How far down, how large, and the most height each may take.
+        let places: [(y: Double, size: Double, tall: Double)] = switch self {
+        case .photoDump: [(0.1, 0.12, 0.17)]
+        case .storyText: [(0.17, 0.08, 0.12), (0.3, 0.14, 0.2), (0.455, 0.115, 0.17), (0.7, 0.27, 0.36)]
+        default: [(0.5, 0.2, 0.5), (0.5, 0.15, 0.4)]
+        }
+        return zip(lines, places).map { line, place in
+            var line = line
+            (line.y, line.size, line.tall) = place
+            return line
+        }
+    }
+
     private static func words(_ text: String) -> [String] { text.split(whereSeparator: \.isWhitespace).prefix(10).map(String.init) }
 
     /// The places to fill. Big words has one for each word.
@@ -194,7 +213,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     public func filmLength(_ texts: [String]) -> Double { max(Still.length, (slots(texts).map(\.length).max() ?? 0) + 0.5) }
 
     /// A normal project with everything in place. There is one clip for each place, in order.
-    public func make(_ texts: [String], media: [Media], sound: Bool) -> Project? {
+    public func make(_ texts: [String], media: [Media], sound: Bool, wide: Bool = false) -> Project? {
         let slots = slots(texts)
         guard media.count == slots.count, !media.isEmpty else { return nil }
         /// The part of a clip that plays: from its middle, or all of a shorter one.
@@ -208,6 +227,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             var clip = Clip(file: media[at].file, info: media[at].info)
             if let focus = media[at].focus { (clip.focusX, clip.focusY) = (focus.x, focus.y) } else { clip.focusY = 0.5 }
             clip.dressing = slots[at].dressing
+            // Filling a wide picture would cut most of an upright one away, so it is shown whole.
+            if wide, suitsWide, media[at].info.height > media[at].info.width, [.full, .develop].contains(slots[at].dressing.layout) { clip.dressing?.layout = .card }
             return clip
         }
         func take(_ at: Int) -> Take {
@@ -232,19 +253,19 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         project.template = self
         project.mutesClips = !sound
         project.look.style = .off
-        project.finish.shape = .tall
+        project.finish.shape = wide ? .wide : .tall
 
         func add(_ line: Line, _ text: String, from: Int, places: Int) {
             let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, shown.indices.contains(from) else { return }
-            var overlay = Overlay(kind: .text, text: text, size: line.back == .photo ? line.size : Self.fit(text, line), start: shown[from].start)
+            var overlay = Overlay(kind: .text, text: text, size: line.back == .photo ? line.size : Self.fit(text, line, wide: wide), start: shown[from].start)
             (overlay.y, overlay.face, overlay.color, overlay.back, overlay.motion) = (line.y, line.face, line.color, line.back, line.motion)
             overlay.length = shown[from..<min(shown.count, from + places)].reduce(0) { $0 + $1.length }
             overlay.hold = places == 1 ? .clip : .all
             overlay.delay = line.delay
             project.overlays.append(overlay)
         }
-        for (at, line) in lines.enumerated() {
+        for (at, line) in (wide ? wideLines : lines).enumerated() {
             let text = texts.indices.contains(at) ? texts[at] : line.text
             if self == .bigWords { for (place, word) in Self.words(text).enumerated() { add(line, word.uppercased(), from: place, places: 1) } }
             else { add(line, text, from: line.from < 0 ? shown.count + line.from : line.from, places: line.places) }
@@ -253,15 +274,16 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// The largest size, up to the design's own, at which no word breaks and the text keeps to its place.
-    static func fit(_ text: String, _ line: Line) -> Double {
+    static func fit(_ text: String, _ line: Line, wide: Bool = false) -> Double {
         func measure(_ text: String, _ points: Double, _ room: Double) -> CGSize {
             let text = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): CaptionPainter.font(points, line.face)])
             return CTFramesetterSuggestFrameSizeWithConstraints(CTFramesetterCreateWithAttributedString(text), CFRange(), nil, CGSize(width: room, height: 1e5), nil)
         }
         let longest = text.split(whereSeparator: \.isWhitespace).map(String.init).max { measure($0, 100, 1e5).width < measure($1, 100, 1e5).width } ?? text
         var size = line.size
-        // Shares of a picture 1000 wide and 1778 tall.
-        while size > 0.03, measure(longest, size * 1000, 1e5).width > 860 || measure(text, size * 1000, 900).height > line.tall * 1778 { size *= 0.94 }
+        // The short side is 1000, and the long one 1778.
+        let across = wide ? 1600.0 : 900, down = wide ? 1000.0 : 1778
+        while size > 0.03, measure(longest, size * 1000, 1e5).width > across - 40 || measure(text, size * 1000, across).height > line.tall * down { size *= 0.94 }
         return size
     }
 }

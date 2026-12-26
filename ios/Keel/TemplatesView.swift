@@ -69,7 +69,7 @@ struct TemplateItem: Identifiable, Sendable {
 /// Which template to open. None shows them all.
 struct TemplateChoice: Identifiable { let id = UUID(); var template: Template? }
 
-struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil }
+struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false }
 
 struct TemplatesSheet: View {
     let make: (TemplateOrder) -> Void

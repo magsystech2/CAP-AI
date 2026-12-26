@@ -67,7 +67,7 @@ private func photos(_ template: Template) -> [Int] {
     }
 }
 
-private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil, real: URL? = nil) async throws -> Project {
+private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil, real: URL? = nil, wide: Bool = false) async throws -> Project {
     let texts = texts ?? template.lines.map(\.text)
     var media: [Template.Media] = []
     // Each sample starts with a picture of its own.
@@ -79,7 +79,7 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
         let info = try await Still.film(picture, to: folder.appending(path: file), length: template.filmLength(texts))
         media.append(Template.Media(file: file, info: info))
     }
-    return try #require(template.make(texts, media: template.pictures(texts).map { media[$0] }, sound: false))
+    return try #require(template.make(texts, media: template.pictures(texts).map { media[$0] }, sound: false, wide: wide))
 }
 
 @Test(arguments: Template.allCases) func everyTemplateMakesAnOrdinaryProject(_ template: Template) throws {
@@ -227,7 +227,22 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SAMPLES"] != nil), arguments: Template.allCases) func makeSamples(_ template: Template) async throws {
     let out = URL(filePath: ProcessInfo.processInfo.environment["SAMPLES"]!), folder = try workspace()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let made = try await filled(template, folder, real: ProcessInfo.processInfo.environment["PHOTOS"].map { URL(filePath: $0) }), plan = made.plan
+    let made = try await filled(template, folder, real: ProcessInfo.processInfo.environment["PHOTOS"].map { URL(filePath: $0) }, wide: ProcessInfo.processInfo.environment["WIDE"] != nil), plan = made.plan
     let cut = try await CutVideo.build(made, plan: plan, folder: folder, painter: CaptionPainter(made, plan: plan, folder: folder), finish: made.finish, shortSide: 540)
     try await cut.export(to: out.appending(path: "template-\(template.rawValue).mp4")) { _ in }
+}
+
+@Test(arguments: Template.allCases.filter(\.suitsWide)) func wideTemplatesKeepUprightPhotosWhole(_ template: Template) throws {
+    let texts = template.lines.map(\.text), slots = template.slots(texts)
+    let upright = SourceInfo(duration: 6, width: 1080, height: 1440, fps: 30), sideways = SourceInfo(duration: 6, width: 1440, height: 1080, fps: 30)
+    let media = slots.indices.map { Template.Media(file: "\($0).mp4", info: $0 % 2 == 0 ? upright : sideways) }
+    let wide = try #require(template.make(texts, media: media, sound: false, wide: true)), tall = try #require(template.make(texts, media: media, sound: false))
+    #expect(wide.finish.shape == .wide && tall.finish.shape == .tall)
+    #expect(wide.overlays.map(\.text) == tall.overlays.map(\.text) && wide.plan.length == tall.plan.length)
+    for (at, clip) in wide.clips.enumerated() {
+        let layout = slots[at].dressing.layout, filled = layout == .full || layout == .develop
+        #expect(clip.dressing?.layout == (at % 2 == 0 && filled ? .card : layout))
+    }
+    #expect(tall.clips.map(\.dressing) == slots.map(\.dressing))
+    for overlay in wide.overlays { #expect(overlay.y - overlay.size / 2 > 0 && overlay.y + overlay.size / 2 < 1) }
 }
