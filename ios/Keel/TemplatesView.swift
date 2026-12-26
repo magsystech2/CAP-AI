@@ -526,7 +526,7 @@ private extension View {
                     } else if !wide {
                         LinearGradient(stops: [.init(color: .umber.opacity(0.88), location: 0), .init(color: .umber.opacity(0.55), location: 0.32), .init(color: .umber.opacity(0.12), location: 0.5), .init(color: .umber.opacity(0.6), location: 0.68), .init(color: .umber.opacity(0.92), location: 1)], startPoint: .top, endPoint: .bottom)
                     } else {
-                        LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0), .init(color: .black.opacity(0.6), location: 0.35), .init(color: .clear, location: 0.7)], startPoint: .bottom, endPoint: .top)
+                        LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0), .init(color: .black.opacity(0.72), location: 0.5), .init(color: .black.opacity(0.2), location: 0.85), .init(color: .black.opacity(0.1), location: 1)], startPoint: .bottom, endPoint: .top)
                     }
                 }
                 .background(Color.umber)
@@ -682,7 +682,7 @@ private struct TemplatePage: View {
             Button {
                 handedOver = true
                 make(order)
-            } label: { Text("Make video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
+            } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
                 .padding(.horizontal, 20).padding(.vertical, 10)
         }
