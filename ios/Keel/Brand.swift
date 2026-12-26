@@ -44,13 +44,13 @@ extension View {
     /// Hides what a page is made of from the page around it. An iPhone gives the main thread 1 MB, and one screen
     /// described as a single nested type can use all of it and crash as the app opens. The simulator allows more.
     func sealed() -> AnyView { AnyView(self) }
-    /// A frosted card for things to read. It isn't glass, which is kept for things to press.
+    /// A paper card with a fine edge.
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
         scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
-    /// The soft colors behind every screen. Glass needs something to bend.
+    /// The paper behind every screen.
     func backdrop() -> some View { modifier(BehindPage()) }
 }
 
@@ -64,62 +64,73 @@ private struct BehindPage: ViewModifier {
     func body(content: Content) -> some View { content.background { if !shared { Backdrop() } } }
 }
 
-/// Preserve button boundaries when the user asks for opaque or higher-contrast controls.
-private struct ControlSurface<S: InsettableShape>: ViewModifier {
-    let glass: Glass
-    let shape: S
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func body(content: Content) -> some View {
-        if solid || contrast == .increased {
-            content.background(Color.surface, in: shape)
-                .overlay { shape.strokeBorder(Color.muted, lineWidth: 1).allowsHitTesting(false) }
-        } else {
-            content.glassEffect(glass, in: shape)
-        }
-    }
-}
-
-extension View {
-    func controlSurface(_ glass: Glass, in shape: some InsettableShape) -> some View {
-        modifier(ControlSurface(glass: glass, shape: shape))
-    }
-}
-
 private struct Card: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     let radius: Double
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.16, green: 0.12, blue: 0.30).opacity(scheme == .light ? 0.13 : 0), radius: 12, y: 7) }
-            // Light from above catches the upper edge.
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: contrast == .increased ? [Color.muted, Color.muted] : [Color.hairline, Color.hairline.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75) }
+        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.35, green: 0.22, blue: 0.08).opacity(scheme == .light ? 0.09 : 0), radius: 5, y: 2) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
     }
 }
 
-/// A quiet room with a little warm light from above.
+/// Plain paper behind every page.
 struct Backdrop: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
+    var body: some View { Color.paper.ignoresSafeArea().accessibilityHidden(true) }
+}
+
+/// The app's mark beside its name.
+struct Wordmark: View {
+    var size = 22.0
+    var tagline = false
     var body: some View {
-        Group {
-            if contrast == .increased {
-                Color.paper
-            } else if scheme == .light {
-                // Peach where the light comes in, lilac across from it.
-                MeshGradient(width: 3, height: 3, points: [[0, 0], [0.5, 0], [1, 0], [0, 0.4], [0.5, 0.45], [1, 0.4], [0, 1], [0.5, 1], [1, 1]],
-                             colors: [Color(red: 1, green: 0.80, blue: 0.69), Color(red: 0.98, green: 0.90, blue: 0.86), Color(red: 0.91, green: 0.90, blue: 0.96),
-                                      Color(red: 0.99, green: 0.94, blue: 0.93), Color(red: 0.96, green: 0.95, blue: 0.99), Color(red: 0.86, green: 0.86, blue: 1),
-                                      Color(red: 0.98, green: 0.98, blue: 0.99), Color(red: 0.97, green: 0.97, blue: 0.99), Color(red: 0.95, green: 0.95, blue: 0.99)])
-            } else {
-                Color.paper
-                    .overlay { RadialGradient(colors: [Color(red: 0.95, green: 0.42, blue: 0.25).opacity(0.22), .clear], center: .init(x: 0.08, y: -0.02), startRadius: 0, endRadius: 420) }
-                    .overlay { RadialGradient(colors: [Color(red: 0.45, green: 0.36, blue: 0.85).opacity(0.18), .clear], center: .init(x: 1.05, y: 0.35), startRadius: 0, endRadius: 460) }
+        VStack(alignment: .leading, spacing: size * 0.3) {
+            HStack(spacing: size * 0.38) {
+                StackMark().frame(width: size * 1.25, height: size * 1.35)
+                Text("Cap\(Text("AI").foregroundStyle(Color.gold))").font(.system(size: size * 1.2, weight: .semibold)).foregroundStyle(Color.ink)
             }
+            if tagline { Text("AI FOR VIDEO CREATORS").font(.system(size: 9.5, weight: .medium)).kerning(1.5).foregroundStyle(Color.muted) }
         }
-        .ignoresSafeArea().accessibilityHidden(true)
+        .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel("CapAI")
+    }
+}
+
+/// Three clips lying on each other, the lowest one gold.
+struct StackMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height, thick = h * 0.17, step = h * 0.255, rise = h * 0.2
+            for (index, color) in [Color.gold, .muted, .ink].enumerated() {
+                let y = h - thick - Double(index) * step
+                var side = Path()
+                side.move(to: CGPoint(x: 0, y: y - rise * 0.35)); side.addLine(to: CGPoint(x: w * 0.42, y: y)); side.addLine(to: CGPoint(x: w, y: y - rise))
+                side.addLine(to: CGPoint(x: w, y: y - rise + thick)); side.addLine(to: CGPoint(x: w * 0.42, y: y + thick)); side.addLine(to: CGPoint(x: 0, y: y - rise * 0.35 + thick)); side.closeSubpath()
+                context.fill(side, with: .color(color))
+                // The holes along the edge of the film.
+                for hole in 0..<4 {
+                    let x = w * (0.50 + Double(hole) * 0.125), drop = rise * (x - w * 0.42) / (w * 0.58)
+                    context.fill(Path(CGRect(x: x, y: y - drop + thick * 0.30, width: w * 0.055, height: thick * 0.38)), with: .color(.paper))
+                }
+            }
+            let top = h - thick - 2 * step
+            var lid = Path()
+            lid.move(to: CGPoint(x: 0, y: top - rise * 0.35)); lid.addLine(to: CGPoint(x: w * 0.56, y: top - rise * 1.5)); lid.addLine(to: CGPoint(x: w, y: top - rise)); lid.addLine(to: CGPoint(x: w * 0.42, y: top)); lid.closeSubpath()
+            context.fill(lid, with: .color(.ink)); context.stroke(lid, with: .color(.paper), lineWidth: max(0.6, h * 0.02))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A rising line in a frame, for TrendFrame.
+struct TrendMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
+        var path = Path(roundedRect: rect, cornerRadius: rect.width * 0.1)
+        path.addLines([at(0.20, 0.64), at(0.38, 0.44), at(0.52, 0.56), at(0.80, 0.26)])
+        path.addLines([at(0.62, 0.26), at(0.80, 0.26), at(0.80, 0.45)])
+        path.addLines([at(0.20, 0.80), at(0.80, 0.80)])
+        return path
     }
 }
 
@@ -240,6 +251,24 @@ struct AddVideoSheet: View {
                 }
             }
             .padding(.horizontal, 14).frame(minHeight: 54).contentShape(.rect)
+        }
+    }
+}
+
+/// Done, at the top of a tool. The Mac puts white words on a pale face in dark, so there it is only the word.
+struct DoneItem: ToolbarContent {
+    let act: () -> Void
+    var body: some ToolbarContent {
+        if onMac {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: act) {
+                    Text("Done").font(.callout.weight(.semibold)).foregroundStyle(Color.brass).padding(.horizontal, 14).frame(height: 32).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .confirmationAction) { Button("Done", action: act).tint(Color.brass) }
         }
     }
 }

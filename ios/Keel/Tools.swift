@@ -19,7 +19,7 @@ struct ToolSheet<Content: View>: View {
                 .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if let closePanel { closePanel() } else { dismiss() } } } }
+                .toolbar { DoneItem { if let closePanel { closePanel() } else { dismiss() } } }
         }
     }
 }

@@ -40,7 +40,7 @@ struct CaptionSheet: View {
             .glassForm()
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { if let closePanel { closePanel() } else { dismiss() } } } }
+            .toolbar { DoneItem { if let closePanel { closePanel() } else { dismiss() } } }
         }
     }
 
@@ -189,7 +189,7 @@ struct ExportSheet: View {
 
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(text).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(text).font(.display(.title2)).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }

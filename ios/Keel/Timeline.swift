@@ -284,7 +284,7 @@ struct SavingView: View {
 
     private func words(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
-            Text(title).font(.title2.weight(.semibold)).fontDesign(.rounded).foregroundStyle(Color.ink)
+            Text(title).font(.display(.title2)).foregroundStyle(Color.ink)
             Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }
     }

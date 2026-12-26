@@ -184,7 +184,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .safeAreaBar(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if selecting { manyButtons.padding(.horizontal, 20).padding(.vertical, 10) }
                 else if !onMac { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
@@ -387,25 +387,30 @@ struct HomeView: View {
 
     private var desktopSidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                WaveMark(height: 22, rests: true)
-                Text("CapAI").font(.title.bold())
-            }
-            .padding(.horizontal, 12).padding(.vertical, 24)
+            Wordmark(size: 26, tagline: true).padding(.horizontal, 10).padding(.top, 24).padding(.bottom, 24)
             sidebarRow("Home", "house", .home) { tab = .home }.help("⌘1")
             sidebarRow("Projects", "folder", .projects) { tab = .projects }.help("⌘2")
-            sidebarRow("TrendFrame", "square.grid.2x2") { templates = TemplateChoice() }.help("⌘T")
+            sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.help("⌘T")
                 .disabled(!canStart)
-            sidebarRow("Multi", "square.stack", .batch) { tab = .batch }.help("⌘3")
+            sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.help("⌘3")
+            sidebarRow("Record", "record.circle") { film() }.help("⌘R").disabled(!canStart)
+            sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.help("⌘K").disabled(!canStart)
             Divider().padding(.vertical, 10)
-            sidebarRow("Record", "video") { film() }.help("⌘R").disabled(!canStart)
-            sidebarRow("All tools", "slider.horizontal.3") { showsTools = true }.help("⌘K").disabled(!canStart)
-            Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
+            Spacer(minLength: 12)
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.title2).foregroundStyle(Color.gold).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(library.isWorking ? "CapAI is working" : "CapAI is ready").font(.system(size: 14.5))
+                    Text("All systems operational").font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1) }
+            .accessibilityElement(children: .combine)
         }
-        .foregroundStyle(Color.ink).padding(12).frame(width: 210)
-        .controlSurface(.regular.tint(Color.glaze), in: .rect(cornerRadius: 24))
-        .padding(14)
+        .foregroundStyle(Color.ink).padding(16).frame(width: 226)
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.hairline).frame(width: 1).ignoresSafeArea() }
     }
 
     private func sidebarRow(_ title: String, _ icon: String, _ destination: Workspace? = nil,
@@ -413,14 +418,13 @@ struct HomeView: View {
         let active = destination == tab
         return Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
+                Image(systemName: icon).font(.system(size: 18, weight: .light)).frame(width: 24).accessibilityHidden(true)
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .font(.body.weight(active ? .semibold : .medium))
-            .foregroundStyle(active ? Color.brass : Color.ink)
+            .font(.system(size: 15.5)).foregroundStyle(Color.ink)
             .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
+            .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 9))
             .contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
@@ -428,98 +432,120 @@ struct HomeView: View {
 
     private var desktopHome: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(spacing: 14) {
-                    sidebarToggle
-                    Text("Home").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 26) {
+                HStack(alignment: .top, spacing: 14) {
+                    if !sidebarVisible { sidebarToggle }
+                    // Out of sight here, but its shortcut still works.
+                    greeting.background { if sidebarVisible { sidebarToggle.opacity(0).allowsHitTesting(false).accessibilityHidden(true) } }
                     Spacer()
                     Button { look = scheme == .dark ? .light : .dark } label: {
-                        Image(systemName: scheme == .dark ? "sun.max" : "moon")
-                            .frame(width: 40, height: 40).gloss(false, in: .circle)
+                        Label { Text("Theme").foregroundStyle(Color.brass) } icon: { Image(systemName: scheme == .dark ? "moon" : "sun.max").foregroundStyle(Color.gold) }
+                            .font(.system(size: 15)).padding(.horizontal, 16).frame(height: 42).gloss(false, in: .rect(cornerRadius: 10)).contentShape(.rect)
                     }
                     .buttonStyle(SinkButton()).accessibilityLabel("Switch appearance").help("Light or dark (⇧⌘L)")
-                    Button(action: openFromFinder) {
-                        Label("Import video", systemImage: "square.and.arrow.down")
-                            .font(.headline).foregroundStyle(Color.onIvory)
-                            .padding(.horizontal, 20).frame(height: 44).polished(.ivory, in: .capsule)
+                    Button { tab = .profile } label: {
+                        Image(systemName: "person").font(.title3).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
                     }
-                    .buttonStyle(.plain).disabled(!canStart).help("Open in Manual edit (⌘I)")
+                    .buttonStyle(SinkButton()).accessibilityLabel("Settings").help("Settings (⌘,)")
                 }
-                .padding(.horizontal, 20)
-                HStack(spacing: 18) {
-                    autoCard
-                    VStack(spacing: 14) {
-                        desktopChoice(.manual, "slider.horizontal.3", "Trim and arrange clips")
-                        desktopChoice(.describe, "sparkles", "Ask CapAI")
-                    }
-                    .frame(maxWidth: 320)
+                HStack(alignment: .top, spacing: 20) {
+                    startCard("Auto cut (AI)", "scissors", "Add your footage and let AI remove silences, create cuts, and build a first draft.", "Start Auto Cut") { add(.auto) }
+                    startCard("Manual edit", "pencil.line", "Full control. Precision editing, timelines, layers, and all the tools you need.", "Open Editor") { add(.manual) }
+                    startCard("TrendFrame", "trend", "Find inspiration, add your photos and videos, and turn them into your next great video.", "Explore Trends") { templates = TemplateChoice() }
                 }
-                .padding(.horizontal, 20)
-                if !library.queue.isEmpty { jobs.padding(.horizontal, 20) }
+                .fixedSize(horizontal: false, vertical: true)
+                jobs
                 if !library.projects.isEmpty {
-                    VStack(spacing: 8) {
-                        heading("Recent projects", "See all projects") { tab = .projects }
-                        HStack(spacing: 16) {
-                            ForEach(library.projects.prefix(2)) { project in
-                                recentCover(project)
-                            }
-                        }.padding(.horizontal, 20)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Recent projects").font(.system(size: 25, design: .serif)).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Button { tab = .projects } label: {
+                                HStack(spacing: 10) { Text("View all projects"); Image(systemName: "arrow.right") }.font(.system(size: 14.5)).frame(minHeight: 40).contentShape(.rect)
+                            }.buttonStyle(.plain)
+                        }
+                        // Four in a row, and still a quarter each when there are fewer.
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 4), spacing: 18) {
+                            ForEach(library.projects.prefix(4)) { recentCard($0) }
+                        }
                     }
                 }
-                templateRow
             }
-            .foregroundStyle(Color.ink).padding(.vertical, 24).padding(.trailing, 12)
-            .frame(maxWidth: 1180).frame(maxWidth: .infinity)
+            .foregroundStyle(Color.ink).padding(.horizontal, 36).padding(.vertical, 30)
+            .frame(maxWidth: 1320).frame(maxWidth: .infinity)
         }
         .scrollEdgeEffectHidden(true, for: .top) // it drew a strip beside the sidebar
     }
 
-    private func desktopChoice(_ kind: Intent, _ icon: String, _ detail: String) -> some View {
-        Button { add(kind) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.title2).foregroundStyle(kind == .manual ? Color.ink : Color.brass)
-                    .frame(width: 32).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(kind == .manual ? "Manual edit" : "Describe").font(.title3.bold())
-                    Text(detail).font(.subheadline).foregroundStyle(Color.muted)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.right").foregroundStyle(Color.muted).accessibilityHidden(true)
-            }
-            .multilineTextAlignment(.leading).padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 104).gloss(false, in: .rect(cornerRadius: 22)).contentShape(.rect(cornerRadius: 22))
+    private var greeting: some View {
+        let hour = Calendar.current.component(.hour, from: .now)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(hour < 5 ? "Good evening," : hour < 12 ? "Good morning," : hour < 18 ? "Good afternoon," : "Good evening,").font(onMac ? .system(size: 20, design: .serif).italic() : .display(.title3, .regular).italic())
+            Text("Let’s create something great.").font(onMac ? .system(size: 35, design: .serif) : .display(.title, .regular)).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            if onMac { Text("Powerful AI tools and an editor that respects your time and your vision.").font(.system(size: 15)).foregroundStyle(Color.muted).padding(.top, 6) }
         }
-        .buttonStyle(SinkButton())
-        .disabled(!canStart)
+        .foregroundStyle(Color.ink)
     }
 
-    private func recentCover(_ project: Project) -> some View {
+    /// One way to begin: what it does, and its button. The whole card can be pressed.
+    private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if symbol == "trend" { TrendMark().stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)).frame(width: 33, height: 31) }
+                    else { Image(systemName: symbol).font(.system(size: 30, weight: .light)).rotationEffect(.degrees(symbol == "scissors" ? -90 : 0)).offset(x: symbol == "scissors" ? -7 : 0) }
+                }
+                .foregroundStyle(Color.gold).frame(height: 36).accessibilityHidden(true)
+                Text(title).font(onMac ? .system(size: 22, design: .serif) : .display(.title2, .regular)).padding(.top, 14)
+                Text(detail).font(onMac ? .system(size: 14.5) : .callout).lineSpacing(4).foregroundStyle(Color.ink.opacity(0.85)).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 18)
+                HStack(spacing: 12) { Text(action); Image(systemName: "arrow.right").accessibilityHidden(true) }
+                    .font(onMac ? .system(size: 16, weight: .medium) : .headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: onMac ? 40 : 46).gloss(true, in: .rect(cornerRadius: 7))
+            }
+            .foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.surface.opacity(0.6), in: .rect(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(SinkButton()).disabled(!canStart).opacity(library.isWorking ? 0.6 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func spoken(_ length: Double) -> String {
+        let all = Int(length.rounded())
+        return all < 60 ? "\(all)s" : all < 3600 ? "\(all / 60)m \(all % 60)s" : "\(all / 3600)h \(all % 3600 / 60)m"
+    }
+
+    private func recentCard(_ project: Project) -> some View {
         Button { opening = nil; path = [project.id] } label: {
-            Color.ink.frame(height: onMac ? 180 : 150)
-                .overlay {
-                    if let image = UIImage(contentsOfFile: library.poster(project).path) {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                Color.stage.aspectRatio(onMac ? 1.8 : 1.75, contentMode: .fit)
+                    .overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
+                    .clipped()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(project.title).font(onMac ? .system(size: 17, design: .serif) : .display(.headline, .regular)).lineLimit(1)
+                    Text("Edited \(library.edited(project).formatted(.relative(presentation: .named)))  •  \(spoken(project.plan.length))")
+                        .font(onMac ? .system(size: 12.5) : .footnote).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(project.exported == nil ? "Draft" : "Exported").font(.footnote.weight(.medium)).foregroundStyle(Color.brass)
+                        .padding(.horizontal, 10).frame(minHeight: 28).background(Color.chosen, in: .rect(cornerRadius: 7)).padding(.top, 6)
                 }
-                .overlay { LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom) }
-                .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(project.title).font(onMac ? .title3.bold() : .headline).lineLimit(1).minimumScaleFactor(0.8)
-                        Text("\(project.created.formatted(.relative(presentation: .named)))  ·  \(clock(project.plan.length))")
-                            .font((onMac ? Font.subheadline : .footnote).monospacedDigit())
-                    }
-                    .foregroundStyle(.white).padding(onMac ? 18 : 14)
-                }
-                .framed()
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
+            }
+            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.surface).clipShape(.rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1) }.contentShape(.rect)
         }
         .buttonStyle(.plain).contextMenu { actions(project) }
-        .accessibilityLabel("Open \(project.title)")
-        .overlay(alignment: .topTrailing) {
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Open \(project.title), \(clock(project.plan.length)), \(project.exported == nil ? "draft" : "exported")")
+        .overlay(alignment: .bottomTrailing) {
             Menu { actions(project) } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(.black.opacity(0.6), in: .circle)
+                Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
             }
-            .flatMenu().padding(10).accessibilityLabel("Options for \(project.title)")
+            .flatMenu().padding(.trailing, 4).padding(.bottom, 6).dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
         }
     }
 
@@ -528,11 +554,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
                     top.sealed()
-                    autoCard.sealed()
+                    greeting.frame(maxWidth: .infinity, alignment: .leading)
+                    startCard("Auto cut (AI)", "scissors", "Add your footage and let AI remove silences, create cuts, and build a first draft.", "Start Auto Cut") { add(.auto) }.sealed()
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
-                        choice(.manual, "slider.horizontal.3", "Manual edit", Color.ink)
-                        choice(.describe, "sparkles", "Describe", Color.brass)
+                        choice(.manual, "pencil.line", "Manual edit", Color.gold)
+                        choice(.describe, "sparkles", "Describe", Color.gold)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -541,7 +568,7 @@ struct HomeView: View {
                     VStack(spacing: 8) {
                         heading("Recent", "See all projects") { tab = .projects }
                         ScrollView(.horizontal) {
-                            HStack(spacing: 12) { ForEach(library.projects.prefix(6)) { recentCover($0).frame(width: textSize.isAccessibilitySize ? 300 : 210) } }.scrollTargetLayout()
+                            HStack(spacing: 12) { ForEach(library.projects.prefix(6)) { recentCard($0).frame(width: textSize.isAccessibilitySize ? 300 : 210) } }.scrollTargetLayout()
                         }
                         .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }
@@ -558,8 +585,7 @@ struct HomeView: View {
 
     private var top: some View {
         HStack(spacing: 10) {
-            WaveMark(height: 26, rests: true).fixedSize()
-            Text("CapAI").font(.title2.bold()).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            Wordmark(size: 24).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Group {
                 HStack(spacing: 8) {
@@ -579,27 +605,6 @@ struct HomeView: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.bottom, 4)
     }
 
-    /// The first thing to do here, so it is the only strong color on the page.
-    private var autoCard: some View {
-        Button { add(.auto) } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: "scissors").font(.title2.weight(.medium)).padding(.bottom, 8).accessibilityHidden(true)
-                    Text("Auto cut").font(.largeTitle.bold())
-                    Text(onMac ? "Remove pauses, filler words and retakes. Drop a video here to start." : "Remove pauses, filler words and retakes.").font(.subheadline).foregroundStyle(.white.opacity(0.9)).frame(maxWidth: onMac || textSize.isAccessibilitySize ? .infinity : 210, alignment: .leading)
-                }
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.right").font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .foregroundStyle(Color(red: 0.10, green: 0.11, blue: 0.16)).frame(width: 48, height: 48).gloss(false, in: .circle).environment(\.colorScheme, .light).accessibilityHidden(true)
-            }
-            .foregroundStyle(.white).padding(20).frame(maxWidth: .infinity, minHeight: onMac ? 222 : 156)
-            .background { DuskFace() }.contentShape(.rect(cornerRadius: 28))
-        }
-        .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
-    }
-
     private func choice(_ kind: Intent, _ symbol: String, _ title: String, _ tint: Color) -> some View {
         Button { add(kind) } label: {
             HStack(spacing: 10) {
@@ -607,7 +612,7 @@ struct HomeView: View {
                 Text(title).font(.headline).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 68)
-            .gloss(false, in: .rect(cornerRadius: 24)).contentShape(.rect(cornerRadius: 24))
+            .gloss(false, in: .rect(cornerRadius: 16)).contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine).accessibilityHint(kind.detail)
@@ -700,13 +705,18 @@ struct HomeView: View {
     private var projects: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if !selecting && !library.projects.isEmpty { searchField }
+                if !selecting && !library.projects.isEmpty { if onMac { projectTools } else { searchField } }
                 if !folders.isEmpty && search.isEmpty { folderChips }
                 jobs
-                if asGrid { grid(found) } else { LazyVStack(spacing: 12) { ForEach(found) { entry($0) } } }
+                let shown = found
+                if asGrid { grid(shown) } else { LazyVStack(spacing: 12) { ForEach(shown) { entry($0) } } }
+                if onMac && !shown.isEmpty {
+                    Text(shown.count == library.projects.count ? "\(shown.count) \(shown.count == 1 ? "project" : "projects")" : "Showing \(shown.count) of \(library.projects.count) projects")
+                        .font(.footnote).foregroundStyle(Color.muted).frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
-            .readable(1040)
+            .readable(1180)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay {
@@ -723,6 +733,42 @@ struct HomeView: View {
         }
     }
 
+    /// Search, what to show, its order, and pictures or rows, all in sight on a Mac.
+    private var projectTools: some View {
+        HStack(spacing: 12) {
+            searchField.frame(maxWidth: 300)
+            choices(filter == "all" ? "All projects" : filter == "exported" ? "Exported" : "Not exported", "line.3.horizontal.decrease", "Show") {
+                Picker("Show", selection: $filter) { Text("All projects").tag("all"); Text("Exported").tag("exported"); Text("Not exported").tag("waiting") }
+            }
+            choices(sort.capitalized, "arrow.up.arrow.down", "Sort by") {
+                Picker("Sort by", selection: $sort) { Text("Newest").tag("newest"); Text("Name").tag("name"); Text("Longest").tag("longest"); Text("Largest").tag("largest") }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 4) { layoutButton("Grid", "square.grid.2x2", true); layoutButton("List", "list.bullet", false) }
+        }
+        .foregroundStyle(Color.ink)
+    }
+
+    private func choices(_ title: String, _ symbol: String, _ label: String, @ViewBuilder _ content: () -> some View) -> some View {
+        Menu { content().pickerStyle(.inline).labelsHidden() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).foregroundStyle(Color.muted)
+                Text(title).lineLimit(1).fixedSize()
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Color.muted)
+            }
+            .font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 44).gloss(false, in: .rect(cornerRadius: 10)).contentShape(.rect)
+        }
+        .flatMenu().accessibilityLabel("\(label), \(title)")
+    }
+
+    private func layoutButton(_ title: String, _ symbol: String, _ large: Bool) -> some View {
+        Button { asGrid = large } label: {
+            Label(title, systemImage: symbol).font(.subheadline.weight(.medium)).foregroundStyle(asGrid == large ? Color.brass : Color.muted)
+                .padding(.horizontal, 14).frame(height: 44).background(asGrid == large ? Color.chosen : .clear, in: .rect(cornerRadius: 10)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(asGrid == large ? .isSelected : [])
+    }
+
     /// In the page, because the system places its own search field over the projects at the bottom.
     private var searchField: some View {
         HStack(spacing: 8) {
@@ -735,21 +781,26 @@ struct HomeView: View {
             }
         }
         .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)
-        .background(Color.frost, in: .capsule).overlay { Capsule().strokeBorder(Color.hairline, lineWidth: 0.75) }
+        .background(Color.surface, in: .rect(cornerRadius: 10)).overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
     }
 
     /// The page's name and buttons, which an iPhone keeps in its navigation bar.
     private var macHeader: some View {
         HStack(spacing: 12) {
             sidebarToggle
-            Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(.largeTitle.bold()).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
+            }
             Spacer()
-            if tab == .projects && !library.projects.isEmpty {
-                if !selecting { arrangeMenu.flatMenu().labelStyle(.iconOnly).frame(width: 40, height: 40).gloss(false, in: .circle).help("Sort, filter and view") }
-                Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton()
+            if tab == .projects {
+                if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton() }
+                if !selecting {
+                    Button { add(.auto) } label: { Label("New project", systemImage: "plus") }.mainButton().disabled(!canStart)
+                }
             }
         }
-        .padding(.horizontal, 20).padding(.top, 12).frame(maxWidth: tab == .batch || tab == .profile ? 760 : 1040).frame(maxWidth: .infinity)
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, tab == .projects ? 6 : 0).frame(maxWidth: tab == .batch || tab == .profile ? 760 : 1180).frame(maxWidth: .infinity)
     }
 
     private var arrangeMenu: some View {
@@ -817,7 +868,7 @@ struct HomeView: View {
                     Button { folder = name } label: {
                         Text(name.isEmpty ? "All" : name).font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
                             .foregroundStyle(folder == name ? Color.onIvory : Color.ink)
-                            .background(folder == name ? Color.ivory : Color.frost, in: .capsule)
+                            .background(folder == name ? Color.ivory : Color.lift, in: .rect(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(folder == name ? .isSelected : [])
@@ -827,7 +878,7 @@ struct HomeView: View {
     }
 
     private func grid(_ list: [Project]) -> some View {
-        let columns = textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: onMac ? 212 : 150), spacing: 14, alignment: .top)]
+        let columns = textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: onMac ? 264 : 158), spacing: onMac ? 20 : 12, alignment: .top)]
         return LazyVGrid(columns: columns, spacing: 20) {
             ForEach(list) { project in
                 if selecting {
@@ -838,11 +889,10 @@ struct HomeView: View {
                     projectLink(project) { card(project, picked: nil) }
                         .buttonStyle(.plain)
                         .contextMenu { actions(project) }
-                        .overlay(alignment: .topTrailing) {
+                        .overlay(alignment: .bottomTrailing) {
                             Menu { actions(project) } label: {
-                                Image(systemName: "ellipsis").font(.subheadline.weight(.bold)).foregroundStyle(.white)
-                                    .frame(width: 30, height: 30).background(.black.opacity(0.6), in: .circle)
-                                    .frame(width: 44, height: 44).contentShape(.rect)
+                                Image(systemName: "ellipsis").rotationEffect(.degrees(90)).font(.body.weight(.semibold)).foregroundStyle(Color.muted)
+                                    .frame(width: 40, height: 44).contentShape(.rect)
                             }
                             .flatMenu()
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -862,33 +912,47 @@ struct HomeView: View {
 
     /// `picked` is nil outside selection.
     private func card(_ project: Project, picked: Bool?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Color.surface.aspectRatio(onMac ? 1.6 : 0.8, contentMode: .fit)
+        let words = project.take.words.count { $0.kind == .word }
+        return VStack(alignment: .leading, spacing: 0) {
+            Color.stage.aspectRatio(onMac ? 1.75 : 1, contentMode: .fit)
                 .overlay {
                     if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() }
                     else { Image(systemName: "film").font(.title).foregroundStyle(Color.muted) }
                 }
-                .overlay(alignment: .bottomLeading) {
-                    HStack(spacing: 4) {
-                        if project.exported != nil { Text("Exported").fontWeight(.semibold).foregroundStyle(Color.brass) }
-                        Text(clock(project.plan.length)).monospacedDigit()
-                    }
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 8).padding(.vertical, 4).background(.black.opacity(0.7), in: .capsule).padding(8)
-                }
                 .overlay(alignment: .topLeading) {
                     if let picked {
-                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(picked ? Color.brass : .white)
-                            .background(.black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(.white)
+                            .background(picked ? Color.walnut : .black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
+                    } else if project.exported != nil {
+                        Text("Exported").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 9).padding(.vertical, 5).background(Color.walnut, in: .rect(cornerRadius: 7)).padding(8)
                     }
                 }
-                .framed()
-                .overlay { if picked == true { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.brass, lineWidth: 3) } }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(project.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
-                Text(cutLine(project)).font(.footnote).foregroundStyle(Color.muted)
+                .overlay(alignment: .bottomTrailing) {
+                    if picked == nil {
+                        Image(systemName: "play.fill").font(.footnote).foregroundStyle(.white).frame(width: 36, height: 36)
+                            .background(.black.opacity(0.55), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.2) }.padding(8).accessibilityHidden(true)
+                    }
+                }
+                .framed(10)
+            Text(project.title).font(.display(onMac ? .title3 : .headline)).lineLimit(onMac ? 1 : 2, reservesSpace: true).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+                .padding(.horizontal, 4).padding(.top, 10).padding(.bottom, 8)
+            Rectangle().fill(Color.hairline).frame(height: 0.75)
+            // On a narrow card the length matters more than the number of words.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    Label(clock(project.plan.length), systemImage: "clock")
+                    if words > 0 { Label("\(words.formatted()) \(words == 1 ? "word" : "words")", systemImage: "doc.text") }
+                }
+                .fixedSize()
+                Label(clock(project.plan.length), systemImage: "clock").fixedSize()
             }
+            .font(.footnote.monospacedDigit()).labelIconToTitleSpacing(5).foregroundStyle(Color.muted)
+            .padding(.leading, 4).padding(.trailing, 32).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         }
+        .padding(.horizontal, onMac ? 12 : 8).padding(.top, onMac ? 12 : 8).padding(.bottom, 4)
+        .card(16)
+        .overlay { if picked == true { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.brass, lineWidth: 2.5) } }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -987,18 +1051,6 @@ struct HomeView: View {
 /// Nothing was cut to make a template, so it only says how long it is.
 func cutLine(_ project: Project) -> String {
     project.template == nil ? cutLine(project.original.length, project.plan.length) : "\(clock(project.plan.length)), template"
-}
-
-/// The polished face of the first button on Home.
-private struct DuskFace: View {
-    @Environment(\.sunk) private var sunk
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 28)
-        shape.fill(LinearGradient.dusk)
-            .shadow(color: Color(red: 0.30, green: 0.10, blue: 0.14).opacity(0.24), radius: sunk ? 4 : 12, y: sunk ? 2 : 5)
-            .overlay { Sheen(0.24, in: shape) }
-            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.60), .white.opacity(0.08), .white.opacity(0.30)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
-    }
 }
 
 extension View {

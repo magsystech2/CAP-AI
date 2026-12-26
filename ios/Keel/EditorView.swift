@@ -17,13 +17,16 @@ struct EditorView: View {
     @AppStorage("hint.words") private var knowsWords = false
     @AppStorage("hint.film") private var knowsFilm = false
     @State private var showsMore = false
-    @State private var afterMore: (() -> Void)?
+    /// A small picture gives the words the room.
+    @AppStorage("editor.smallPicture") private var small = false
+    @State private var finding = ""
+    @State private var muted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What the person came for. It counts until that screen closes.
     @State private var start: EditorStart?
     @State private var showsCover = false
     @State private var byHand: Bool
-    @State private var inspectorVisible: Bool
     @State private var timelineScale = 44.0
     @State private var fitFilm = 0
     @State private var showsKeys = false
@@ -42,21 +45,13 @@ struct EditorView: View {
         case .check: _reviewCut = State(initialValue: true)
         case .play, nil: break
         }
-        // With nothing cut and nothing to read, the timeline is the better place to start.
-        _inspectorVisible = State(initialValue: onMac && project.deferredSpeech != true && (project.template != nil || project.take.hasWords))
         _byHand = State(initialValue: project.removed.isEmpty || project.template != nil)
         _model = State(initialValue: EditorModel(project: project, library: library))
     }
 
     var body: some View {
         Group {
-            if onMac { desk.sealed() } else {
-                VStack(spacing: 0) {
-                    player.sealed()
-                    controls.sealed()
-                    if byHand { handHint } else { transcript.sealed() }
-                }
-            }
+            if onMac { desk.sealed() } else { hand.sealed() }
         }
         .backdrop()
         .focusedSceneValue(\.editor, model)
@@ -66,16 +61,17 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Version", selection: $model.showsCut) {
-                    Text("Cut").tag(true)
-                    Text("Original").tag(false)
+            ToolbarItem(placement: .principal) { Wordmark(size: 19).dynamicTypeSize(.large) }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Export", systemImage: "square.and.arrow.up") { model.pause(); showsExport = true }
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { fullScreen = true }
+                    Button("Cover", systemImage: "photo.badge.plus") { model.pause(); showsCover = true }
+                    if canCompare {
+                        Button("Compare cuts", systemImage: "rectangle.split.3x1") { model.pause(); comparing = true }
+                        Menu("Pauses", systemImage: "scissors") { tightnessPicker }
+                    }
                 }
-                .pickerStyle(.segmented).frame(width: 190)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { model.pause(); showsExport = true } label: { Text("Export").fontWeight(.semibold).foregroundStyle(.white) }
-                    .buttonStyle(.glassProminent).tint(Color(red: 0.80, green: 0.29, blue: 0.08))
             }
         }
         .onAppear {
@@ -90,11 +86,9 @@ struct EditorView: View {
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
         .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
         .sealed()
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { tools.sealed() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { playBar.sealed() } }
+        .overlay(alignment: .bottomTrailing) { if !onMac && showsMore { toolPanel.sealed() } }
         .onChange(of: tool) { _, now in if onMac && now == nil { leaveTool() } }
-        .onChange(of: model.project.deferredSpeech) { before, after in
-            if onMac && before == true && after != true && model.project.take.hasWords { inspectorVisible = true }
-        }
         .sheet(item: onMac ? .constant(nil) : $tool, onDismiss: leaveTool) { tool in
             page(tool)
             .presentationDetents([.medium, .large])
@@ -137,7 +131,7 @@ struct EditorView: View {
                       compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: { model.pause(); showsExport = true },
                       zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true })
     }
-    private func showWords() { (tool, inspectorVisible) = (nil, true) }
+    private func showWords() { tool = nil }
 
     /// Keys too short for the menu bar.
     private var keys: [KeyPress] { model.playKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
@@ -157,126 +151,148 @@ struct EditorView: View {
         }
     }
 
-    /// Every tool down the side, what it opens beside it, the picture in the middle, and the film along the bottom.
+    /// Words are worth a column of their own unless the video has none.
+    private var showsWords: Bool { model.project.template == nil && (model.project.deferredSpeech == true || !model.project.take.isQuiet) }
+    /// Tools change the picture, so it comes back while one is open.
+    private var tucked: Bool { small && showsWords && tool == nil }
+
+    /// The words on the left, the picture over the film in the middle, the tools on the right.
     private var desk: some View {
-        VStack(spacing: 10) {
-            desktopHeader
-            HStack(spacing: 10) {
-                rail
-                VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        if inspectorVisible || tool != nil {
-                            inspector
-                                .frame(minWidth: 310, idealWidth: 350, maxWidth: 380, maxHeight: .infinity)
-                                .clipShape(.rect(cornerRadius: 16)).card(16)
-                                .transition(.move(edge: .leading).combined(with: .opacity))
+        VStack(spacing: 0) {
+            desktopHeader.padding(.horizontal, 18).padding(.vertical, 10)
+            Divider()
+            GeometryReader { box in
+                // Too narrow for three columns: a tool takes the place of the words while it is open.
+                let wide = box.size.width >= 1160
+                HStack(spacing: 14) {
+                    if showsWords && !tucked && (wide || tool == nil) {
+                        wordsColumn.frame(width: min(460, max(310, box.size.width * 0.28)))
+                    }
+                    VStack(spacing: 14) {
+                        if tucked { wordsColumn } else { stage }
+                        VStack(spacing: 8) {
+                            desktopTools
+                            timeline
                         }
-                        stage
+                        .padding(14).card(14)
                     }
-                    VStack(spacing: 8) {
-                        desktopTools
-                        timeline
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 10).card(16)
+                    if wide || tool != nil { inspector.frame(width: 330) } else { slimTools }
                 }
+                .padding(14)
             }
         }
-        .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 4)
         .foregroundStyle(Color.ink)
-        .background(Color.paper.opacity(0.72))
     }
 
-    /// The picture floats on a quiet stage, so a tall video isn't lost in a black box.
+    private var wordsColumn: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+                    TextField("Search the words", text: $finding, prompt: Text("Search the words").foregroundStyle(Color.muted)).autocorrectionDisabled()
+                    if !finding.isEmpty {
+                        Button("Clear search", systemImage: "xmark.circle.fill") { finding = "" }.labelStyle(.iconOnly).foregroundStyle(Color.muted)
+                    }
+                }
+                .padding(.horizontal, 12).frame(height: 40)
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                icon(small ? "Show the picture" : "Hide the picture", small ? "rectangle.righthalf.inset.filled" : "rectangle") { resize() }
+                    .help(small ? "Show the picture" : "Hide the picture, for more room to read")
+            }
+            .padding(12)
+            transcript.frame(maxWidth: 820).frame(maxWidth: .infinity)
+            if tucked { Divider(); deskTransport.padding(.top, 8) }
+            Divider()
+            HStack {
+                let count = model.lines.reduce(0) { $0 + $1.words.count { $0.kind == .word && model.kept.contains($0.id) } }
+                Text("\(count.formatted()) \(count == 1 ? "word" : "words")  ·  \(clock(model.cutLength))").monospacedDigit().foregroundStyle(Color.muted)
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline).padding(.horizontal, 16).frame(height: 42)
+        }
+        .buttonStyle(.plain).clipShape(.rect(cornerRadius: 14)).card(14)
+    }
+
+    private func resize() { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { small.toggle() } }
+
     private var stage: some View {
         VStack(spacing: 0) {
-            screen.shadow(color: .black.opacity(0.28), radius: 18, y: 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
-            deskTransport
+            screen.frame(maxWidth: .infinity, maxHeight: .infinity).padding(14)
+                .background(Color.stage)
+            deskTransport.padding(.vertical, 8)
         }
-        .background(Color.stage, in: .rect(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+        .clipShape(.rect(cornerRadius: 14)).card(14)
     }
 
     private var deskTransport: some View {
-        HStack(spacing: 4) {
-            Text("\(clock(model.time)) / \(clock(model.length))").font(.callout.monospacedDigit().weight(.medium)).lineLimit(1)
-                .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            icon("Back 5 seconds", "gobackward.5") { model.seek(model.time - 5) }
+        HStack(spacing: 6) {
             Button { model.toggle() } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Color.onIvory)
-                    .contentTransition(.symbolEffect(.replace)).frame(width: 46, height: 46).polished(.ivory, in: .circle).contentShape(.circle)
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                    .contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).contentShape(.rect)
             }
-            .accessibilityLabel(model.isPlaying ? "Pause" : "Play").help("Play or pause (Space)").padding(.horizontal, 6)
-            icon("Forward 5 seconds", "goforward.5") { model.seek(model.time + 5) }
-            icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityLabel(model.isPlaying ? "Pause" : "Play").help("Play or pause (Space)")
+            icon(muted ? "Sound on" : "Sound off", muted ? "speaker.slash" : "speaker.wave.2") { muted.toggle(); model.player.isMuted = muted }
+                .help(muted ? "Sound on" : "Sound off, in this preview only")
+            Text("\(clock(model.time)) / \(clock(model.length))").font(.callout.monospacedDigit()).lineLimit(1).fixedSize()
+                .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
+            scrubber.padding(.horizontal, 8)
+            icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.help("Full screen (⇧⌘F)")
         }
-        .buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 10)
+        .buttonStyle(.plain).padding(.horizontal, 12)
     }
 
-    private var rail: some View {
-        ScrollView {
-            VStack(spacing: 4) {
-                railItem(model.project.template == nil ? "Words" : "Start", model.project.template == nil ? "text.quote" : "rectangle.stack.badge.play", on: tool == nil && inspectorVisible) {
-                    if tool != nil { tool = nil; inspectorVisible = true } else { inspectorVisible.toggle() }
-                }
-                ForEach(Tool.rail) { item in
-                    railItem(item.rawValue.capitalized, item.icon, on: tool == item) {
-                        if tool == item { tool = nil; inspectorVisible = false } else { openTool(item) }
-                    }
-                }
-                railItem("Cover", "photo.badge.plus", on: false) { model.pause(); showsCover = true }
-            }
-            .padding(6)
+    private var scrubber: some View {
+        Slider(value: Binding(get: { min(model.time, max(0.1, model.length)) }, set: { model.seek($0) }), in: 0...max(0.1, model.length)) { Text("Position") } onEditingChanged: { held in
+            if held { model.pause() }
+            model.scrubbing = held
         }
-        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-        .frame(width: 80).card(16)
-    }
-
-    private func railItem(_ title: String, _ symbol: String, on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button { withAnimation(.snappy(duration: 0.22)) { act() } } label: {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.title3.weight(.medium)).frame(height: 22)
-                Text(title).font(.caption.weight(on ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(on ? Color.brass : Color.ink)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .background { if on { RoundedRectangle(cornerRadius: 12).fill(Color.chosen).overlay { Sheen(0.26, in: RoundedRectangle(cornerRadius: 12)) } } }.contentShape(.rect)
-        }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .controlSize(.small).tint(Color.brass).accessibilityValue(clock(model.time))
     }
 
     private var desktopHeader: some View {
         HStack(spacing: 12) {
-            Button { back?() } label: {
-                Image(systemName: "chevron.left").frame(width: 36, height: 36).contentShape(.rect)
-            }
-            .accessibilityLabel("Back").help("Back (⌘[)")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.project.title).font(.headline).lineLimit(1).truncationMode(.middle)
-                if model.library.unsaved.contains(model.project.id) {
-                    Label("Unsaved edits", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.brass)
+            HStack(spacing: 12) {
+                Button { back?() } label: {
+                    Image(systemName: "chevron.left").frame(width: 32, height: 36).contentShape(.rect)
+                }
+                .accessibilityLabel("Back").help("Back (⌘[)")
+                Wordmark(size: 20)
+                Rectangle().fill(Color.hairline).frame(width: 1, height: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.project.title).font(.display(.headline)).lineLimit(1).truncationMode(.middle)
+                    if model.library.unsaved.contains(model.project.id) {
+                        Label("Unsaved edits", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.brass)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Picker("Version", selection: $model.showsCut) {
-                Text("Original").tag(false)
-                Text("Cut").tag(true)
+            HStack(spacing: 0) {
+                icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo).help("Undo (⌘Z)")
+                icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo).help("Redo (⇧⌘Z)")
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 184)
-            HStack(spacing: 14) {
-                if canCompare {
-                    Button("Compare") { model.pause(); comparing = true }.help("Compare three cuts (⇧⌘C)")
+            HStack(spacing: 12) {
+                Menu {
+                    Picker("Shape", selection: Binding(get: { model.project.finish.shape }, set: { shape in model.update { $0.finish.shape = shape } })) {
+                        ForEach(Finish.Shape.allCases) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "aspectratio").foregroundStyle(Color.muted)
+                        Text(model.project.finish.shape == .original ? "Shape" : model.project.finish.shape.rawValue)
+                        Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Color.muted)
+                    }
+                    .font(.subheadline.weight(.medium)).fixedSize().padding(.horizontal, 12).frame(height: 36).gloss(false, in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
-                HStack(spacing: 0) {
-                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
-                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+                .flatMenu().help("Shape of the video").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
+                Picker("Version", selection: $model.showsCut) {
+                    Text("Original").tag(false)
+                    Text("Cut").tag(true)
                 }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 150)
                 Button { model.pause(); showsExport = true } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
-                        .font(.headline).foregroundStyle(.white).padding(.horizontal, 20)
-                        .frame(height: 40).gloss(true, in: .capsule).contentShape(.capsule)
+                        .font(.headline).foregroundStyle(.white).padding(.horizontal, 18)
+                        .frame(height: 40).gloss(true, in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }.help("Export the edited video (⌘E)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -284,37 +300,71 @@ struct EditorView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder private var inspector: some View {
-        if let tool {
-            page(tool).environment(\.closePanel) { self.tool = nil }.id(tool)
-        } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Text(model.project.template == nil ? "Words" : "Your template")
-                        .font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                }.padding(14)
-                Divider()
-                if model.project.template != nil {
-                    Spacer()
-                    Button("Arrange scenes") { openTool(.scenes) }.plainButton()
-                    Text("Choose Text to change the words on screen.").font(.callout)
-                        .foregroundStyle(Color.muted).multilineTextAlignment(.center).padding()
-                    Spacer()
-                } else if !model.project.take.hasWords && model.project.deferredSpeech != true && model.problem == nil {
-                    ContentUnavailableView("No transcript", systemImage: "waveform",
-                                           description: Text("Use the timeline to trim clips or add text."))
-                } else {
-                    transcript
+    /// Every tool by name, then the one that was opened, with the others a click away above it.
+    private var inspector: some View {
+        VStack(spacing: 0) {
+            if let tool {
+                HStack(spacing: 0) {
+                    ForEach(Tool.rail) { item in
+                        Button { openTool(item) } label: {
+                            Image(systemName: item.icon).font(.body.weight(.medium)).foregroundStyle(tool == item ? Color.brass : Color.muted)
+                                .frame(maxWidth: .infinity).frame(height: 46)
+                                .overlay(alignment: .bottom) { if tool == item { Rectangle().fill(Color.brass).frame(height: 2) } }.contentShape(.rect)
+                        }
+                        .accessibilityLabel(item.title).accessibilityAddTraits(tool == item ? .isSelected : []).help(item.title)
+                    }
                 }
+                .buttonStyle(.plain).padding(.horizontal, 8)
+                Divider()
+                page(tool).environment(\.closePanel) { self.tool = nil }.id(tool)
+            } else {
+                Text("Tools").font(.display(.title3)).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(Tool.rail) { item in toolRow(item.title, item.icon) { openTool(item) } }
+                        toolRow("Cover", "photo.badge.plus") { model.pause(); showsCover = true }
+                        if canCompare { toolRow("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true } }
+                    }
+                    .padding(.horizontal, 14).padding(.bottom, 14)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top).clipShape(.rect(cornerRadius: 14)).card(14)
+    }
+
+    private func toolRow(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
+                Text(title).font(.callout.weight(.medium))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The tools as icons, where the window has no room for their names.
+    private var slimTools: some View {
+        ScrollView {
+            VStack(spacing: 2) {
+                ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
+                icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
+                if canCompare { icon("Compare cuts", "rectangle.split.3x1") { model.pause(); comparing = true }.help("Compare cuts") }
+            }
+            .buttonStyle(.plain).padding(.vertical, 8)
+        }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).frame(width: 56).card(14)
     }
 
     private func openTool(_ item: Tool) {
         model.pause()
         if tool != nil && tool != item { leaveTool() }
-        inspectorVisible = true
         tool = item
     }
 
@@ -349,6 +399,12 @@ struct EditorView: View {
         /// Down the side of the Mac editor, and in its Tools menu.
         static let rail = [Tool.captions, .text, .sound, .look, .scenes, .length, .brief, .studio]
         var id: Self { self }
+        var title: String {
+            switch self {
+            case .studio: "Creator studio"; case .length: "Length"; case .brief: "Brief"
+            default: rawValue.capitalized
+            }
+        }
         var icon: String {
             switch self {
             case .studio: "sparkles"
@@ -358,89 +414,166 @@ struct EditorView: View {
         }
     }
 
-    /// The few things used most, always in the same place. The rest are one tap away.
-    private var tools: some View {
-        HStack(spacing: 0) {
-            if byHand {
-                tile("Split", "square.split.2x1") { model.split(); knowsFilm = true }.disabled(!model.canSplit)
-                tile("Remove", "trash") { model.removeScene() }.disabled(model.removableScene == nil)
-            } else {
-                tile("Captions", Tool.captions.icon) { tool = .captions }
-                tile("Look", Tool.look.icon) { tool = .look }
+    // MARK: iPhone
+
+    /// The picture on top, the words or the film under it, and play at the thumb.
+    private var hand: some View {
+        VStack(spacing: 0) {
+            player.sealed()
+            VStack(spacing: 0) {
+                handHeading
+                if byHand {
+                    timeline
+                    filmTools
+                    handHint
+                } else { transcript.sealed() }
             }
-            tile("Text", Tool.text.icon) { tool = .text }
-            tile("Sound", Tool.sound.icon) { tool = .sound }
-            tile("More", "square.grid.2x2") { model.pause(); showsMore = true }
+            .background { UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).ignoresSafeArea(edges: .bottom) }
         }
-        .foregroundStyle(Color.ink)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .gloss(false, in: .rect(cornerRadius: 30))
-        .padding(.horizontal, 12).padding(.top, 6)
+    }
+
+    private var handHeading: some View {
+        HStack(spacing: 0) {
+            Text(byHand ? "TIMELINE" : "WORDS").font(.footnote.weight(.semibold)).kerning(1.4).foregroundStyle(Color.brass)
+                .accessibilityLabel(byHand ? "Timeline" : "Words").accessibilityAddTraits(.isHeader)
+            Rectangle().fill(Color.hairline).frame(height: 0.75).padding(.horizontal, 12)
+            icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
+            icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
+            if !byHand { icon(small ? "Larger picture" : "Smaller picture", small ? "rectangle.expand.vertical" : "rectangle.compress.vertical") { resize() } }
+            Button { model.pause(); slide(true) } label: {
+                Label("Tools", systemImage: "slider.horizontal.3").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).fixedSize()
+                    .padding(.horizontal, 12).frame(height: 36).background(Color.chosen, in: .rect(cornerRadius: 10)).frame(minHeight: 48).contentShape(.rect)
+            }
+            .padding(.leading, 6)
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(.leading, 18).padding(.trailing, 14).padding(.top, 4)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func slide(_ open: Bool) { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { showsMore = open } }
+
+    private var filmTools: some View {
+        HStack(spacing: 0) {
+            tile("Split", "square.split.2x1") { model.split(); knowsFilm = true }.disabled(!model.canSplit)
+            tile("Remove", "trash") { model.removeScene() }.disabled(model.removableScene == nil)
+            tile("Text", Tool.text.icon) { openTool(.text) }
+            tile("Sound", Tool.sound.icon) { openTool(.sound) }
+        }
+        .foregroundStyle(Color.ink).padding(.horizontal, 12).padding(.top, 8)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .sheet(isPresented: $showsMore, onDismiss: { afterMore?(); afterMore = nil }) { moreTools }
     }
 
     private func tile(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) { ToolTile(title: title, symbol: symbol).frame(maxWidth: .infinity) }.buttonStyle(.plain)
     }
 
-    private var moreTools: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text("More tools").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { showsMore = false } label: {
-                        Image(systemName: "xmark").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
-                    }
-                    .buttonStyle(SinkButton()).accessibilityLabel("Close")
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 16) {
-                    ForEach([Tool.studio, .captions, .look, .scenes, .length, .brief].filter { byHand || ![.captions, .look].contains($0) }) { item in
-                        more(item.rawValue.capitalized, item.icon) { tool = item }
-                    }
-                    more("Cover", "photo.badge.plus") { showsCover = true }
-                    if model.project.deferredSpeech != true && model.project.template == nil {
-                        more("Compare", "rectangle.split.3x1") { comparing = true }
-                        tightness { moreFace("Pauses", "scissors") }
-                    }
-                }
+    private var playBar: some View {
+        HStack(spacing: 14) {
+            Button { model.toggle() } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Color.brass)
+                    .contentTransition(.symbolEffect(.replace)).frame(width: 52, height: 52).gloss(false, in: .rect(cornerRadius: 14)).contentShape(.rect)
             }
-            .foregroundStyle(Color.ink).padding(20)
+            .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+            VStack(alignment: .leading, spacing: 2) {
+                scrubber
+                Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
+                    .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
+            }
+            icon("Forward 10 seconds", "goforward.10") { model.seek(model.time + 10) }.font(.title3)
+            Button { model.pause(); start = .speed; tool = .look } label: {
+                Text("\(model.project.finish.speed.formatted(.number.precision(.fractionLength(0...2))))×").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Color.brass)
+                    .frame(minWidth: 48).frame(height: 48).gloss(false, in: .rect(cornerRadius: 14)).contentShape(.rect)
+            }
+            .accessibilityLabel("Speed, \(model.project.finish.speed.formatted()) times")
         }
-        .scrollBounceBehavior(.basedOnSize).dimSheet()
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .presentationDetents([.medium, .large])
+        .buttonStyle(.plain).foregroundStyle(Color.ink)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background { Color.surface.ignoresSafeArea() }
+        .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.75) }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    /// Opens once this sheet has gone, since two can't show at once.
-    private func more(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
-        Button { afterMore = act; showsMore = false } label: { moreFace(title, symbol) }.buttonStyle(SinkButton())
+    /// Every tool in a panel that slides in over the page.
+    private var toolPanel: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Color.black.opacity(0.18).ignoresSafeArea().onTapGesture { slide(false) }.accessibilityHidden(true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        panelTitle("EDIT BY")
+                        Spacer(minLength: 0)
+                        Button { slide(false) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Close")
+                    }
+                    panelRow("Words", "text.quote", on: !byHand) { byHand = false }
+                    panelRow("Timeline", "film", on: byHand) { byHand = true }
+                    Divider().padding(.vertical, 8)
+                    panelTitle("TOOLS").padding(.vertical, 6)
+                    ForEach(Tool.rail) { item in panelRow(item.title, item.icon) { openTool(item) } }
+                    panelRow("Cover", "photo.badge.plus") { showsCover = true }
+                }
+                .padding(.vertical, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize).buttonStyle(.plain).foregroundStyle(Color.ink)
+            .frame(width: 226).frame(maxHeight: 590).fixedSize(horizontal: false, vertical: true)
+            .background { UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).shadow(color: .black.opacity(0.16), radius: 16, x: -4) }
+            .padding(.bottom, 12)
+            .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { slide(false) }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
     }
 
-    private func moreFace(_ title: String, _ symbol: String) -> some View {
-        VStack(spacing: 7) {
-            Image(systemName: symbol).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 62).gloss(false, in: .rect(cornerRadius: 20))
-            Text(title).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+    private func panelTitle(_ text: String) -> some View {
+        Text(text).font(.caption.weight(.semibold)).kerning(1.4).foregroundStyle(Color.brass).padding(.leading, 18).accessibilityAddTraits(.isHeader)
+    }
+
+    private func panelRow(_ title: String, _ symbol: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button { slide(false); act() } label: {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).frame(width: 24).accessibilityHidden(true)
+                Text(title).font(.callout.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if on { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).accessibilityHidden(true) }
+            }
+            .foregroundStyle(on ? Color.brass : Color.ink)
+            .padding(.horizontal, 18).frame(minHeight: 46).background(on ? Color.chosen : .clear).contentShape(.rect)
         }
-        .foregroundStyle(Color.ink).contentShape(.rect).accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var player: some View {
+        // The picture grows back while a tool is open, since the tool changes it.
         Group {
             if byHand { Color.clear.frame(maxHeight: .infinity) }
-            else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.32 } }
+            else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * (small && tool == nil ? 0.15 : 0.32) } }
         }.overlay {
-            screen.overlay(alignment: .bottomTrailing) {
-                if model.placing == nil {
-                    Button { fullScreen = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote.weight(.bold)).foregroundStyle(.white)
-                            .frame(width: 34, height: 34).background(.black.opacity(0.55), in: .circle).frame(width: 48, height: 48).contentShape(.rect)
+            screen
+                .overlay {
+                    if !model.isPlaying && model.placing == nil && model.problem == nil {
+                        Image(systemName: "play.fill").font(small && !byHand ? .footnote : .title2).foregroundStyle(.white)
+                            .frame(width: small && !byHand ? 36 : 60, height: small && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
+                            .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }.allowsHitTesting(false).accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Full screen")
                 }
+        }
+        .overlay(alignment: .topLeading) {
+            if model.placing == nil && model.project.template == nil {
+                Button { model.showsCut.toggle() } label: { badge { Label(model.showsCut ? "Cut" : "Original", systemImage: "arrow.left.arrow.right") } }
+                    .accessibilityLabel(model.showsCut ? "Showing the cut" : "Showing the original").accessibilityHint("Switches between them")
             }
-        }.padding(.vertical, 4)
+        }
+        .overlay(alignment: .topTrailing) {
+            if model.placing == nil {
+                Button { muted.toggle(); model.player.isMuted = muted } label: { badge { Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill") } }
+                    .accessibilityLabel(muted ? "Sound on" : "Sound off")
+            }
+        }
+        .buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 10)
+    }
+
+    private func badge(_ label: () -> some View) -> some View {
+        label().font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 11).frame(height: 32)
+            .background(.black.opacity(0.6), in: .capsule).padding(8).contentShape(.rect).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private var screen: some View {
@@ -481,47 +614,6 @@ struct EditorView: View {
         }
     }
 
-    private var playbackTime: some View {
-        let elapsed = clock(model.time)
-        let total = clock(model.length)
-        return ViewThatFits(in: .horizontal) {
-            Text("\(elapsed) / \(total)").fixedSize()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(elapsed)
-                Text(total).foregroundStyle(Color.muted)
-            }
-        }
-        .font(.footnote.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playback time")
-        .accessibilityValue("\(elapsed) of \(total)")
-    }
-
-    private var transport: some View {
-        // Equal side columns reserve space for Play even when the time wraps.
-        GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    playbackTime
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Button { model.toggle() } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title2).contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(Color.onIvory).frame(width: 58, height: 58).polished(.ivory, in: .circle).contentShape(.circle)
-                }
-                .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
-                HStack(spacing: 0) {
-                    icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
-                    icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .buttonStyle(.plain).foregroundStyle(Color.ink)
-        .padding(.horizontal, 20).padding(.vertical, 6)
-    }
-
     private var hasVisibleLanes: Bool {
         model.showsCut && (!model.project.overlays.isEmpty || !model.project.sounds.isEmpty)
     }
@@ -538,21 +630,9 @@ struct EditorView: View {
         }, fit: fitFilm)
     }
 
-    private var controls: some View {
-        VStack(spacing: 4) {
-            transport
-            Picker("Edit by", selection: $byHand) { Text("Words").tag(false); Text("Timeline").tag(true) }
-                .pickerStyle(.segmented).padding(.horizontal, 16).padding(.bottom, 6)
-            timeline
-        }
-        .padding(.bottom, 8)
-        // Bigger than this and the controls push the transcript off the screen. The words still grow fully.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
-
     @ViewBuilder private var handHint: some View {
         if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to change the words, or Scenes to reorder the pictures." : "Slide the film to a spot, then tap Split.")
-            .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24)
+            .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 6)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
     }
 
@@ -571,14 +651,16 @@ struct EditorView: View {
         }
     }
 
+    private var tightnessPicker: some View {
+        Picker("Tightness", selection: Binding(get: { model.edits.tightness }, set: { level in model.change { $0.tightness = level } })) {
+            Text("Loose, keeps more air").tag(Tightness.loose)
+            Text("Standard").tag(Tightness.standard)
+            Text("Tight, shortest pauses").tag(Tightness.tight)
+        }
+    }
+
     private func tightness(@ViewBuilder _ label: () -> some View) -> some View {
-        Menu {
-            Picker("Tightness", selection: Binding(get: { model.edits.tightness }, set: { level in model.change { $0.tightness = level } })) {
-                Text("Loose, keeps more air").tag(Tightness.loose)
-                Text("Standard").tag(Tightness.standard)
-                Text("Tight, shortest pauses").tag(Tightness.tight)
-            }
-        } label: { label() }
+        Menu { tightnessPicker } label: { label() }
         .flatMenu()
         .accessibilityLabel("Pauses, \(model.edits.tightness.rawValue)")
     }
@@ -590,7 +672,7 @@ struct EditorView: View {
     }
 
     private var transcript: some View {
-        let kept = model.kept
+        let kept = model.kept, lines = found
         return ScrollViewReader { scroll in
             ScrollView {
                 if model.project.deferredSpeech == true { ReadWords(model: model).padding(16) } else { LazyVStack(alignment: .leading, spacing: 10) {
@@ -600,22 +682,46 @@ struct EditorView: View {
                         Label(onMac ? "Click a word to cut it or put it back. Right-click it for more." : "Tap a word to cut it or put it back. Hold it for more.", systemImage: "hand.tap")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }
-                    ForEach(model.lines) { line in
-                        FlowLayout {
-                            // A sliver left where a cut fell inside a word is too short to work with.
-                            ForEach(line.words.filter { $0.kind != .sound || $0.length >= 0.1 }) { chip($0, kept: kept.contains($0.id)) }
-                        }
-                        .id(line.id)
-                    }
+                    if lines.isEmpty && !finding.isEmpty { Text("Nobody says “\(finding)” in this video.").foregroundStyle(Color.muted).padding(.vertical, 12) }
+                    ForEach(lines) { line in lineRow(line, kept: kept) }
                 }
                 .padding(16) }
             }
-            .background { if !onMac { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.frost).ignoresSafeArea(edges: .bottom) } }
             .onChange(of: currentLine) { _, line in
                 guard model.isPlaying || model.scrubbing, let line else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
             }
         }
+    }
+
+    /// What is said, line by line, or only the lines with the word being looked for.
+    private var found: [EditorModel.Line] {
+        guard !finding.isEmpty else { return model.lines }
+        return model.lines.filter { line in
+            line.words.filter { $0.kind == .word }.map { model.edits.text($0) }.joined(separator: " ").localizedCaseInsensitiveContains(finding)
+        }
+    }
+
+    /// The moment it starts, then its words.
+    private func lineRow(_ line: EditorModel.Line, kept: Set<Int>) -> some View {
+        // A sliver left where a cut fell inside a word is too short to work with.
+        let words = line.words.filter { $0.kind != .sound || $0.length >= 0.1 }
+        let stays = words.contains { kept.contains($0.id) }
+        let start = words.first?.start ?? 0
+        return HStack(alignment: .top, spacing: 12) {
+            if !onMac { Capsule().fill(stays ? Color.brass : Color.hairline).frame(width: 2.5) }
+            VStack(alignment: .leading, spacing: 2) {
+                Button { if let first = words.first { model.play(from: first) } } label: {
+                    Text(clock(model.showsCut ? model.plan.output(at: start) : start)).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(stays ? Color.brass : Color.muted)
+                        .frame(minWidth: 44, minHeight: onMac ? 24 : 32, alignment: .leading).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Play from \(clock(start))")
+                FlowLayout(gap: onMac ? 0 : 5) { ForEach(words) { chip($0, kept: kept.contains($0.id)) } }
+            }
+        }
+        .padding(.vertical, onMac ? 2 : 6)
+        .overlay(alignment: .bottom) { if !onMac { Rectangle().fill(Color.hairline).frame(height: 0.5).offset(y: 5) } }
+        .id(line.id)
     }
 
     /// What the cut did, in two short lines so the words start high on the screen.
@@ -679,7 +785,7 @@ struct EditorView: View {
 
     private func chip(_ word: Word, kept: Bool) -> some View {
         WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept, locked: model.edits.locked.contains(word.id),
-                 playing: model.current == word.id) {
+                 playing: model.current == word.id, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
             model.change { $0.toggle(word, kept: kept) }
             knowsWords = true
         }
@@ -729,6 +835,7 @@ struct WordChip: View {
     let kept: Bool
     let locked: Bool
     let playing: Bool
+    var found = false
     let tap: () -> Void
 
     var body: some View {
@@ -739,11 +846,13 @@ struct WordChip: View {
                     .font(word.kind == .word ? .body : .footnote.monospacedDigit())
                     .strikethrough(!kept, color: .brass)
             }
-            .foregroundStyle(playing ? Color.surface : kept ? Color.ink : Color.muted)
-            .padding(.horizontal, word.kind == .word ? 4 : 8)
-            .padding(.vertical, 4)
-            .background(playing ? Color.ink : locked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: 7))
-            .frame(minWidth: 30, minHeight: 44)
+            .foregroundStyle(playing ? Color.onIvory : kept ? Color.ink : Color.muted)
+            .padding(.horizontal, onMac ? (word.kind == .word ? 3 : 7) : 11)
+            .padding(.vertical, onMac ? 3 : 7)
+            .background(playing ? Color.ivory : locked || found ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
+            // On an iPhone each word is a small button of its own.
+            .overlay { if !onMac && !playing { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 0.75) } }
+            .frame(minWidth: onMac ? nil : 40, minHeight: onMac ? 32 : 44)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -770,6 +879,7 @@ struct WordChip: View {
 }
 
 struct FlowLayout: Layout {
+    var gap = 1.0
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
         return CGSize(width: width, height: place(subviews, width: width).height)
@@ -788,7 +898,7 @@ struct FlowLayout: Layout {
             let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0, x + size.width > width { x = 0; y += row; row = 0 }
             spots.append(CGPoint(x: x, y: y))
-            x += size.width + 1
+            x += size.width + gap
             row = max(row, size.height)
         }
         return (spots, y + row)
