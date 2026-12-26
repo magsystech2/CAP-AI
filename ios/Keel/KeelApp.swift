@@ -50,6 +50,47 @@ struct LookButton: View {
     }
 }
 
+/// Three buttons for how the app looks: like the device, light or dark.
+struct LookPicker: View {
+    /// With the words beside the icons, across the whole row.
+    var named = false
+    @AppStorage(Appearance.key) private var look = Appearance.light
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Group {
+            if named {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) { choices }
+                    VStack(spacing: 2) { choices }
+                }
+            } else { HStack(spacing: 2) { choices } }
+        }
+        .padding(3).background(Color.ink.opacity(0.07), in: .rect(cornerRadius: 11))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .accessibilityElement(children: .contain).accessibilityLabel("Appearance")
+    }
+
+    @ViewBuilder private var choices: some View {
+        choice(.system, "circle.lefthalf.filled"); choice(.light, "sun.max"); choice(.dark, "moon")
+    }
+
+    private func choice(_ one: Appearance, _ icon: String) -> some View {
+        Button { withAnimation(still ? nil : .easeInOut(duration: 0.25)) { look = one } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                if named { Text(one.title).lineLimit(1).fixedSize() }
+            }
+            .font(named ? .subheadline.weight(.medium) : .system(size: 14, weight: .medium))
+            .foregroundStyle(look == one ? Color.onWalnut : Color.ink)
+            .padding(.horizontal, named ? 8 : 0)
+            .frame(minWidth: named ? nil : 32, maxWidth: named ? .infinity : 32, minHeight: named ? (onMac ? 34 : 44) : 30)
+            .background { if look == one { RoundedRectangle(cornerRadius: 8).fill(Color.walnut) } }
+            .contentShape(.rect(cornerRadius: 8))
+        }
+        .quietButton().accessibilityLabel(one.title).accessibilityAddTraits(look == one ? .isSelected : []).help(one.title)
+    }
+}
+
 extension Color {
     /// One color for each look.
     private static func pair(light: UIColor, dark: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark }) }

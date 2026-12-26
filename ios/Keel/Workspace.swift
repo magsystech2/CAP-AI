@@ -216,15 +216,13 @@ struct PreferencesView: View {
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
     @AppStorage(Usual.onKey) private var usual = true
-    @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
 
     var body: some View {
         List {
             Section {
-                Picker("Appearance", selection: $look) { ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().padding(.vertical, 4)
+                LookPicker(named: true).padding(.vertical, 4)
             } header: { Text("Appearance").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
             Section {

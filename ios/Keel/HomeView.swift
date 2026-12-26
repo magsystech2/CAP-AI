@@ -461,16 +461,18 @@ struct HomeView: View {
             sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.help("⌘4")
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
+            HStack {
+                Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).accessibilityHidden(true)
+                Spacer(minLength: 6)
+                LookPicker()
+            }
+            .padding(.leading, 12).padding(.top, 8)
             if !sizes.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Storage").font(.system(size: 14, weight: .medium))
                     Text("\(ByteCountFormatter.string(fromByteCount: sizes.values.reduce(0, +), countStyle: .file)) in \(library.projects.count) \(library.projects.count == 1 ? "project" : "projects")").font(.system(size: 13)).foregroundStyle(Color.muted)
-                    Button { tab = .profile } label: {
-                        Text("Manage").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 34)
-                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
-                    }
-                    .quietButton().accessibilityLabel("Manage storage").padding(.top, 8)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
                 .padding(14).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.padding(.top, 10)
             }
         }
