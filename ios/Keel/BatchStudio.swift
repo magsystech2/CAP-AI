@@ -215,11 +215,11 @@ struct BatchStudio: View {
                 progress = 0
                 do {
                     let painter = CaptionPainter(project, plan: project.plan, folder: folder)
-                    let urls = try await job.render(folder: folder, painter: painter, shortSide: Double(resolution)) { value in
+                    let urls = try await Away.finish("files") { try await job.render(folder: folder, painter: painter, shortSide: Double(resolution)) { value in
                         Task { @MainActor in
                             if token == run && active == id { progress = max(progress, value) }
                         }
-                    }
+                    } }
                     guard token == run else {
                         if let url = urls.first { ProjectStore.removeExport(url) }
                         return

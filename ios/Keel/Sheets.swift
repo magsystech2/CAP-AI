@@ -147,6 +147,7 @@ struct ExportSheet: View {
             case .working(let done):
                 title("Saving your video", "Keep LineCut open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
+                    .saysOnReturn { "Still saving your video, \(Int(done * 100)) percent" }
                 Button("Cancel") { model.cancelExport(); dismiss() }.plainButton()
             case .done(let url, _) where onMac:
                 Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(Color.brass).accessibilityHidden(true)

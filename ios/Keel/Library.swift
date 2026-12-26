@@ -416,7 +416,7 @@ final class Library {
         let url = try ProjectStore.exportURL()
         if let owner { kept[owner] = url }
         do {
-            try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } }
+            try await Away.finish("export") { try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } } }
             try Task.checkCancellation()
             let inPhotos = toPhotos ? await addToPhotos(url) : false
             // Stopped before Photos had it: nothing was saved. Afterwards it is there, so it counts.
@@ -477,7 +477,10 @@ final class Library {
                     note { $0.saved += 1 }
                 } catch { if !Task.isCancelled { note { $0.failed.append(project.title) } } }
             }
-            if !Task.isCancelled { note { $0.finished = true } }
+            if !Task.isCancelled {
+                note { $0.finished = true }
+                if let saving, saving.id == run.id, !saving.blocked { Spoken.say("\(saving.saved) of \(saving.count) saved to Photos") }
+            }
         }
     }
 
@@ -566,7 +569,8 @@ final class Library {
         let asset = Self.asset(url)
         stage = .listening
         let language = UserDefaults.standard.string(forKey: "speechLanguage") ?? "en-US"
-        let reading = try await Media.read(asset, duration: info.duration, language: language) { number, total in
+        // Leaving can stop the reader halfway, which looks like a video without words.
+        let reading = try await Away.finish("reading", isGood: \.recognized) { try await Media.read(asset, duration: info.duration, language: language) { number, total in
             await MainActor.run { self.stage = total > 1 ? .part(number, total) : .reading }
         } onDownload: { done in
             Task { @MainActor in
@@ -574,7 +578,7 @@ final class Library {
                 guard self.stage != nil, self.stage != .looking else { return }
                 if done < 1 { self.stage = .downloading(done) } else if case .downloading = self.stage { self.stage = .reading }
             }
-        }
+        } }
         var clip = Clip(file: "", info: info), take = reading.take
         stage = .looking
         await Sight.look(asset, clip: &clip, take: &take)

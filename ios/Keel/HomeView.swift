@@ -1215,6 +1215,11 @@ struct WorkingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .backdrop()
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            if problem == nil, UIApplication.shared.applicationState != .active { Spoken.say("Your video is ready to edit") }
+        }
+        .onChange(of: problem ?? stage.title) { _, now in Spoken.say(problem == nil ? now : "That didn't open. \(now)") }
+        .saysOnReturn { problem == nil ? "Still working. \(stage.title)" : nil }
     }
 }

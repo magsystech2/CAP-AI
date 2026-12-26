@@ -8,6 +8,7 @@ struct KeelApp: App {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        Away.watch()
         #if targetEnvironment(macCatalyst)
         UINavigationBar.appearance().preferredBehavioralStyle = .pad // or a page's own buttons go to a window bar that isn't there
         #endif

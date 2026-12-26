@@ -50,7 +50,8 @@ struct OutputView: View {
                     Text("Save your files before closing. Temporary copies are removed when you leave.")
                 } else if task != nil {
                     Section("Preparing files") {
-                        ProgressView(value: progress)
+                        ProgressView(value: progress).accessibilityLabel("Export progress")
+                            .saysOnReturn { "Still preparing your files, \(Int(progress * 100)) percent" }
                         Button("Cancel", role: .cancel) { task?.cancel() }
                     }
                 } else {
@@ -143,18 +144,19 @@ struct OutputView: View {
                     try Task.checkCancellation()
                     let name = String(format: "LineCut-%03d.mp4", index + 1)
                     let url = base.deletingLastPathComponent().appending(path: name)
-                    try await video.export(to: url, segment: range) { value in
+                    try await Away.finish("files") { try await video.export(to: url, segment: range) { value in
                         Task { @MainActor in
                             if run == id { progress = max(progress, (Double(index) + value) / Double(ranges.count)) }
                         }
-                    }
+                    } }
                     outputs.append(url)
                 }
                 try Task.checkCancellation()
                 files = outputs
+                Spoken.say(outputs.count == 1 ? "Your file is ready to share" : "\(outputs.count) files are ready to share")
             } catch let failure {
                 if let first { ProjectStore.removeExport(first) }
-                if !Task.isCancelled { error = failure.localizedDescription }
+                if !Task.isCancelled { error = failure.localizedDescription; Spoken.say("That didn't save. \(error)") }
             }
         }
     }

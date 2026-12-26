@@ -566,7 +566,10 @@ struct CameraView: View {
         guard !closed else { if let url { try? FileManager.default.removeItem(at: url) }; return }
         state = .saving
         let length = if let url { (try? await AVURLAsset(url: url).load(.duration).seconds) ?? 0 } else { 0.0 }
-        if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(Part(url: safe, length: length)) }
+        if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            parts.append(Part(url: safe, length: length))
+            Spoken.say("Filming stopped. \(Spoken.time(length)) saved")
+        }
         else {
             if let url { try? FileManager.default.removeItem(at: url) }
             notice = parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."

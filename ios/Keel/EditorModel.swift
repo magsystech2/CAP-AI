@@ -69,8 +69,9 @@ final class EditorModel {
         pause()
         passNote = nil
         guard project.deferredSpeech != true else { passAfterReading = true; startReading(); return }
-        guard pass != nil else { passNote = "No long pauses, ums or retakes to take out."; return }
+        guard let pass else { passNote = "No long pauses, ums or retakes to take out."; Spoken.say(passNote!); return }
         isPreviewing = true
+        Spoken.say("\(pass.cuts.count) marked to cut. Nothing is cut yet")
     }
 
     /// Leaves something in, or marks it again. The words of one retake go together.
@@ -128,6 +129,14 @@ final class EditorModel {
         observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] now in
             MainActor.assumeIsolated { self?.tick(now.seconds) }
         })
+        // A call or another app's sound stops the player without asking.
+        observers.append(NotificationCenter.default.addObserver(forName: AVPlayer.rateDidChangeNotification, object: player, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
+            MainActor.assumeIsolated {
+                guard let self, reason == .audioSessionInterrupted || reason == .appBackgrounded, self.player.rate == 0 else { return }
+                self.isPlaying = false
+            }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated {
@@ -144,7 +153,7 @@ final class EditorModel {
         player.pause()
         isPlaying = false
         if let clock = observers.first { player.removeTimeObserver(clock) }
-        if observers.count > 1 { NotificationCenter.default.removeObserver(observers[1]) }
+        observers.dropFirst().forEach(NotificationCenter.default.removeObserver)
         observers = []
         building?.cancel()
         thumbing?.cancel()
@@ -174,6 +183,15 @@ final class EditorModel {
         if time >= length - 0.05 { seek(0) }
         player.play()
         isPlaying = true
+    }
+
+    /// Where the playhead is, in words.
+    var place: String {
+        let whole = "\(Spoken.time(time)) of \(Spoken.time(length))", count = playing.pieces.count
+        guard count > 1 else { return whole }
+        var end = 0.0
+        let at = playing.pieces.firstIndex { end += $0.span.length / playing.speed; return time < end - 0.001 } ?? count - 1
+        return "\(whole), piece \(at + 1) of \(count)"
     }
 
     func seek(_ to: Double) {
@@ -215,6 +233,7 @@ final class EditorModel {
         undone = []
         let (had, long) = (kept, cutLength)
         changed()
+        if key == nil { tell(before, had, long) }
         // Dragging a slider changes many things at once and says enough by itself.
         let gone = had.subtracting(kept)
         if key == nil, !gone.isEmpty, cutLength < long { cutNote = CutNote(words: gone, saved: long - cutLength) }
@@ -222,20 +241,32 @@ final class EditorModel {
 
     func change(_ edit: (inout Edits) -> Void) { update { edit(&$0.edits) } }
 
+    /// Says which words came or went. After reading, or adding a clip, the words themselves are different.
+    @discardableResult private func tell(_ before: Project, _ had: Set<Int>, _ long: Double, first: String = "") -> Bool {
+        guard before.take == project.take,
+              let news = EditNews.text(project.take.words, had: had, kept: kept, before: long, after: cutLength, name: { [edits] in edits.text($0) }) else { return false }
+        Spoken.say(first + news)
+        return true
+    }
+
+    private func step(to next: Project, _ name: String) {
+        let (before, had, long) = (project, kept, cutLength)
+        project = next
+        lastChange = nil
+        changed()
+        if !tell(before, had, long, first: "\(name). ") { Spoken.say(name) }
+    }
+
     func undo() {
         guard let last = history.popLast() else { return }
         undone.append(project)
-        project = last
-        lastChange = nil
-        changed()
+        step(to: last, "Undone")
     }
 
     func redo() {
         guard let next = undone.popLast() else { return }
         history.append(project)
-        project = next
-        lastChange = nil
-        changed()
+        step(to: next, "Redone")
     }
 
     var canSplit: Bool { showsCut && (project.canDivide(at: sourceTime) || startsWord) }
@@ -376,6 +407,7 @@ final class EditorModel {
         var next = project
         guard next.use(reads) else { readingNote = "The clips changed while LineCut was reading. Try again."; return }
         update { $0 = next }
+        Spoken.say("The words are ready")
     }
 
     /// Returns whether Apple's model picked the lines.
@@ -477,9 +509,11 @@ final class EditorModel {
                 guard run == exportRun else { return }
                 if inPhotos { markExported() }
                 export = .done(url, inPhotos: inPhotos)
+                Spoken.say(inPhotos ? "Saved to Photos" : "Your video is ready")
             } catch {
                 guard run == exportRun else { return }
                 export = error is CancellationError ? .idle : .failed(error.localizedDescription)
+                if case .failed(let why) = export { Spoken.say("That didn't save. \(why)") }
             }
         }
     }

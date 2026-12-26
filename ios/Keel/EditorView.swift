@@ -69,7 +69,11 @@ struct EditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(onMac ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .principal) { Wordmark(size: 19).dynamicTypeSize(.large) }
+            ToolbarItem(placement: .principal) {
+                // The logo says nothing about which video is open.
+                Wordmark(size: 19).dynamicTypeSize(.large).accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(model.project.title), \(Spoken.time(model.cutLength))").accessibilityAddTraits(.isHeader)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { model.pause(); showsExport = true } label: { Text("Export").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onWalnut) }
                     .buttonStyle(.glassProminent).tint(Color.walnut).dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -92,6 +96,12 @@ struct EditorView: View {
             if start == .play { start = nil; model.toggle() }
         }
         .onDisappear { model.close() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            guard !onMac, model.isPlaying else { return }
+            model.pause()
+            Spoken.say("Paused at \(model.place)")
+        }
+        .saysOnReturn { model.isReading ? "Still reading the words" : nil }
         .onChange(of: model.project.deferredSpeech) { _, now in if now != true, !model.project.take.isQuiet { byHand = false } }
         .confirmationDialog("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(useNewWords: false) } }), titleVisibility: .visible) {
             Button("Use the words") { model.answer(useNewWords: true) }
@@ -316,7 +326,7 @@ struct EditorView: View {
             scrubber.padding(.horizontal, 6)
             HStack(spacing: 2) {
                 Text("\(clock(model.time)) / \(clock(model.length))").font(.callout.monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
-                    .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
+                    .accessibilityLabel("Playback time").accessibilityValue("\(Spoken.time(model.time)) of \(Spoken.time(model.length))")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 icon("Back 5 seconds", "gobackward.5") { model.seek(max(0, model.time - 5)) }.help("Back 5 seconds")
                 Button { model.toggle() } label: {
@@ -341,7 +351,7 @@ struct EditorView: View {
             if held { model.pause() }
             model.scrubbing = held
         }
-        .controlSize(.small).tint(Color.brass).accessibilityValue(clock(model.time))
+        .controlSize(.small).tint(Color.brass).accessibilityValue("\(Spoken.time(model.time)) of \(Spoken.time(model.length))")
     }
 
     private var desktopHeader: some View {
@@ -589,7 +599,7 @@ struct EditorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 scrubber
                 Text("\(clock(model.time)) / \(clock(model.length))").font(.footnote.monospacedDigit()).foregroundStyle(Color.muted)
-                    .accessibilityLabel("Playback time").accessibilityValue("\(clock(model.time)) of \(clock(model.length))")
+                    .accessibilityLabel("Playback time").accessibilityValue("\(Spoken.time(model.time)) of \(Spoken.time(model.length))")
             }
             icon("Forward 10 seconds", "goforward.10") { model.seek(model.time + 10) }.font(.title3)
             Button { model.pause(); start = .speed; tool = .look } label: {
@@ -880,7 +890,7 @@ struct EditorView: View {
                     Text(shown).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Color.muted)
                         .frame(minWidth: 44, minHeight: onMac ? 24 : 32, alignment: .leading).contentShape(.rect)
                 }
-                .quietButton().accessibilityLabel("Play from \(shown)")
+                .quietButton().accessibilityLabel("Line \(line.number), play from \(shown)").accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if !model.isPreviewing, words.contains(where: { !model.edits.locked.contains($0.id) }) {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.cutLine(line, stays) } } label: {
@@ -962,7 +972,7 @@ struct EditorView: View {
     private func chip(_ word: Word, kept: Bool, here: Bool = false) -> some View {
         let marked = model.isPreviewing && model.pass?.cuts.contains(word.id) == true
         return WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept && !marked, marked: marked, locked: model.edits.locked.contains(word.id),
-                 playing: model.current == word.id, fresh: model.cutNote?.words.contains(word.id) == true, here: here, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
+                 playing: model.current == word.id, stopped: !model.isPlaying, fresh: model.cutNote?.words.contains(word.id) == true, here: here, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
             if model.isPreviewing { model.leave(word); return }
             model.change { $0.toggle(word, kept: kept) }
             knowsWords = true
@@ -1032,7 +1042,6 @@ struct CutSignal: View {
                 .padding(.bottom, 12)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 .task(id: note.id) {
-                    AccessibilityNotification.Announcement("\(saved) seconds shorter").post()
                     try? await Task.sleep(for: .seconds(4))
                     guard !Task.isCancelled, model.cutNote == note else { return }
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { model.cutNote = nil }
@@ -1053,6 +1062,7 @@ struct WordChip: View {
     var marked = false
     let locked: Bool
     let playing: Bool
+    var stopped = true
     /// Just cut, so it glows until the note about it goes.
     var fresh = false
     /// In the line under the playhead.
@@ -1078,8 +1088,8 @@ struct WordChip: View {
         }
         .quietButton()
         .accessibilityLabel(spoken)
-        .accessibilityValue((marked ? "Marked to cut" : kept ? "Kept" : "Cut") + (locked ? ", locked" : ""))
-        .accessibilityHint(marked ? "Leaves it in" : locked ? "Hold to unlock" : kept ? "Cuts it" : "Puts it back")
+        .accessibilityValue([marked ? "Marked to cut" : kept ? nil : "Cut", locked ? "Locked" : nil, playing && stopped ? "Playhead is here" : nil].compactMap(\.self).joined(separator: ", "))
+        .accessibilityHint(marked ? "Leaves it in" : locked ? "Hold to unlock" : kept ? "Cuts it from the video" : "Puts it back in the video")
     }
 
     private var shown: String {
@@ -1092,7 +1102,7 @@ struct WordChip: View {
 
     private var spoken: String {
         switch word.kind {
-        case .word: text + (word.auto == .filler ? ", filler" : word.auto == .retake ? ", retake" : "")
+        case .word: word.auto == .filler || word.auto == .retake ? text.trimmingCharacters(in: .punctuationCharacters) + (word.auto == .filler ? ", filler" : ", retake") : text
         case .pause: String(format: word.auto == .shot ? "Product shot, %.1f seconds" : "Pause, %.1f seconds", word.length)
         case .sound: String(format: "Sound without words, %.1f seconds", word.length)
         }

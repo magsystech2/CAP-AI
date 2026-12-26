@@ -144,7 +144,9 @@ struct Timeline: View {
         }
         .accessibilityRepresentation {
             Slider(value: Binding(get: { model.time }, set: { model.seek($0) }), in: 0...max(0.1, model.length)) { Text("Position") }
-                .accessibilityValue(clock(model.time))
+                .accessibilityValue(model.place)
+                .accessibilityAction(named: "Next piece") { model.jump(1); Spoken.say(model.place) }
+                .accessibilityAction(named: "Previous piece") { model.jump(-1); Spoken.say(model.place) }
         }
     }
 
