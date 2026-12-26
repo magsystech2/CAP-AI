@@ -1,0 +1,47 @@
+import Foundation
+import Testing
+@testable import KeelCore
+
+private var gregorian: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; c.locale = Locale(identifier: "en_US"); return c }
+private func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ minute: Int = 0, _ second: Int = 0) -> Date {
+    gregorian.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second))!
+}
+private func day(_ name: String, _ year: Int, _ month: Int, _ day: Int, _ count: Int, favorite: Bool = false) -> [Surprise.Photo] {
+    (0..<count).map { Surprise.Photo(id: "\(name)\($0)", date: at(year, month, day, 10, $0), favorite: favorite) }
+}
+// A Wednesday.
+private let now = at(2026, 12, 23)
+
+@Test func surpriseJoinsAWeekend() {
+    let found = Surprise.moments(day("sat", 2026, 12, 19, 3) + day("sun", 2026, 12, 20, 2), now: now, calendar: gregorian)
+    #expect(found.count == 1)
+    #expect(found.first?.photos.count == 5)
+    #expect(found.first?.title == "Your weekend")
+}
+
+@Test func surpriseNeedsEnoughDifferentPhotos() {
+    #expect(Surprise.moments(day("a", 2026, 12, 21, 2), now: now, calendar: gregorian).isEmpty)
+    let burst = (0..<8).map { Surprise.Photo(id: "b\($0)", date: at(2026, 12, 21, 9, 0, $0), favorite: $0 == 5) }
+    #expect(Surprise.moments(burst, now: now, calendar: gregorian).isEmpty)
+    #expect(Surprise.withoutBursts(burst).map(\.id) == ["b5"])
+}
+
+@Test func surpriseLeavesOutHiddenPhotos() {
+    let photos = day("a", 2026, 12, 21, 4)
+    #expect(Surprise.moments(photos, hidden: ["a0", "a1"], now: now, calendar: gregorian).isEmpty)
+    #expect(Surprise.moments(photos, hidden: ["a0"], now: now, calendar: gregorian).first?.photos.map(\.id) == ["a1", "a2", "a3"])
+}
+
+@Test func surpriseNamesAndOrdersDays() {
+    let photos = day("old", 2026, 3, 11, 6) + day("year", 2025, 12, 23, 6) + day("new", 2026, 12, 22, 6) + day("past", 2024, 7, 3, 4)
+    #expect(Surprise.moments(photos, now: now, calendar: gregorian).map(\.title) == ["A year ago today", "Your Tuesday", "March 11", "July 3, 2024"])
+}
+
+@Test func surpriseKeepsTheBestInOrder() {
+    #expect(Surprise.choose(["a", "b", "c", "d"], scores: ["a": 0.1, "b": 0.9, "c": 0.2, "d": 0.8], most: 3) == ["b", "c", "d"])
+}
+
+@Test func surpriseWordsFitEveryTemplate() {
+    for template in Template.allCases { #expect(Surprise.texts(template, title: "Your weekend").count == template.lines.count) }
+    #expect(Surprise.texts(.recap, title: "Your weekend") == ["Your weekend", ""])
+}

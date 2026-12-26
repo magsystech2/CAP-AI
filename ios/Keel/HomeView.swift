@@ -44,6 +44,8 @@ struct HomeView: View {
     @State private var deletingMany = false
 
     @State private var tab = Workspace.home
+    @State private var maker = SurpriseMaker()
+    @State private var surprising = false
     @State private var batch: [ImportClip] = []
     @State private var exportingBatch = false
     @State private var arranging = false
@@ -171,6 +173,7 @@ struct HomeView: View {
                 case .profile: PreferencesView(replay: { introduced = false })
                 case .projects: projects.sealed()
                 case .batch: batchTab.sealed()
+                case .surprise: SurpriseView(maker: maker, finish: make).sealed()
                 default: if onMac { desktopHome.sealed() } else { home.sealed() }
                 }
             }
@@ -260,6 +263,10 @@ struct HomeView: View {
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
             TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
             .environment(\.popped, false)
+            .sharing(library)
+        }
+        .fullScreenCover(isPresented: $surprising, onDismiss: { afterTools?(); afterTools = nil }) {
+            SurpriseView(maker: maker, close: { surprising = false }) { order, save in afterTools = { make(order, save: save) }; surprising = false }
             .sharing(library)
         }
         .sheet(item: onMac ? .constant(nil) : $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
@@ -368,12 +375,15 @@ struct HomeView: View {
         }
     }
 
-    private func make(_ order: TemplateOrder) {
+    private func make(_ order: TemplateOrder, save: Bool = false) {
         importing = Task {
             do {
                 let project = try await library.make(order)
                 (importing, opening, pending) = (nil, .play, nil)
-                path = [project.id]
+                guard save else { path = [project.id]; return }
+                // One full screen has to be gone before the next can show.
+                try? await Task.sleep(for: .seconds(0.7))
+                library.exportAll([project.id])
             } catch {
                 guard !Task.isCancelled else { return }
                 problem = Library.explain(error)
@@ -439,6 +449,7 @@ struct HomeView: View {
             sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.help("⌘3")
             sidebarRow("Record", "record.circle") { film() }.help("⌘R").disabled(!canStart)
             sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.help("⌘K").disabled(!canStart)
+            sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.help("⌘4")
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
             if !sizes.isEmpty {
@@ -687,6 +698,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 20)
+                surpriseCard.padding(.horizontal, 20)
                 if !library.queue.isEmpty { jobs.padding(.horizontal, 20) }
                 if !library.projects.isEmpty {
                     VStack(spacing: 8) {
@@ -740,6 +752,24 @@ struct HomeView: View {
         }
         .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine).accessibilityHint(kind.detail)
+    }
+
+    private var surpriseCard: some View {
+        Button { surprising = true } label: {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Surprise", systemImage: "gift").font(.caption.weight(.semibold)).foregroundStyle(Color.brass)
+                    Text("See a video made from your photos").font(.display(.headline)).foregroundStyle(Color.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 5) { Text("Surprise me"); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass)
+                }
+                Spacer(minLength: 0)
+                if !textSize.isAccessibilitySize, let image = TemplatePreview.picture(.goldenHour) {
+                    Color.clear.frame(width: 104, height: 104).overlay { Image(uiImage: image).resizable().scaledToFill() }.clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+                }
+            }
+            .padding(14).modifier(HomeCard()).contentShape(.rect)
+        }
+        .quietButton().disabled(!canStart).accessibilityElement(children: .combine)
     }
 
     private var templateRow: some View {
@@ -897,6 +927,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(selecting ? (chosen.isEmpty ? "Choose videos" : "\(chosen.count) chosen") : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
+                if tab == .surprise { Text("A video made from your own photos. Nothing is saved until you say so.").font(.subheadline).foregroundStyle(Color.muted) }
             }
             Spacer()
             if tab == .projects {

@@ -4,7 +4,9 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You"
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You", surprise = "Surprise"
+    /// An iPhone opens Surprise from Home, as its bar is full.
+    static let bar = allCases.filter { $0 != .surprise }
     var icon: String {
         switch self {
         case .home: "house"
@@ -12,6 +14,7 @@ enum Workspace: String, CaseIterable {
         case .projects: "play.rectangle"
         case .batch: "square.3.layers.3d"
         case .profile: "person"
+        case .surprise: "gift"
         }
     }
 }
@@ -25,7 +28,7 @@ struct WorkspaceBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Workspace.allCases, id: \.self) { item in
+            ForEach(Workspace.bar, id: \.self) { item in
                 Button {
                     if item == .camera { record() } else { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { selection = item } }
                 } label: {

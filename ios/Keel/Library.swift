@@ -269,6 +269,7 @@ final class Library {
             self.stage = .making(index, count)
         }
         project.id = id
+        if let title = order.title { project.title = title }
         let plan = project.plan
         if let video = try? await CutVideo.build(project, plan: plan, folder: home, painter: CaptionPainter(project, plan: plan, folder: home), finish: project.finish, shortSide: 360),
            let image = try? await video.frame(at: 0.7, within: 0.1) {

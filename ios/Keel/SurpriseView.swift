@@ -1,0 +1,539 @@
+import AVFoundation
+import KeelCore
+import Photos
+import PhotosUI
+import SwiftUI
+import Vision
+
+/// Makes one short video from a day in someone's photos. Everything happens on the device.
+@MainActor @Observable final class SurpriseMaker {
+    enum Step { case welcome, working, ready, nothing, denied, failed }
+    private(set) var step = Step.welcome
+    private(set) var note = ""
+    private(set) var title = ""
+    /// Where the photos come from, after how many there are.
+    private var detail = ""
+    /// How many the style really shows.
+    var facts: String { let count = min(items.count, template.room(Surprise.texts(template, title: title))); return "\(count) \(count == 1 ? "photo" : "photos") \(detail)" }
+    private(set) var template = Template.recap
+    private(set) var items: [TemplateItem] = []
+    let player = AVQueuePlayer()
+
+    private var moments: [Surprise.Moment] = []
+    private var at = -1
+    private var ranks: [UUID: Double] = [:]
+    /// The photos of the day shown. Empty for photos someone picked.
+    private var shown: [String] = []
+    private var looper: AVPlayerLooper?
+    private var folder: URL?
+    private var work: Task<Void, Never>?
+
+    static var allowed: Bool { [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)) }
+    var isLimited: Bool { PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited }
+    var fromLibrary: Bool { !shown.isEmpty }
+    var seconds: Int { Int(template.slots(Surprise.texts(template, title: title)).reduce(0) { $0 + $1.length }.rounded()) }
+
+    private static let key = "surprise.hidden"
+    private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: key) ?? []) {
+        didSet { UserDefaults.standard.set(Array(hidden), forKey: Self.key) }
+    }
+
+    /// Called when the page opens. It never asks for photos by itself.
+    func open() {
+        if step == .ready { player.play() } else if step != .working, Self.allowed { surprise() } else if step == .denied { step = .welcome }
+    }
+
+    func pause() { player.pause() }
+
+    func surprise() {
+        run { [self] in
+            note = "Looking through your photos…"
+            var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+            guard status == .authorized || status == .limited else { step = .denied; return }
+            if at + 1 >= moments.count {
+                let hidden = hidden
+                moments = await Task.detached { Surprise.moments(Self.photos(), hidden: hidden) }.value
+                at = -1
+            }
+            while at + 1 < moments.count {
+                try Task.checkCancellation()
+                at += 1
+                if try await load(moments[at]) { try await render(); return }
+            }
+            step = .nothing
+        }
+    }
+
+    /// Never shows this day's photos again, and moves on.
+    func hide() {
+        hidden.formUnion(shown)
+        surprise()
+    }
+
+    func showHidden() { hidden = []; moments = []; at = -1; if step == .nothing { surprise() } }
+
+    func use(_ picks: [PhotosPickerItem]) {
+        run { [self] in
+            note = "Getting your photos ready…"
+            var found: [TemplateItem] = []
+            for pick in picks {
+                if Task.isCancelled { break }
+                if let item = await TemplateItem.load(pick) { found.append(item) }
+            }
+            guard !Task.isCancelled, !found.isEmpty else { found.forEach { $0.remove() }; try Task.checkCancellation(); step = .failed; return }
+            replace(found, ranks: [:])
+            (title, shown) = ("Good times", [])
+            detail = "you chose"
+            template = Surprise.styles(found.count)[0]
+            try await render()
+        }
+    }
+
+    func change(to next: Template) {
+        template = next
+        run { [self] in try await render() }
+    }
+
+    /// Hands the photos over. The page starts fresh next time.
+    func order() -> TemplateOrder {
+        let order = composed
+        let used = Set(order.items.map(\.id))
+        items.filter { !used.contains($0.id) }.forEach { $0.remove() }
+        items = []
+        work?.cancel()
+        stop()
+        step = .welcome
+        return order
+    }
+
+    var shownItems: [TemplateItem] { composed.items }
+
+    /// The best ones the style has room for, in the order they were taken.
+    private var composed: TemplateOrder {
+        let texts = Surprise.texts(template, title: title), room = template.room(texts)
+        let best = Set(items.enumerated().sorted { (ranks[$0.element.id] ?? 0, -$0.offset) > (ranks[$1.element.id] ?? 0, -$1.offset) }.prefix(room).map(\.element.id))
+        return TemplateOrder(template: template, texts: texts, items: items.filter { best.contains($0.id) }, sound: false, title: title)
+    }
+
+    private func run(_ job: @escaping @MainActor () async throws -> Void) {
+        let before = work
+        before?.cancel()
+        player.pause()
+        step = .working
+        work = Task {
+            await before?.value
+            guard !Task.isCancelled else { return }
+            do { try await job() } catch { if !Task.isCancelled { step = .failed } }
+        }
+    }
+
+    private func replace(_ found: [TemplateItem], ranks: [UUID: Double]) {
+        items.forEach { $0.remove() }
+        (items, self.ranks) = (found, ranks)
+    }
+
+    private func stop() {
+        player.pause()
+        looper?.disableLooping()
+        looper = nil
+        player.removeAllItems()
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
+    }
+
+    private func render() async throws {
+        note = "Making your video…"
+        let home = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        do {
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
+            let project = try await Library.assemble(composed, in: home, preview: true)
+            let movie = try await previewMovie(project, folder: home)
+            try Task.checkCancellation()
+            stop()
+            folder = home
+            player.isMuted = true
+            looper = AVPlayerLooper(player: player, templateItem: movie.item())
+            step = .ready
+            player.play()
+        } catch {
+            try? FileManager.default.removeItem(at: home)
+            throw error
+        }
+    }
+
+    // MARK: The library
+
+    /// Screenshots never make a good memory.
+    nonisolated private static func photos() -> [Surprise.Photo] {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "mediaType == %d AND NOT ((mediaSubtypes & %d) != 0)", PHAssetMediaType.image.rawValue, PHAssetMediaSubtype.photoScreenshot.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.includeAssetSourceTypes = [.typeUserLibrary]
+        options.fetchLimit = 6000
+        var found: [Surprise.Photo] = []
+        PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in
+            if let date = asset.creationDate { found.append(Surprise.Photo(id: asset.localIdentifier, date: date, favorite: asset.isFavorite)) }
+        }
+        return found
+    }
+
+    /// Opens a day's best photos. False when too few of them are any good.
+    private func load(_ moment: Surprise.Moment) async throws -> Bool {
+        // Looking closely takes time, so a busy day is sampled evenly.
+        let all = moment.photos, step = max(1, Double(all.count) / 30)
+        let sample = stride(from: 0, to: Double(all.count), by: step).map { all[Int($0)] }
+        var assets: [String: PHAsset] = [:]
+        PHAsset.fetchAssets(withLocalIdentifiers: sample.map(\.id), options: nil).enumerateObjects { asset, _, _ in assets[asset.localIdentifier] = asset }
+        var seen: [Looked] = []
+        for photo in sample {
+            try Task.checkCancellation()
+            guard let asset = assets[photo.id], let small = await Self.image(asset, side: 448), let look = await Self.look(small, id: photo.id, favorite: photo.favorite) else { continue }
+            seen.append(look)
+        }
+        let best = Self.withoutLookalikes(seen)
+        let scores = Dictionary(uniqueKeysWithValues: best.map { ($0.id, $0.score) })
+        var found: [TemplateItem] = [], ranks: [UUID: Double] = [:]
+        for id in Surprise.choose(best.map(\.id), scores: scores) {
+            if Task.isCancelled { found.forEach { $0.remove() }; throw CancellationError() }
+            guard let asset = assets[id], let whole = await Self.image(asset, side: 1920), let item = await Self.item(whole) else { continue }
+            found.append(item)
+            ranks[item.id] = scores[id]
+        }
+        guard found.count >= Surprise.fewest else { found.forEach { $0.remove() }; return false }
+        replace(found, ranks: ranks)
+        (title, shown) = (moment.title, moment.photos.map(\.id))
+        let thisYear = Calendar.current.isDate(moment.start, equalTo: .now, toGranularity: .year)
+        let days = Calendar.current.isDate(moment.start, inSameDayAs: moment.end) ? moment.start.formatted(thisYear ? .dateTime.month(.wide).day() : .dateTime.month(.wide).day().year())
+            : (moment.start..<moment.end).formatted(thisYear ? .interval.month(.wide).day() : .interval.month(.wide).day().year())
+        detail = "from \(days)"
+        let styles = Surprise.styles(found.count)
+        template = styles[at % styles.count]
+        return true
+    }
+
+    nonisolated private static func image(_ asset: PHAsset, side: CGFloat) async -> UIImage? {
+        let options = PHImageRequestOptions()
+        // One answer, and photos kept in iCloud are fetched from there.
+        (options.deliveryMode, options.resizeMode, options.isNetworkAccessAllowed) = (.highQualityFormat, .fast, true)
+        return await withCheckedContinuation { done in
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: side, height: side), contentMode: .aspectFit, options: options) { image, _ in done.resume(returning: image) }
+        }
+    }
+
+    nonisolated private static func item(_ image: UIImage) async -> TemplateItem? {
+        let place = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+        guard let data = image.jpegData(compressionQuality: 0.92), (try? data.write(to: place)) != nil else { return nil }
+        guard let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300 * image.size.height / max(1, image.size.width))) else { try? FileManager.default.removeItem(at: place); return nil }
+        return TemplateItem(url: place, isPhoto: true, picture: small)
+    }
+
+    private struct Looked { var id: String, score: Double, print: FeaturePrintObservation? }
+
+    /// How good a photo is, or nothing for receipts, notes and the like.
+    nonisolated private static func look(_ image: UIImage, id: String, favorite: Bool) async -> Looked? {
+        guard let picture = image.cgImage else { return nil }
+        let beauty = try? await CalculateImageAestheticsScoresRequest().perform(on: picture)
+        if let beauty, beauty.isUtility, !favorite { return nil }
+        let print = try? await GenerateImageFeaturePrintRequest().perform(on: picture)
+        return Looked(id: id, score: Double(beauty?.overallScore ?? 0) + (favorite ? 0.5 : 0), print: print)
+    }
+
+    /// Closer than this, two photos show the same thing.
+    nonisolated private static let same = 0.35
+
+    /// The best one of each set of near copies.
+    nonisolated private static func withoutLookalikes(_ all: [Looked]) -> [Looked] {
+        var kept: [Looked] = []
+        for one in all.sorted(by: { $0.score > $1.score }) {
+            let copy = kept.contains { other in
+                guard let a = one.print, let b = other.print, let distance = try? a.distance(to: b) else { return false }
+                return distance < same
+            }
+            if !copy { kept.append(one) }
+        }
+        let ids = Set(kept.map(\.id))
+        return all.filter { ids.contains($0.id) }
+    }
+}
+
+/// Surprise: a page on a Mac, the whole screen on an iPhone.
+struct SurpriseView: View {
+    @Bindable var maker: SurpriseMaker
+    var close: (() -> Void)?
+    /// Makes the project, then opens it or saves it to Photos.
+    let finish: (TemplateOrder, _ save: Bool) -> Void
+    @Environment(Library.self) private var library
+    @State private var choosing = false
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var styling = false
+    @State private var hiding = false
+
+    private var showsVideo: Bool { maker.step == .ready || (maker.step == .working && !maker.items.isEmpty) }
+    private var busy: Bool { maker.step == .working }
+
+    var body: some View {
+        Group { if onMac { page } else { phone } }
+            .onAppear { maker.open() }
+            .onDisappear { maker.pause() }
+            .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
+            .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
+            .sheet(isPresented: $styling) { StylePicker(now: maker.template) { maker.change(to: $0) } }
+            .confirmationDialog("Don't show these photos again?", isPresented: $hiding, titleVisibility: .visible) {
+                Button("Don't show again", role: .destructive) { maker.hide() }
+            } message: { Text("Surprise skips every photo from \(maker.title.lowercasedFirst). They stay in Photos.") }
+    }
+
+    // MARK: iPhone
+
+    private var phone: some View {
+        ZStack {
+            if showsVideo {
+                Color.black.ignoresSafeArea()
+                video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top)
+                VStack(spacing: 0) {
+                    HStack {
+                        round("xmark", "Close") { close?() }
+                        Spacer()
+                        Text(maker.title).font(.headline).foregroundStyle(.white).shadow(radius: 4).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer()
+                        Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More")
+                    }
+                    Spacer()
+                    controls
+                }
+                .padding(.horizontal, 20).padding(.bottom, 8)
+                .environment(\.colorScheme, .dark)
+            } else {
+                VStack(spacing: 0) {
+                    HStack { Spacer(); Button("Close", systemImage: "xmark") { close?() }.labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) }
+                        .padding(.horizontal, 20)
+                    message.frame(maxHeight: .infinity)
+                }
+                .backdrop()
+            }
+        }
+    }
+
+    private func round(_ symbol: String, _ label: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { roundLabel(symbol) }.accessibilityLabel(label)
+    }
+    private func roundLabel(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: .circle).contentShape(.circle)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).frame(maxWidth: .infinity, alignment: .leading)
+            saveButton
+            HStack(spacing: 10) { editButton; styleButton }
+            if maker.fromLibrary {
+                Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
+                    .quietButton().disabled(busy)
+            }
+        }
+        .padding(.top, 50)
+        .background { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.75), location: 0.3), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom).padding(.horizontal, -20).padding(.bottom, -60).allowsHitTesting(false) }
+    }
+
+    // MARK: Mac
+
+    private var page: some View {
+        ScrollView {
+            if showsVideo {
+                HStack(alignment: .center, spacing: 36) {
+                    video.frame(width: 300).clipShape(.rect(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("MADE FOR YOU").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
+                        Text(maker.title).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                        Text(facts).foregroundStyle(Color.muted)
+                        HStack(spacing: 8) {
+                            ForEach(maker.shownItems) { Image(uiImage: $0.picture).resizable().scaledToFill().frame(width: 46, height: 58).clipShape(.rect(cornerRadius: 8)) }
+                        }
+                        .accessibilityHidden(true)
+                        saveButton.padding(.top, 6)
+                        HStack(spacing: 10) { editButton; styleButton }
+                        HStack {
+                            if maker.fromLibrary {
+                                Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                                Spacer()
+                                Button { hiding = true } label: { Label("Don't show these again", systemImage: "eye.slash").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                            } else {
+                                Button { choosing = true } label: { Label("Choose other photos", systemImage: "photo").padding(.vertical, 8).contentShape(.rect) }.disabled(busy)
+                            }
+                        }
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).quietButton()
+                    }
+                    .frame(maxWidth: 440)
+                }
+                .padding(28).background(Color.surface, in: .rect(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .padding(20).frame(maxWidth: .infinity)
+            } else { message.frame(maxWidth: .infinity).padding(.top, 20) }
+        }
+    }
+
+    // MARK: Shared
+
+    private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" }
+
+    private var video: some View {
+        Color.black.aspectRatio(9 / 16, contentMode: .fit)
+            .overlay { if let first = maker.items.first { Image(uiImage: first.picture).resizable().scaledToFill().blur(radius: 18).opacity(0.7) } }
+            .overlay { if maker.step == .ready { SurpriseScreen(player: maker.player) } }
+            .overlay { if busy { VStack(spacing: 14) { ProgressView().controlSize(.large); Text(maker.note).font(.subheadline.weight(.medium)) }.tint(.white).foregroundStyle(.white).padding(20).background(.black.opacity(0.5), in: .rect(cornerRadius: 16)) } }
+            .clipped().contentShape(.rect)
+            .onTapGesture { if maker.step == .ready { if maker.player.rate == 0 { maker.player.play() } else { maker.player.pause() } } }
+            .accessibilityElement(children: .ignore).accessibilityLabel(busy ? maker.note : "Your video, \(maker.title)").accessibilityAddTraits(.startsMediaSession)
+    }
+
+    private var saveButton: some View {
+        Button { finish(maker.order(), true) } label: { Label("Save video", systemImage: "square.and.arrow.down").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
+            .mainButton().disabled(busy || library.isWorking)
+    }
+    private var editButton: some View {
+        Button { finish(maker.order(), false) } label: { Label("Edit", systemImage: "pencil").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 26) }
+            .plainButton().disabled(busy || library.isWorking).help("Open it in the editor")
+    }
+    private var styleButton: some View {
+        Button { styling = true } label: { Label("Another style", systemImage: "play.rectangle.on.rectangle").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 26) }
+            .plainButton().disabled(busy).help("Choose a different TrendFrame")
+    }
+
+    @ViewBuilder private var more: some View {
+        if maker.fromLibrary { Button("Don't show these photos again", systemImage: "eye.slash") { hiding = true }.disabled(busy) }
+        Button("Choose photos myself", systemImage: "photo.on.rectangle") { choosing = true }.disabled(busy)
+        if !maker.hidden.isEmpty { Button("Show hidden photos again", systemImage: "eye") { maker.showHidden() } }
+    }
+
+    private var message: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            switch maker.step {
+            case .working: ProgressView().controlSize(.large); words(maker.note, "")
+            case .nothing:
+                words("No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : "It needs at least three good photos from the same day. You can also choose some yourself.")
+            case .denied: words("LineCut can't see your photos", "Turn on Photos for LineCut in Settings, or choose just the ones you want to use.")
+            case .failed: words("That video didn't work", "Your photos are fine. Try again, or choose different ones.")
+            default:
+                fan
+                words("Let LineCut surprise you", "It finds photos from one day or weekend and makes a short video.")
+                VStack(alignment: .leading, spacing: 18) {
+                    point("lock", "Stays on this \(thisDevice)", "Your photos are never uploaded.")
+                    point("eye.slash", "You stay in control", "Hide any day's photos for good.")
+                    point("photo.on.rectangle", "Share all or just some", "It works with only the photos you allow.")
+                }
+                .padding(.top, 26)
+            }
+            Spacer(minLength: 24)
+            if !busy { actions }
+        }
+        .frame(maxWidth: 420).padding(.horizontal, 24).padding(.bottom, 16)
+    }
+
+    @ViewBuilder private var actions: some View {
+        VStack(spacing: 6) {
+            switch maker.step {
+            case .welcome: main("Continue") { maker.surprise() }
+            case .failed: main("Try again") { maker.surprise() }
+            case .denied: main("Choose photos myself") { choosing = true }
+            default: main("Choose photos myself") { choosing = true }
+            }
+            if maker.step == .denied || (maker.step == .nothing && maker.isLimited), let url = URL(string: UIApplication.openSettingsURLString) { Link(destination: url) { quiet("Open Settings") } }
+            else if maker.step == .nothing, !maker.hidden.isEmpty { Button { maker.showHidden() } label: { quiet("Show hidden photos again") }.quietButton() }
+            else if maker.step != .nothing { Button { choosing = true } label: { quiet("Choose photos myself") }.quietButton() }
+            if maker.step == .welcome, !SurpriseMaker.allowed { Text("Next, your \(thisDevice) asks for access to Photos.").font(.footnote).foregroundStyle(Color.muted) }
+        }
+    }
+
+    private func main(_ title: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 32) }.mainButton()
+    }
+    private func quiet(_ title: String) -> some View { Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(minHeight: 44).padding(.horizontal, 12).contentShape(.rect) }
+
+    private func words(_ title: String, _ text: String) -> some View {
+        VStack(spacing: 8) {
+            Text(title).font(.display(.title)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            if !text.isEmpty { Text(text).foregroundStyle(Color.muted) }
+        }
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 22)
+    }
+
+    private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(Color.brass).frame(width: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) { Text(title).font(.headline).foregroundStyle(Color.ink); Text(text).font(.subheadline).foregroundStyle(Color.muted) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var fan: some View {
+        ZStack {
+            print(.slowBurn).rotationEffect(.degrees(-12)).offset(x: -78, y: 8)
+            print(.breathe).rotationEffect(.degrees(12)).offset(x: 78, y: 8)
+            print(.goldenHour)
+        }
+        .frame(height: 190).accessibilityHidden(true)
+    }
+    private func print(_ template: Template) -> some View {
+        Color.stage.frame(width: 112, height: 150).overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipShape(.rect(cornerRadius: 8)).padding(5).background(.white, in: .rect(cornerRadius: 12)).shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+    }
+}
+
+/// Every TrendFrame style, for the photos already here.
+private struct StylePicker: View {
+    let now: Template
+    let choose: (Template) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    section("With several photos") { $0.move == nil && $0 != .quote && $0 != .product }
+                    section("With your best photo") { $0.move != nil || $0 == .quote }
+                }
+                .padding(20)
+            }
+            .backdrop().navigationTitle("Another style").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(.cancelAction) } }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private func section(_ title: String, _ holds: (Template) -> Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.display(.title3)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 14) {
+                ForEach(Template.allCases.filter(holds)) { template in
+                    Button { dismiss(); if template != now { choose(template) } } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Color.stage.aspectRatio(9 / 14, contentMode: .fit)
+                                .overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+                                .clipShape(.rect(cornerRadius: 12))
+                                .overlay { if template == now { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.brass, lineWidth: 3) } }
+                            Text(template.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .quietButton().accessibilityAddTraits(template == now ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+private struct SurpriseScreen: UIViewRepresentable {
+    let player: AVPlayer
+    final class Screen: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
+    func makeUIView(context: Context) -> Screen {
+        let screen = Screen()
+        (screen.layer as? AVPlayerLayer)?.player = player
+        (screen.layer as? AVPlayerLayer)?.videoGravity = .resizeAspectFill
+        return screen
+    }
+    func updateUIView(_ screen: Screen, context: Context) {}
+}
+
+private extension String { var lowercasedFirst: String { hasPrefix("Your") || hasPrefix("A ") || hasPrefix("Today") ? prefix(1).lowercased() + dropFirst() : self } }
