@@ -86,13 +86,27 @@ struct HomeView: View {
                     .padding(12).allowsHitTesting(false)
             }
         }
-        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { tab = $0 }, find: find, keys: { showsKeys = true }) : nil)
+        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { showsCredits = false; tab = $0 }, find: find, keys: { showsKeys = true },
+                                                            add: { add($0) }, last: lastProject.map { id in { opening = nil; path = [id] } }, pick: library.projects.isEmpty ? nil : { tab = .projects; (selecting, chosen, search) = (true, [], "") }, layout: { tab = .projects; asGrid.toggle() }, sidebar: { withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() } }) : nil)
+        .focusedSceneValue(\.picks, picks)
+        .keyHints()
         .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
         .onChange(of: adding) { _, kind in if onMac && kind == nil { afterAdding?(); afterAdding = nil } }
         .onChange(of: showsTools) { _, shown in if onMac && !shown { afterTools?(); afterTools = nil } }
         .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
     }
+
+    private var lastProject: UUID? { library.projects.max { library.edited($0) < library.edited($1) }?.id }
+
+    /// What the keys do to the projects being chosen.
+    private var picks: PickActions? {
+        guard selecting, path.isEmpty, !exportingBatch, !deletingMany, library.saving == nil else { return nil }
+        let some = !chosen.isEmpty, shown = Set(found.map(\.id))
+        return PickActions(all: { chosen = chosen == shown ? [] : shown }, export: some ? { exportingBatch = true } : nil, save: some ? saveChosen : nil,
+                           delete: some ? { deletingMany = true } : nil, done: { (selecting, chosen) = (false, []) })
+    }
+    private func saveChosen() { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) }
 
     private func find() {
         tab = .projects
@@ -148,6 +162,9 @@ struct HomeView: View {
     }
 
     @State private var sidebarVisible = true
+    @State private var showsCredits = false
+    /// Settings scrolls to what the videos take up, and lights it up.
+    @State private var toStorage = false
 
     private var sidebarToggle: some View {
         Button {
@@ -157,8 +174,7 @@ struct HomeView: View {
         }
         .quietButton().foregroundStyle(Color.ink)
         .accessibilityLabel(sidebarVisible ? "Hide sidebar" : "Show sidebar")
-        .help(sidebarVisible ? "Hide sidebar" : "Show sidebar")
-        .keyboardShortcut("s", modifiers: [.command, .control])
+        .help(sidebarVisible ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)")
     }
 
     private var pages: some View {
@@ -173,7 +189,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 if onMac && tab != .home { macHeader.sealed() }
                 switch tab {
-                case .profile: PreferencesView(replay: { introduced = false })
+                case .profile: PreferencesView(replay: { introduced = false }, credits: $showsCredits, toStorage: $toStorage)
                 case .projects: projects.sealed()
                 case .batch: batchTab.sealed()
                 case .surprise: SurpriseView(maker: maker, finish: make).sealed()
@@ -198,6 +214,7 @@ struct HomeView: View {
                 if selecting { manyButtons.floatingBar() }
                 else if !onMac { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
+            .navigationDestination(isPresented: $showsCredits) { AcknowledgementsView() }
             .navigationDestination(for: UUID.self) { [opening] id in
                 if let project = library.projects.first(where: { $0.id == id }) {
                     EditorView(project: project, library: library, start: opening).id(id)
@@ -452,15 +469,15 @@ struct HomeView: View {
     private var desktopSidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
             Wordmark(size: 22).padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 24)
-            sidebarRow("Home", "house", .home) { tab = .home }.help("⌘1")
-            sidebarRow("Projects", "folder", .projects) { tab = .projects }.help("⌘2")
-            sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.help("⌘T")
+            sidebarRow("Home", "house", .home) { tab = .home }.keyTag("⌘1")
+            sidebarRow("Projects", "folder", .projects) { tab = .projects }.keyTag("⌘2")
+            sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.keyTag("⌘T")
                 .disabled(!canStart)
-            sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.help("⌘3")
-            sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.help("⌘K").disabled(!canStart)
-            sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.help("⌘4")
+            sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.keyTag("⌘3")
+            sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.keyTag("⌘K").disabled(!canStart)
+            sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.keyTag("⌘4")
             Spacer(minLength: 12)
-            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
+            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.keyTag("⌘,")
             HStack {
                 Text("Appearance").font(.system(size: 13)).foregroundStyle(Color.muted).lineLimit(1).accessibilityHidden(true)
                 Spacer(minLength: 6)
@@ -468,12 +485,15 @@ struct HomeView: View {
             }
             .padding(.leading, 12).padding(.top, 8)
             if !sizes.isEmpty {
+                Button { showsCredits = false; tab = .profile; toStorage = true } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Storage").font(.system(size: 14, weight: .medium))
                     Text("\(ByteCountFormatter.string(fromByteCount: sizes.values.reduce(0, +), countStyle: .file)) in \(library.projects.count) \(library.projects.count == 1 ? "project" : "projects")").font(.system(size: 13)).foregroundStyle(Color.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-                .padding(14).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.padding(.top, 10)
+                .padding(14).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect(cornerRadius: 14))
+                }
+                .buttonStyle(.plain).hoverGlow(14).padding(.top, 10).help("See what each project takes up").accessibilityHint("Opens Settings at the storage list")
             }
         }
         .foregroundStyle(Color.ink).padding(.vertical, 16).padding(.horizontal, dark ? 16 : 12).frame(width: dark ? 240 : 232)
@@ -483,7 +503,7 @@ struct HomeView: View {
     private func sidebarRow(_ title: String, _ icon: String, _ destination: Workspace? = nil,
                             action: @escaping () -> Void) -> some View {
         let active = destination == tab
-        return Button(action: action) {
+        return Button { showsCredits = false; action() } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 16)).foregroundStyle(active ? Color.brass : Color.muted).frame(width: 22).accessibilityHidden(true)
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
@@ -1155,7 +1175,7 @@ struct HomeView: View {
         HStack(spacing: 10) {
             Menu {
                 Button("Change size or split", systemImage: "rectangle.split.3x1") { exportingBatch = true }
-                Button { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) } label: {
+                Button { saveChosen() } label: {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {

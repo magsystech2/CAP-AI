@@ -296,6 +296,23 @@ final class EditorModel {
                 KeyPress(key: KeyPress.left, held: .command) { [self] in seek(0) }, KeyPress(key: KeyPress.right, held: .command) { [self] in seek(length) }]
     }
 
+    /// The word under the playhead.
+    var wordHere: Word? { project.take.words.first { $0.id == current && $0.kind == .word } }
+
+    /// To the word before or after, passing over what is cut while the cut plays.
+    func step(_ way: Int) {
+        let words = project.take.words.filter { $0.kind == .word && (!showsCut || kept.contains($0.id)) }
+        let starts = words.map { playing.output(at: $0.start) }
+        go(starts, way)
+    }
+    func stepLine(_ way: Int) {
+        go(lines.compactMap { line in line.words.first { $0.kind == .word && (!showsCut || kept.contains($0.id)) }.map { playing.output(at: $0.start) } }, way)
+    }
+    private func go(_ starts: [Double], _ way: Int) {
+        pause()
+        if let to = way < 0 ? starts.last(where: { $0 < time - 0.05 }) : starts.first(where: { $0 > time + 0.05 }) { seek(to + 0.01) }
+    }
+
     func play(from word: Word) {
         seek(playing.output(at: word.start))
         if !isPlaying { toggle() }

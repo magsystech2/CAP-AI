@@ -21,6 +21,7 @@ struct EditorView: View {
     /// A small picture gives the words the room.
     @AppStorage("editor.smallPicture") private var small = false
     @State private var finding = ""
+    @FocusState private var seeking: Bool
     @State private var muted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -155,7 +156,26 @@ struct EditorView: View {
     private var actions: EditorActions {
         EditorActions(back: { back?() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
                       compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: finish,
-                      zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true })
+                      zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true },
+                      find: showsWords ? { tool = nil; seeking = true } : nil, cutLine: wordLine.map { line in { cut(line) } }, picture: showsWords ? { tool = nil; resize() } : nil,
+                      mute: { muted.toggle(); model.player.isMuted = muted }, fold: { fold(!folded) }, shape: { let all = Finish.Shape.allCases; model.update { $0.finish.shape = all[((all.firstIndex(of: $0.finish.shape) ?? 0) + 1) % all.count] } },
+                      pauses: canCompare ? { let all = Tightness.allCases; model.change { $0.tightness = all[((all.firstIndex(of: $0.tightness) ?? 0) + 1) % all.count] } } : nil,
+                      pass: offersPass && !model.isPreviewing && !model.isReading && !model.needsReview ? { tool = nil; withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } : nil,
+                      confirm: model.reviewAt != nil ? { withAnimation(reduceMotion ? nil : .default) { model.confirmReview() } } : model.isPreviewing ? { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } : nil,
+                      speed: { step in model.update("speed") { $0.finish.speed = min(2, max(0.5, $0.finish.speed + step)) } })
+    }
+    /// The line under the playhead, while the words are on screen.
+    private var wordLine: EditorModel.Line? {
+        guard showsWords, !model.isPreviewing, model.project.deferredSpeech != true, let line = model.lines.first(where: { $0.id == currentLine }), line.words.contains(where: { !model.edits.locked.contains($0.id) }) else { return nil }
+        return line
+    }
+    private func cut(_ line: EditorModel.Line) { withAnimation(reduceMotion ? nil : .default) { model.cutLine(line, line.words.contains { model.kept.contains($0.id) }) } }
+    /// Moving and cutting by words. A review has these keys while it is open.
+    private var wordKeys: [KeyPress] {
+        guard model.reviewAt == nil, wordLine != nil else { return [] }
+        return [KeyPress(key: KeyPress.left, held: .alternate) { model.step(-1) }, KeyPress(key: KeyPress.right, held: .alternate) { model.step(1) },
+                KeyPress(key: KeyPress.up, held: .alternate) { model.stepLine(-1) }, KeyPress(key: KeyPress.down, held: .alternate) { model.stepLine(1) },
+                KeyPress(key: "\r", held: .alternate) { if let word = model.wordHere { model.change(by: .person) { $0.toggle(word, kept: model.kept.contains(word.id)) } } }]
     }
     private func showWords() { tool = nil }
 
@@ -170,11 +190,11 @@ struct EditorView: View {
     private var reviewKeys: [KeyPress] {
         guard let at = model.reviewAt, let item = model.reviewItem else { return [] }
         return [KeyPress(key: KeyPress.left, held: .alternate) { model.look(at: at - 1) }, KeyPress(key: KeyPress.right, held: .alternate) { model.look(at: at + 1) },
-                KeyPress(key: "\r", held: .alternate) { model.flip(item) }]
+                KeyPress(key: "\r", held: .alternate) { model.flip(item) }, KeyPress(key: "h", held: .alternate) { model.hear(item) }]
     }
 
     /// Keys too short for the menu bar.
-    private var keys: [KeyPress] { model.playKeys + reviewKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
+    private var keys: [KeyPress] { model.playKeys + reviewKeys + wordKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
 
     private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
 
@@ -236,7 +256,7 @@ struct EditorView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
-                    TextField("Search the words", text: $finding, prompt: Text("Search the words").foregroundStyle(Color.muted)).autocorrectionDisabled()
+                    TextField("Search the words", text: $finding, prompt: Text("Search the words").foregroundStyle(Color.muted)).autocorrectionDisabled().focused($seeking)
                     if !finding.isEmpty {
                         Button("Clear search", systemImage: "xmark.circle.fill") { finding = "" }.labelStyle(.iconOnly).foregroundStyle(Color.muted)
                     }
@@ -244,7 +264,7 @@ struct EditorView: View {
                 .padding(.horizontal, 12).frame(height: 40)
                 .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
                 icon(small ? "Show the picture" : "Hide the picture", small ? "rectangle.righthalf.inset.filled" : "rectangle") { resize() }
-                    .help(small ? "Show the picture" : "Hide the picture, for more room to read")
+                    .help(small ? "Show the picture (⌥⌘V)" : "Hide the picture, for more room to read (⌥⌘V)")
             }
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
             passBar.padding(.horizontal, 14).padding(.top, 10)
@@ -356,7 +376,7 @@ struct EditorView: View {
                 icon("Forward 5 seconds", "goforward.5") { model.seek(min(model.length, model.time + 5)) }.help("Forward 5 seconds")
                 HStack(spacing: 0) {
                     icon(muted ? "Sound on" : "Sound off", muted ? "speaker.slash" : "speaker.wave.2") { muted.toggle(); model.player.isMuted = muted }
-                        .help(muted ? "Sound on" : "Sound off, in this preview only")
+                        .help(muted ? "Sound on (⇧⌘M)" : "Sound off, in this preview only (⇧⌘M)")
                     icon("Full screen", "arrow.up.left.and.arrow.down.right") { fullScreen = true }.help("Full screen (⇧⌘F)")
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -407,7 +427,7 @@ struct EditorView: View {
                     }
                     .font(.subheadline.weight(.medium)).fixedSize().padding(.horizontal, 12).frame(height: 36).gloss(false, in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
-                .flatMenu().help("Shape of the video").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
+                .flatMenu().help("Shape of the video (⌥⌘R)").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
                 Picker("Version", selection: $model.showsCut) {
                     Text("Original").tag(false)
                     Text("Cut").tag(true)
@@ -433,7 +453,7 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 ForEach(Tool.tabs) { item in tab(item.title, on: open == item) { listing = false; openTool(item) } }
                 tab("Tools", on: other) { listing = true; folded = false; tool = nil }
-                if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.help("Shrink the tools to icons") }
+                if wide { icon("Hide the tools", "sidebar.right") { fold(true) }.help("Shrink the tools to icons (⌥⌘I)") }
             }
             .padding(.leading, 8).padding(.trailing, wide ? 2 : 8).quietButton()
             Divider()
@@ -483,7 +503,7 @@ struct EditorView: View {
     private func slimTools(wide: Bool) -> some View {
         ScrollView {
             VStack(spacing: 2) {
-                if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
+                if wide { icon("Show the tools", "sidebar.right") { fold(false) }.help("Show the tools (⌥⌘I)"); Divider().padding(.horizontal, 12).padding(.vertical, 4) }
                 icon(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }.help("Ask LineCut (⌘J)")
                 ForEach(Tool.rail) { item in icon(item.title, item.icon) { openTool(item) }.help(item.title) }
                 icon("Cover", "photo.badge.plus") { model.pause(); showsCover = true }.help("Cover")
@@ -924,7 +944,7 @@ struct EditorView: View {
                         Image(systemName: stays ? "scissors" : "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(Color.brass)
                             .frame(width: onMac ? 32 : 44, height: onMac ? 26 : 44).contentShape(.rect)
                     }
-                    .quietButton().help(stays ? "Cut this line" : "Put this line back")
+                    .quietButton().help(stays ? "Cut this line (⌘D when it is playing)" : "Put this line back")
                     .accessibilityLabel(stays ? "Cut the line at \(shown)" : "Put back the line at \(shown)")
                 }
                 }

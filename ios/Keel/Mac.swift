@@ -21,6 +21,25 @@ struct HomeActions {
     let show: (Workspace) -> Void
     let find: () -> Void
     let keys: () -> Void
+    let add: (Intent) -> Void
+    /// Nil without any projects.
+    let last: (() -> Void)?
+    let pick: (() -> Void)?
+    let layout: () -> Void
+    let sidebar: () -> Void
+}
+
+/// While projects are being chosen. Those that need one are nil until then.
+struct PickActions {
+    let all: () -> Void
+    let export, save, delete: (() -> Void)?
+    let done: () -> Void
+}
+
+/// For a surprise that has been made.
+struct SurpriseActions {
+    let save, edit, style, photos, turn, play: () -> Void
+    let again: (() -> Void)?
 }
 
 /// What it can ask of the editor while nothing is open over it.
@@ -37,12 +56,20 @@ struct EditorActions {
     let zoom: (Double) -> Void
     let fit: () -> Void
     let keys: () -> Void
+    let find, cutLine, picture: (() -> Void)?
+    let mute, fold, shape: () -> Void
+    let pauses, pass: (() -> Void)?
+    /// Looks right, or cuts what the first pass marked.
+    let confirm: (() -> Void)?
+    let speed: (Double) -> Void
 }
 
 extension FocusedValues {
     @Entry var home: HomeActions?
     @Entry var editor: EditorModel?
     @Entry var page: EditorActions?
+    @Entry var picks: PickActions?
+    @Entry var surprise: SurpriseActions?
 }
 
 extension EnvironmentValues {
@@ -74,14 +101,23 @@ struct MenuCommands: Commands {
     @FocusedValue(\.home) private var home
     @FocusedValue(\.editor) private var editor
     @FocusedValue(\.page) private var page
+    @FocusedValue(\.picks) private var picks
+    @FocusedValue(\.surprise) private var surprise
     @AppStorage(Appearance.key) private var look = Appearance.light
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
+            Group {
+                Button("Auto Cut…") { home?.add(.auto) }.keyboardShortcut("a", modifiers: [.command, .shift])
+                Button("Manual Edit…") { home?.add(.manual) }.keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Describe…") { home?.add(.describe) }.keyboardShortcut("d", modifiers: [.command, .shift])
+            }.disabled(home == nil)
             Divider()
-            Button(editor?.needsReview == true ? "Review the Cuts…" : "Export…") { page?.export() }.keyboardShortcut("e").disabled(page == nil)
+            Button(surprise == nil ? "Open Last Project" : "Open in the Editor") { if let surprise { surprise.edit() } else { home?.last?() } }.keyboardShortcut(.return).disabled(surprise == nil && home?.last == nil)
+            Button(editor?.needsReview == true ? "Review the Cuts…" : "Export…") { if let page { page.export() } else { picks?.export?() } }.keyboardShortcut("e").disabled(page == nil && picks?.export == nil)
+            Button("Save to Photos") { if let surprise { surprise.save() } else { picks?.save?() } }.keyboardShortcut("s").disabled(surprise == nil && picks?.save == nil)
         }
         CommandGroup(replacing: .undoRedo) {
             // Text being typed has its own undo.
@@ -100,19 +136,39 @@ struct MenuCommands: Commands {
             Button("All Tools") { home?.tools() }.keyboardShortcut("k").disabled(home == nil)
             Button("Settings") { home?.show(.profile) }.keyboardShortcut(",").disabled(home == nil)
             Divider()
-            Button("Find a Project") { home?.find() }.keyboardShortcut("f").disabled(home == nil)
+            Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
+            Button(picks == nil ? "Choose Projects" : "Stop Choosing") { if let picks { picks.done() } else { home?.pick?() } }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(picks == nil && home?.pick == nil)
+            Button("Choose All or None") { picks?.all() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(picks == nil)
+            Button("Grid or List") { home?.layout() }.keyboardShortcut("g", modifiers: [.command, .option]).disabled(home == nil)
             Button("Close Project") { page?.back() }.keyboardShortcut("[").disabled(page == nil)
             Button("Switch Light or Dark") { look = look == .dark || look == .system && UITraitCollection.current.userInterfaceStyle == .dark ? .light : .dark }.keyboardShortcut("l", modifiers: [.command, .shift])
+            Button("Show or Hide the Sidebar") { home?.sidebar() }.keyboardShortcut("s", modifiers: [.command, .control]).disabled(home == nil)
+            Menu("Appearance") {
+                ForEach(Array([Appearance.system, .light, .dark].enumerated()), id: \.element) { place, one in
+                    Button(one.title) { look = one }.keyboardShortcut(KeyEquivalent(Character("\(place + 1)")), modifiers: [.command, .control])
+                }
+            }
         }
         CommandMenu("Cut") {
-            Button("Play or Pause") { editor?.toggle() }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil || typing.isOn)
+            Button("Play or Pause") { if let editor { editor.toggle() } else { surprise?.play() } }.keyboardShortcut(.space, modifiers: []).disabled(editor == nil && surprise == nil || typing.isOn)
+            Button("Sound On or Off") { page?.mute() }.keyboardShortcut("m", modifiers: [.command, .shift]).disabled(page == nil)
             Button("Full Screen Preview") { page?.fullScreen() }.keyboardShortcut("f", modifiers: [.command, .shift]).disabled(page == nil)
             Button(editor?.showsCut == false ? "Show Cut" : "Show Original") { editor?.showsCut.toggle() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(page == nil)
             Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .shift]).disabled(page?.compare == nil)
             Divider()
             Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true)
-            Button("Remove Part") { editor?.removeScene() }.keyboardShortcut(.delete).disabled(page == nil || editor?.removableScene == nil || typing.isOn)
+            Button(picks == nil ? "Remove Part" : "Delete the Chosen…") { if let picks { picks.delete?() } else { editor?.removeScene() } }.keyboardShortcut(.delete).disabled(picks?.delete == nil && (page == nil || editor?.removableScene == nil) || typing.isOn)
+            Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil)
+            Divider()
+            Group {
+                Button("First Pass") { page?.pass?() }.keyboardShortcut("f", modifiers: [.command, .option]).disabled(page?.pass == nil)
+                Button(editor?.isPreviewing == true ? "Cut These" : "Looks Right") { page?.confirm?() }.keyboardShortcut(.return, modifiers: [.command, .option]).disabled(page?.confirm == nil)
+                Button("Next Pause Length") { page?.pauses?() }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(page?.pauses == nil)
+                Button(surprise == nil ? "Next Shape" : "Tall or Wide") { if let surprise { surprise.turn() } else { page?.shape() } }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(page == nil && surprise == nil)
+                Button("Faster") { page?.speed(0.25) }.keyboardShortcut("=", modifiers: [.command, .option]).disabled(page == nil)
+                Button("Slower") { page?.speed(-0.25) }.keyboardShortcut("-", modifiers: [.command, .option]).disabled(page == nil)
+            }
             Divider()
             Group {
                 Button("Zoom In") { page?.zoom(1.4) }.keyboardShortcut("=")
@@ -127,7 +183,19 @@ struct MenuCommands: Commands {
                     Button(tool.rawValue.capitalized) { page?.tool(tool) }.keyboardShortcut(KeyEquivalent(Character("\(place + 2)")), modifiers: [.command, .option])
                 }
                 Button("Cover") { page?.cover() }.keyboardShortcut("0", modifiers: [.command, .option])
+                Button("Layouts") { page?.tool(.layouts) }.keyboardShortcut("l", modifiers: [.command, .option])
+                Button("Brand") { page?.tool(.brand) }.keyboardShortcut("b", modifiers: [.command, .option])
+                Divider()
+                Button("Shrink or Show the Tools") { page?.fold() }.keyboardShortcut("i", modifiers: [.command, .option])
+                Button("Show or Hide the Picture") { page?.picture?() }.keyboardShortcut("v", modifiers: [.command, .option]).disabled(page?.picture == nil)
             }.disabled(page == nil)
+        }
+        CommandMenu("Surprise") {
+            Group {
+                Button("Surprise Me Again") { surprise?.again?() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(surprise?.again == nil)
+                Button("Another Style…") { surprise?.style() }.keyboardShortcut("t", modifiers: [.command, .shift])
+                Button("Choose Other Photos…") { surprise?.photos() }.keyboardShortcut("p", modifiers: [.command, .shift])
+            }.disabled(surprise == nil)
         }
     }
 }
@@ -135,15 +203,6 @@ struct MenuCommands: Commands {
 /// Every shortcut on one page.
 struct ShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    private static let groups: [(String, [(String, String)])] = [
-        ("Anywhere on Home", [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘F", "Find a project"), ("⌘1 to ⌘4", "Home, Projects, Multi, Surprise"), ("⌘,", "Settings")]),
-        ("Playing a video", [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"), ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview")]),
-        ("Editing", [("⌘J", "Ask LineCut to change something"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Review the cuts, or export"), ("⌥←  ⌥→", "Previous or next cut in the review"), ("⌥Return", "Put a cut back in the review"), ("⌘[", "Close the project")]),
-        ("Tools beside the video", [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) } + [("⌥⌘0", "Cover"), ("Esc", "Close the tool")]),
-        ("TrendFrame", [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]),
-        ("Camera", [("Space", "Start or pause filming")]),
-        ("Any time", [("⇧⌘L", "Light or dark"), ("⌘N", "New window"), ("⌘/", "This list")]),
-    ]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -156,14 +215,14 @@ struct ShortcutsSheet: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    ForEach(Self.groups, id: \.0) { title, keys in
+                    ForEach(KeyPlace.allCases) { place in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                            ForEach(keys, id: \.0) { key, does in
+                            Text(place.rawValue).font(.headline).accessibilityAddTraits(.isHeader)
+                            ForEach(place.shortcuts, id: \.self) { key in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(does).foregroundStyle(Color.ink)
+                                    Text(key.does).foregroundStyle(Color.ink)
                                     Spacer(minLength: 16)
-                                    Text(key).fontWeight(.medium).foregroundStyle(Color.muted)
+                                    KeyCap(key.keys)
                                 }
                                 .accessibilityElement(children: .combine)
                             }

@@ -424,6 +424,7 @@ private struct TemplateViewer: View {
         // Keeps the counter readable over a bright picture.
         .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
         .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
+        .keyHints(.trend)
         .overlay {
             if onMac {
                 HStack { turn(-1, "chevron.left", "Previous template"); Spacer(); turn(1, "chevron.right", "Next template") }

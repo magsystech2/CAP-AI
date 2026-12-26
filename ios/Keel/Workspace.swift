@@ -212,6 +212,10 @@ struct IntroView: View {
 
 struct PreferencesView: View {
     let replay: () -> Void
+    @Binding var credits: Bool
+    @Binding var toStorage: Bool
+    @State private var lit = false
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
@@ -219,7 +223,9 @@ struct PreferencesView: View {
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
 
-    var body: some View {
+    var body: some View { ScrollViewReader { page($0) } }
+
+    private func page(_ list: ScrollViewProxy) -> some View {
         List {
             Section {
                 LookPicker(named: true).padding(.vertical, 4)
@@ -236,7 +242,7 @@ struct PreferencesView: View {
                         Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
                     }
                 }
-                .pickerStyle(.navigationLink)
+                .pickerStyleHere()
                 Button("Replay introduction", action: replay)
             } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
@@ -254,9 +260,23 @@ struct PreferencesView: View {
                     }
                 }
                 if library.projects.isEmpty { Text("No projects yet") }
-            } header: { Text("Project storage on this \(thisDevice)").foregroundStyle(Color.muted) }
-            .listRowBackground(Color.frost)
-            Section { NavigationLink("Acknowledgements") { AcknowledgementsView() } }.listRowBackground(Color.frost)
+            } header: { Text("Project storage on this \(thisDevice)").foregroundStyle(lit ? Color.brass : Color.muted).id("storage") }
+            .listRowBackground(lit ? Color.brassSoft : Color.frost)
+            // Small on purpose: a license asks for it, and nobody needs it to edit.
+            Section {
+                Button { credits = true } label: { Text("Licenses").font(.caption).foregroundStyle(Color.muted).frame(minHeight: onMac ? 24 : 44).contentShape(.rect) }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity)
+            }
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+        .task(id: toStorage) {
+            guard toStorage else { return }
+            // The list has to be on the page first.
+            try? await Task.sleep(for: .seconds(0.15))
+            withAnimation(still ? nil : .easeInOut(duration: 0.3)) { list.scrollTo("storage", anchor: .top); lit = true }
+            try? await Task.sleep(for: .seconds(1.2))
+            withAnimation(still ? nil : .easeOut(duration: 0.5)) { lit = false }
+            toStorage = false
         }
         .contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
         .task(id: library.projects.map(\.id)) {
@@ -269,21 +289,31 @@ struct PreferencesView: View {
     }
 }
 
+private extension View {
+    /// A page of its own on iPhone, a pop-up on a Mac.
+    @ViewBuilder func pickerStyleHere() -> some View { if onMac { pickerStyle(.menu) } else { pickerStyle(.navigationLink) } }
+}
+
 /// The model that colors black and white photos, with its license and notice.
-private struct AcknowledgementsView: View {
+struct AcknowledgementsView: View {
     var body: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DDColor").font(.headline)
-                    Text("Colorize runs DDColor-tiny on this \(thisDevice). Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("A free, open model that adds color to black and white pictures.").font(.subheadline)
+                    Text("Colorize runs DDColor-tiny on this \(thisDevice). Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(Color.muted)
                 }
                 .accessibilityElement(children: .combine)
             }
-            Section("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
-            Section("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
+            .listRowBackground(Color.frost)
+            Section {
+                DisclosureGroup("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
+                DisclosureGroup("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
+            }
+            .listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Acknowledgements").navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).tint(Color.brass).foregroundStyle(Color.ink).readable(760).background(Color.paper).containerBackground(Color.paper, for: .navigation).navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
     }
 
     private static func text(_ name: String) -> String {

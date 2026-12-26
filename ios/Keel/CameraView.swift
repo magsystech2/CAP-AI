@@ -95,7 +95,8 @@ struct CameraView: View {
             }
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
-        .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: [KeyPress(key: " ", act: press)]).accessibilityHidden(true) } }
+        .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: keys).accessibilityHidden(true) } }
+        .keyHints(.camera)
         .statusBarHidden(light && isFront)
         .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
@@ -282,7 +283,7 @@ struct CameraView: View {
     private var top: some View {
         HStack {
             if state == .recording || state == .counting { Color.clear.frame(width: 48, height: 48) } else {
-                Button("Close", systemImage: "xmark") { if parts.isEmpty { discard(); dismiss() } else { leaving = true } }.disabled(state == .saving).accessibilityLabel("Close")
+                Button("Close", systemImage: "xmark") { leave() }.disabled(state == .saving).accessibilityLabel("Close")
             }
             Spacer()
             if state == .recording {
@@ -305,7 +306,7 @@ struct CameraView: View {
     /// The tools down the side, as in other video cameras.
     private var rail: some View {
         VStack(spacing: 2) {
-            tool("Switch camera", "arrow.triangle.2.circlepath") { if duo != nil { swap() } else { front.toggle(); apply(flipping: true) } }
+            tool("Switch camera", "arrow.triangle.2.circlepath") { turn() }
             if DuoCamera.isSupported { tool(wantsDuo ? "Second camera on" : "Second camera off", wantsDuo ? "pip.fill" : "pip", on: wantsDuo) { wantsDuo.toggle() } }
             tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.disabled(!isFront && !lens.hasLight)
             Menu {
@@ -461,6 +462,21 @@ struct CameraView: View {
     }
 
     // MARK: Actions
+
+    /// The same as the buttons, and off when they are.
+    private var keys: [KeyPress] {
+        let still = state != .recording && state != .counting && state != .saving
+        var list = [KeyPress(key: " ", act: press)]
+        if still { list.append(KeyPress(key: KeyPress.escape, act: leave)) }
+        guard isReady else { return list }
+        list += [KeyPress(key: "f", act: turn), KeyPress(key: "t") { delay = delay == 0 ? 3 : delay == 3 ? 10 : 0 }, KeyPress(key: "s") { sheet = .script },
+                 KeyPress(key: "g") { grid.toggle() }, KeyPress(key: ",") { sheet = .settings }]
+        if isFront || lens.hasLight { list.append(KeyPress(key: "l") { setLight(!light) }) }
+        if !parts.isEmpty { list += [KeyPress(key: "\r") { finish() }, KeyPress(key: "\u{8}") { redoing = true }] }
+        return list
+    }
+    private func leave() { if parts.isEmpty { discard(); dismiss() } else { leaving = true } }
+    private func turn() { if duo != nil { swap() } else { front.toggle(); apply(flipping: true) } }
 
     private var canPress: Bool { state == .recording || state == .counting || (isReady && limit - filmed >= 1) }
     private func press() {

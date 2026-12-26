@@ -410,6 +410,9 @@ struct SurpriseView: View {
     var body: some View {
         Group { if onMac { page } else { phone } }
             .onAppear { maker.open() }
+            .focusedSceneValue(\.surprise, onMac && maker.step == .ready && !choosing && !styling && !hiding && !library.isWorking ? SurpriseActions(
+                save: { finish(maker.order(), true) }, edit: { finish(maker.order(), false) }, style: { styling = true }, photos: { choosing = true }, turn: { maker.turn(!maker.wide) },
+                play: { if maker.player.rate == 0 { maker.player.play() } else { maker.player.pause() } }, again: maker.fromLibrary && !maker.week ? { maker.surprise() } : nil) : nil)
             .onDisappear { maker.close() }
             .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
             .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
