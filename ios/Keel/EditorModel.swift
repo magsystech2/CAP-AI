@@ -51,6 +51,58 @@ final class EditorModel {
         refresh()
     }
 
+    // MARK: First pass
+
+    /// What the first pass would cut. Nil once it has been made, or when there is nothing to take out.
+    private(set) var pass: FirstPass?
+    /// True while its cuts are marked in the words, waiting for a yes.
+    private(set) var isPreviewing = false
+    private(set) var passNote: String?
+    private var leaving: Set<Int> = []
+    private var passAfterReading = false
+
+    /// Marks the cuts without making them. A video that was never read is read first.
+    func previewPass() {
+        pause()
+        passNote = nil
+        guard project.deferredSpeech != true else { passAfterReading = true; startReading(); return }
+        guard pass != nil else { passNote = "No long pauses, ums or retakes to take out."; return }
+        isPreviewing = true
+    }
+
+    /// Leaves something in, or marks it again. The words of one retake go together.
+    func leave(_ word: Word) {
+        guard isPreviewing, let pass, pass.cuts.contains(word.id) || leaving.contains(word.id) else { return }
+        var group: Set<Int> = [word.id]
+        if word.auto == .retake, let at = project.take.words.firstIndex(where: { $0.id == word.id }) {
+            let words = project.take.words
+            func joins(_ word: Word) -> Bool { word.auto == .retake || word.kind == .pause && (pass.cuts.contains(word.id) || leaving.contains(word.id)) }
+            for index in stride(from: at - 1, through: 0, by: -1) { guard joins(words[index]) else { break }; group.insert(words[index].id) }
+            for index in words.indices.dropFirst(at + 1) { guard joins(words[index]) else { break }; group.insert(words[index].id) }
+        }
+        if leaving.contains(word.id) { leaving.subtract(group) } else { leaving.formUnion(group) }
+        self.pass = project.firstPass(leaving: leaving)
+    }
+
+    func applyPass() {
+        guard isPreviewing, let pass, !pass.cuts.isEmpty else { return }
+        change { $0 = pass.edits }
+    }
+
+    func cancelPass() { refreshPass() }
+
+    private func refreshPass() {
+        (isPreviewing, leaving) = (false, [])
+        pass = project.wantsFirstPass ? project.firstPass() : nil
+        if pass?.cuts.isEmpty == true { pass = nil }
+    }
+
+    /// Cuts everything in a line that isn't locked, or brings the line back.
+    func cutLine(_ line: Line, _ cut: Bool) {
+        guard let scene = project.scenes.first(where: { $0.id == line.id }) else { return }
+        update { if cut { $0.keep(scene, false) } else { $0.restore(scene) } }
+    }
+
     var edits: Edits { project.edits }
     var cutLength: Double { plan.length }
     var rawLength: Double { project.original.length }
@@ -65,6 +117,7 @@ final class EditorModel {
         let take = project.take
         kept = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
         lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1)) }
+        refreshPass()
     }
 
     func open() {
@@ -289,6 +342,8 @@ final class EditorModel {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { UIApplication.shared.isIdleTimerDisabled = wasDisabled; reading = nil }
             await readAgain()
+            if passAfterReading, isOpen, project.deferredSpeech != true { previewPass() }
+            passAfterReading = false
         }
     }
 

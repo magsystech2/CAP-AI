@@ -6,8 +6,9 @@ public struct Removed: Equatable, Sendable {
     public var count: Int
     public var seconds: Double
 
-    /// "2 fillers (0.6s)"
-    public var text: String { "\(count) \(reason.rawValue)\(count == 1 ? "" : "s") (\(String(format: "%.1f", seconds))s)" }
+    /// "2 fillers"
+    public var short: String { "\(count) \(reason.rawValue)\(count == 1 ? "" : "s")" }
+    public var text: String { "\(short) (\(String(format: "%.1f", seconds))s)" }
 }
 
 extension Project {
