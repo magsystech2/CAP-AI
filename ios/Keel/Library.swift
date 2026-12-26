@@ -22,6 +22,16 @@ struct PickedVideo: Transferable {
 extension PickedVideo {
     static func load(_ item: PhotosPickerItem) -> Library.Load {
         {
+            if item.isPhoto {
+                guard let photo = try await item.loadTransferable(type: PickedPhoto.self) else { throw MediaError.unreadable }
+                defer { try? FileManager.default.removeItem(at: photo.url) }
+                return try await Task.detached {
+                    guard let picture = Still.picture(photo.url) else { throw MediaError.unreadable }
+                    let film = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+                    do { _ = try await Still.film(picture, to: film) } catch { try? FileManager.default.removeItem(at: film); throw error }
+                    return film
+                }.value
+            }
             guard let video = try await item.loadTransferable(type: PickedVideo.self) else { throw MediaError.unreadable }
             return video.url
         }

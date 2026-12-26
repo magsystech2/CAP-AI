@@ -74,6 +74,8 @@ struct ArrangeView: View {
     let start: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var together = false
+    @State private var chose = false
+    @State private var picks: [PhotosPickerItem] = []
     @State private var pictures: [UUID: Picture] = [:]
 
     struct Picture { let image: UIImage; let length: Double }
@@ -82,7 +84,7 @@ struct ArrangeView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Result", selection: $together) {
+                    Picker("Result", selection: Binding { together } set: { (together, chose) = ($0, true) }) {
                         Text("Separate").tag(false)
                         Text("Combine").tag(true)
                     }.pickerStyle(.segmented)
@@ -105,26 +107,51 @@ struct ArrangeView: View {
                             }
                         }
                         .accessibilityElement(children: .combine)
-                    }.onMove { clips.move(fromOffsets: $0, toOffset: $1) }
+                    }
+                    .onMove { clips.move(fromOffsets: $0, toOffset: $1) }
+                    .onDelete { clips.remove(atOffsets: $0) }
+                    PhotosPicker(selection: $picks, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                        Label("Add photos or videos", systemImage: "plus").font(.headline).foregroundStyle(Color.brass)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                    }
+                    .quietButton()
                 }
                 .listRowBackground(Color.surface)
             }
             .environment(\.editMode, .constant(.active))
             .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips").navigationBarTitleDisplayMode(.inline)
-            .task { for clip in clips where pictures[clip.id] == nil && !Task.isCancelled { pictures[clip.id] = await Self.picture(clip.item) } }
+            .task(id: clips.count) {
+                for clip in clips where pictures[clip.id] == nil && !Task.isCancelled {
+                    let picture = await Self.picture(clip.item)
+                    if !Task.isCancelled { pictures[clip.id] = picture }
+                }
+            }
+            .onChange(of: picks) { _, new in add(new) }
             // The next step floats at the thumb, where it can't be missed.
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 12) {
                     Button { dismiss() } label: { Text("Cancel").padding(.horizontal, 6) }.plainButton().fixedSize().keyboardShortcut(.cancelAction)
                     Button { start(together) } label: {
-                        Label(together ? "Import as one" : "Import \(clips.count) clips", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                        Label(together ? "Import as one" : clips.count == 1 ? "Import 1 clip" : "Import \(clips.count) clips", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                     }
-                    .mainButton().keyboardShortcut(.defaultAction)
+                    .mainButton().keyboardShortcut(.defaultAction).disabled(clips.isEmpty)
                 }
                 .lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .floatingBar()
             }
         }
+    }
+
+    private func add(_ new: [PhotosPickerItem]) {
+        guard !new.isEmpty else { return }
+        for item in new {
+            let kind = item.isPhoto ? "Photo" : "Clip"
+            let last = clips.compactMap { $0.name.hasPrefix(kind) ? Int($0.name.dropFirst(kind.count + 1)) : nil }.max() ?? 0
+            withAnimation { clips.append(ImportClip(name: "\(kind) \(last + 1)", item: item)) }
+        }
+        // A photo alone makes a poor project, so they go together unless someone chose otherwise.
+        if !chose, new.contains(where: \.isPhoto) { together = true }
+        picks = []
     }
 }
 
@@ -132,6 +159,11 @@ extension ArrangeView {
     /// One small frame and the length. The copy Photos hands over is removed straight away.
     static func picture(_ item: PhotosPickerItem) async -> Picture {
         let blank = Picture(image: UIImage(systemName: "film") ?? UIImage(), length: 0)
+        if item.isPhoto {
+            guard let photo = try? await item.loadTransferable(type: PickedPhoto.self) else { return blank }
+            defer { try? FileManager.default.removeItem(at: photo.url) }
+            return Picture(image: await UIImage(contentsOfFile: photo.url.path)?.byPreparingThumbnail(ofSize: CGSize(width: 240, height: 240)) ?? blank.image, length: Still.length)
+        }
         guard let url = try? await PickedVideo.load(item)() else { return blank }
         defer { try? FileManager.default.removeItem(at: url) }
         let asset = AVURLAsset(url: url)

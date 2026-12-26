@@ -159,9 +159,13 @@ import Vision
 
     /// The best ones the style has room for, in the order they were taken.
     private var composed: TemplateOrder {
-        let texts = Surprise.texts(template, title: title), room = template.room(texts)
-        let best = Set(items.enumerated().sorted { (ranks[$0.element.id] ?? 0, -$0.offset) > (ranks[$1.element.id] ?? 0, -$1.offset) }.prefix(room).map(\.element.id))
-        return TemplateOrder(template: template, texts: texts, items: items.filter { best.contains($0.id) }, sound: false, title: title, wide: wide)
+        var texts = Surprise.texts(template, title: title)
+        let room = template.room(texts)
+        func rank(_ item: TemplateItem) -> Double { (ranks[item.id] ?? 0) + (template == .peopleFirst && item.hasPeople ? 10 : 0) }
+        let best = Set(items.enumerated().sorted { (rank($0.element), -$0.offset) > (rank($1.element), -$1.offset) }.prefix(room).map(\.element.id))
+        let chosen = items.filter { best.contains($0.id) }
+        if template == .oneDay { texts = [title] + TemplateItem.times(chosen, places: room) }
+        return TemplateOrder(template: template, texts: texts, items: chosen, sound: false, title: title, wide: wide)
     }
 
     private func run(_ job: @escaping @MainActor () async throws -> Void) {
@@ -244,7 +248,8 @@ import Vision
         var found: [TemplateItem] = [], ranks: [UUID: Double] = [:]
         for id in Surprise.choose(best.map(\.id), scores: scores) {
             if Task.isCancelled { found.forEach { $0.remove() }; throw CancellationError() }
-            guard let asset = assets[id], let whole = await Self.image(asset, side: 1920), let item = await Self.item(whole) else { continue }
+            guard let asset = assets[id], let whole = await Self.image(asset, side: 1920), var item = await Self.item(whole) else { continue }
+            item.taken = asset.creationDate
             found.append(item)
             ranks[item.id] = scores[id]
         }
@@ -273,7 +278,7 @@ import Vision
         let place = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
         guard let data = image.jpegData(compressionQuality: 0.92), (try? data.write(to: place)) != nil else { return nil }
         guard let small = await image.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300 * image.size.height / max(1, image.size.width))) else { try? FileManager.default.removeItem(at: place); return nil }
-        return TemplateItem(url: place, isPhoto: true, picture: small)
+        return TemplateItem(url: place, isPhoto: true, picture: small, hasPeople: small.cgImage.flatMap(Still.faces) != nil)
     }
 
     private struct Looked { var id: String, score: Double, print: FeaturePrintObservation? }

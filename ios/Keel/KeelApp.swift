@@ -33,6 +33,22 @@ enum Appearance: String, CaseIterable {
     var scheme: ColorScheme? { switch self { case .light: .light; case .dark: .dark; case .system: nil } }
 }
 
+/// Switches between the light and the dark look.
+struct LookButton: View {
+    /// In a bar, which draws the button's shape itself.
+    var bare = false
+    @AppStorage(Appearance.key) private var look = Appearance.light
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Button { withAnimation(still ? nil : .easeInOut(duration: 0.3)) { look = scheme == .dark ? .light : .dark } } label: {
+            let icon = Image(systemName: scheme == .dark ? "sun.max" : "moon").contentTransition(.symbolEffect(.replace))
+            if bare { icon } else { icon.font(.body.weight(.medium)).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) }
+        }
+        .accessibilityLabel(scheme == .dark ? "Use the light look" : "Use the dark look").help(scheme == .dark ? "Light" : "Dark")
+    }
+}
+
 extension Color {
     /// One color for each look.
     private static func pair(light: UIColor, dark: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark }) }

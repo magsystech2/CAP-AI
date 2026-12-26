@@ -38,6 +38,9 @@ private func photos(_ template: Template) -> [Int] {
     case .photoDump: [0, 13, 6, 5, 1, 7, 4, 9, 2, 3]
     case .filmCuts: [4, 5, 0, 3, 6, 1, 2]
     case .recap: [2, 4, 8, 5, 6, 10, 0]
+    case .oneDay: [12, 6, 3, 2, 5]
+    case .peopleFirst: [2, 0, 4, 1, 0]
+    case .threeWords: [0, 4, 12]
     case .quote: [3]
     case .bigWords: [1, 4, 0, 5, 7, 2, 3, 6, 13, 10]
     case .birthday: [8, 9, 2, 6, 1, 0]
@@ -91,7 +94,7 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     let plan = made.plan
     #expect(plan.pieces.map(\.clip) == Array(slots.indices))
     for (piece, (slot, item)) in zip(plan.pieces, zip(slots, media)) { #expect(abs(piece.span.length - min(slot.length, item.info.duration)) < 0.07) }
-    #expect(made.overlays.count == (template == .bigWords ? slots.count : template.lines.filter { !$0.text.isEmpty }.count))
+    #expect(made.overlays.count == (template == .bigWords ? slots.count : template == .threeWords ? 6 : template.lines.filter { !$0.text.isEmpty }.count))
     for overlay in made.overlays { #expect(plan.output(at: overlay.start) < plan.length && plan.output(at: overlay.start) + overlay.length < plan.length + 0.3) }
     #expect(made.take.isQuiet && !made.hasTranscript)
     #expect(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(made)) == made)

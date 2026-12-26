@@ -38,7 +38,6 @@ struct HomeView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(Appearance.key) private var look = Appearance.light
     @State private var renaming: Project?
     @State private var newName = ""
     @State private var deletingMany = false
@@ -450,7 +449,6 @@ struct HomeView: View {
             sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.help("⌘T")
                 .disabled(!canStart)
             sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.help("⌘3")
-            sidebarRow("Record", "record.circle") { film() }.help("⌘R").disabled(!canStart)
             sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.help("⌘K").disabled(!canStart)
             sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.help("⌘4")
             Spacer(minLength: 12)
@@ -728,11 +726,7 @@ struct HomeView: View {
             Spacer(minLength: 0)
             Group {
                 HStack(spacing: 8) {
-                    Button { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { look = scheme == .dark ? .light : .dark } } label: {
-                        Image(systemName: scheme == .dark ? "sun.max" : "moon").font(.body.weight(.medium)).contentTransition(.symbolEffect(.replace))
-                            .frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
-                    }
-                    .accessibilityLabel(scheme == .dark ? "Use the light look" : "Use the dark look")
+                    LookButton()
                     Button { showsTools = true } label: {
                         Label("All tools", systemImage: "square.grid.2x2").font(.subheadline.weight(.semibold)).fixedSize()
                             .padding(.horizontal, 14).frame(height: 44).gloss(false, in: .capsule).contentShape(.capsule)
