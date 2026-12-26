@@ -626,22 +626,22 @@ final class EditorModel {
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
                 guard run == exportRun else { return }
-                if inPhotos { markExported() }
+                if inPhotos { markExported() } else if !onMac { library.saveWentWrong() }
                 export = .done(url, inPhotos: inPhotos)
                 Spoken.say(inPhotos ? "Saved to Photos" : "Your video is ready")
             } catch {
                 guard run == exportRun else { return }
                 export = error is CancellationError ? .idle : .failed(error.localizedDescription)
-                if case .failed(let why) = export { Spoken.say("That didn't save. \(why)") }
+                if case .failed(let why) = export { library.saveWentWrong(); Spoken.say("That didn't save. \(why)") }
             }
         }
     }
 
     /// The finished video is somewhere the person can find it.
-    func markExported() { project.exported = .now; library.save(project); Usual.learn(from: project) }
+    func markExported() { project.exported = .now; library.save(project); Usual.learn(from: project); library.savedWell(project.id) }
 
     func addExportToPhotos(_ url: URL) async -> Bool {
-        guard await library.addToPhotos(url) else { return false }
+        guard await library.addToPhotos(url) else { library.saveWentWrong(); return false }
         markExported()
         return true
     }

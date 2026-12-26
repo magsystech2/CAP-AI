@@ -1,4 +1,5 @@
 import AVFoundation
+import StoreKit
 import SwiftUI
 
 @main
@@ -18,12 +19,49 @@ struct KeelApp: App {
     @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup { HomeView().environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow() }
+        WindowGroup { HomeView().asksForReview(library).environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow() }
             #if targetEnvironment(macCatalyst)
             .defaultSize(width: 1240, height: 860)
             .commands { MenuCommands() }
             #endif
     }
+}
+
+extension View {
+    /// The beaver holds up its flag, then Apple's own review request comes. Apple decides whether that really appears.
+    func asksForReview(_ library: Library) -> some View { modifier(ReviewRequest(library: library)) }
+}
+
+private struct ReviewRequest: ViewModifier {
+    let library: Library
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var waves = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if waves {
+                    FlagBeaver().padding(.bottom, onMac ? 24 : 96).allowsHitTesting(false)
+                        .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .task(id: library.reviewMoment) {
+                guard library.reviewMoment > 0 else { return }
+                defer { withAnimation(.easeIn(duration: 0.35)) { waves = false } }
+                try? await Task.sleep(for: .seconds(0.8)) // let the page close first
+                guard isQuiet else { return }
+                library.didAskForReview()
+                withAnimation(still ? .easeOut(duration: 0.3) : .spring(duration: 0.6, bounce: 0.35)) { waves = true }
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled, phase == .active, library.saving == nil else { return }
+                requestReview()
+                try? await Task.sleep(for: .seconds(2.5))
+            }
+    }
+
+    private var isQuiet: Bool { !Task.isCancelled && phase == .active && library.reviewIsDue && library.saving == nil && !library.isWorking }
 }
 
 /// How the app looks. It starts light.

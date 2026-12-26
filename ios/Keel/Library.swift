@@ -489,11 +489,12 @@ final class Library {
                 do {
                     let (url, inPhotos) = try await export(project, shortSide: 1080) { done in note { $0.progress = done } }
                     ProjectStore.removeExport(url)
-                    guard inPhotos else { note { $0.blocked = true }; break }
+                    guard inPhotos else { saveWentWrong(); note { $0.blocked = true }; break }
                     // Only the version that was exported gets the mark, never an edit made since.
                     if var next = projects.first(where: { $0.id == id }), next == project { next.exported = .now; save(next) }
+                    savedWell(id)
                     note { $0.saved += 1 }
-                } catch { if !Task.isCancelled { note { $0.failed.append(project.title) } } }
+                } catch { if !Task.isCancelled { saveWentWrong(); note { $0.failed.append(project.title) } } }
             }
             if !Task.isCancelled {
                 note { $0.finished = true }
@@ -502,7 +503,34 @@ final class Library {
         }
     }
 
-    func closeSaving() { savingTask?.cancel(); saving = nil }
+    func closeSaving() {
+        savingTask?.cancel()
+        let done = saving?.finished == true
+        saving = nil
+        if done { pauseForReview() }
+    }
+
+    // MARK: Asking for a review
+
+    private static let reviewKey = "reviewAsk"
+    @ObservationIgnored private var reviewAsk = UserDefaults.standard.data(forKey: reviewKey).flatMap { try? JSONDecoder().decode(ReviewAsk.self, from: $0) } ?? ReviewAsk() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(reviewAsk), forKey: Self.reviewKey) }
+    }
+    /// A video has saved, and its page is still open.
+    @ObservationIgnored private var justSaved = false
+    /// Goes up at a good moment to ask. The page then checks nothing else is going on.
+    private(set) var reviewMoment = 0
+    var reviewIsDue: Bool { reviewAsk.isDue() }
+
+    func savedWell(_ project: UUID) { reviewAsk.savedWell(project); justSaved = true }
+    func saveWentWrong() { reviewAsk.wentWrong(); justSaved = false }
+    func didAskForReview() { reviewAsk.didAsk() }
+
+    /// The page about a finished save has closed.
+    func pauseForReview() {
+        if justSaved, reviewIsDue { reviewMoment += 1 }
+        justSaved = false
+    }
 
     // MARK: Several at once
 

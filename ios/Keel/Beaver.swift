@@ -138,3 +138,17 @@ struct LivelyBeaver: View {
         }
     }
 }
+
+/// The beaver holding up its flag, just before Apple's own review request.
+struct FlagBeaver: View {
+    var height = 150.0
+    var body: some View {
+        let unit = height / 312
+        Image("BeaverFlag").resizable().scaledToFit().frame(height: height)
+            .overlay(alignment: .topLeading) {
+                Text("Review time").font(.system(size: 37 * unit, weight: .semibold, design: .serif)).foregroundStyle(Color(red: 0.07, green: 0.063, blue: 0.055))
+                    .fixedSize().rotationEffect(.degrees(2)).position(x: 468 * unit, y: 80 * unit)
+            }
+            .accessibilityHidden(true)
+    }
+}

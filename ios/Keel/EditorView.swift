@@ -148,7 +148,7 @@ struct EditorView: View {
             case .shorts: start = .shorts; openTool(.studio)
             case .cover: showsCover = true
             case .another: model.library.wantsAnother = true
-            case nil: break
+            case nil: model.library.pauseForReview()
             }
             afterExport = nil
         }) { ExportSheet(model: model) { afterExport = $0; showsExport = false }.sharing(model.library, compact: true) }
