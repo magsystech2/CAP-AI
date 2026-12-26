@@ -592,17 +592,16 @@ struct CameraView: View {
     }
 
     private func trouble(_ text: String, settings: Bool) -> some View {
-        VStack(spacing: 18) {
-            Spacer()
+        ScrollView { VStack(spacing: 18) {
             Image(systemName: "video.slash").font(.largeTitle).accessibilityHidden(true)
-            Text(text).multilineTextAlignment(.center)
+            Text(text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if settings, let url = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: url).mainButton() }
             Button("Go back") { dismiss() }.plainButton()
-            Spacer()
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .padding(32)
+        .padding(32) }
+        .defaultScrollAnchor(.center, for: .alignment).scrollBounceBehavior(.basedOnSize)
     }
 }
 

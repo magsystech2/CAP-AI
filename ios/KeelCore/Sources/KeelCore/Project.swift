@@ -106,6 +106,9 @@ public struct Finish: Codable, Equatable, Sendable {
     public var quietPauses: Bool? = nil
     public var portraitBlur: Bool? = nil
     public var duckMusic: Bool? = nil
+    /// Film grain, and a warm light at the edge.
+    public var grain: Bool? = nil
+    public var light: Bool? = nil
     public var zoom = Zoom.off
     public var strongZoom = false
     public var shape = Shape.original
@@ -125,6 +128,8 @@ public struct Finish: Codable, Equatable, Sendable {
         quietPauses = try box.decodeIfPresent(Bool.self, forKey: .quietPauses)
         portraitBlur = try box.decodeIfPresent(Bool.self, forKey: .portraitBlur)
         duckMusic = try box.decodeIfPresent(Bool.self, forKey: .duckMusic)
+        grain = try box.decodeIfPresent(Bool.self, forKey: .grain)
+        light = try box.decodeIfPresent(Bool.self, forKey: .light)
         let zoom = try box.decodeIfPresent(String.self, forKey: .zoom) ?? "off"
         self.zoom = Zoom(rawValue: zoom) ?? (zoom == "gentle" || zoom == "strong" ? .punch : .off)
         strongZoom = try box.decodeIfPresent(Bool.self, forKey: .strongZoom) ?? (zoom == "strong")

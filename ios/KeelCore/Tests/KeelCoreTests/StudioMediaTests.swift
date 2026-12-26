@@ -212,3 +212,20 @@ func silentProject(_ folder: URL) async throws -> Project {
     // One part is handed back as it is.
     #expect(try await Media.join([films[0]], in: folder) == films)
 }
+
+@Test func filmFinishWarmsTheEdgeAndKeepsTheRest() throws {
+    let size = CGSize(width: 90, height: 160), gray = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: CGRect(origin: .zero, size: size)), context = CIContext()
+    func mean(_ image: CIImage, _ area: CGRect) -> [Int] {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        context.render(image.cropped(to: area).applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: area)]), toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return pixel.map(Int.init)
+    }
+    let left = CGRect(x: 0, y: 0, width: 40, height: 160), edge = CGRect(x: 84, y: 0, width: 6, height: 160), base = mean(gray, left)
+    let lit = FilmFinish.draw(gray, grain: false, light: true, at: 1, size: size), warm = mean(lit, edge)
+    #expect(warm[0] > base[0] + 60 && warm[0] > warm[2] + 40)
+    #expect(abs(mean(lit, left)[0] - base[0]) < 4)
+    // Grain changes the texture, not how bright the picture is.
+    #expect(abs(mean(FilmFinish.draw(gray, grain: true, light: false, at: 1, size: size), left)[0] - base[0]) < 14)
+    #expect(FilmFinish.draw(gray, grain: true, light: true, at: 1, size: size).extent == CGRect(origin: .zero, size: size))
+    #expect(try JSONDecoder().decode(Finish.self, from: Data("{\"zoom\":\"off\"}".utf8)).grain == nil)
+}

@@ -530,6 +530,10 @@ struct LookSheet: View {
             } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.") }
             if focus != .background { background }
             if focus != .speed { speed }
+            Section {
+                Toggle("Grain", isOn: film(\.grain))
+                Toggle("Light", isOn: film(\.light))
+            } header: { Text("Film") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge.") }
             Section("Color") {
                 Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
@@ -538,6 +542,10 @@ struct LookSheet: View {
                     .disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
             }
         }
+    }
+
+    private func film(_ path: WritableKeyPath<Finish, Bool?>) -> Binding<Bool> {
+        Binding(get: { model.project.finish[keyPath: path] == true }, set: { on in model.update { $0.finish[keyPath: path] = on ? true : nil } })
     }
 
     private var background: some View {

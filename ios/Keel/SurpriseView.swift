@@ -361,6 +361,7 @@ struct SurpriseView: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var styling = false
     @State private var hiding = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var showsVideo: Bool { maker.step == .ready || (maker.step == .working && !maker.items.isEmpty) }
     private var busy: Bool { maker.step == .working }
@@ -381,7 +382,20 @@ struct SurpriseView: View {
 
     private var phone: some View {
         ZStack {
-            if showsVideo {
+            if showsVideo, textSize.isAccessibilitySize {
+                // Large words need the room, so the video scrolls with them.
+                Color.black.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        HStack { round("xmark", "Close") { close?() }; Spacer(); Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More") }
+                        Text(maker.title).font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
+                        video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: 380)
+                        controls
+                    }
+                    .padding(.horizontal, 20).padding(.bottom, 20)
+                }
+                .environment(\.colorScheme, .dark)
+            } else if showsVideo {
                 Color.black.ignoresSafeArea()
                 if maker.wide { video.frame(maxHeight: .infinity).padding(.bottom, 210) }
                 // Its title and times sit at the edges, where the buttons would cover them.
@@ -415,7 +429,7 @@ struct SurpriseView: View {
         Button(action: act) { roundLabel(symbol) }.accessibilityLabel(label)
     }
     private func roundLabel(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: .circle).contentShape(.circle)
+        Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.45), in: .circle).contentShape(.circle)
     }
 
     private var controls: some View {
@@ -423,7 +437,7 @@ struct SurpriseView: View {
             Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).frame(maxWidth: .infinity, alignment: .leading)
             shapes
             saveButton
-            HStack(spacing: 10) { editButton; styleButton }
+            if textSize.isAccessibilitySize { editButton; styleButton } else { HStack(spacing: 10) { editButton; styleButton } }
             if maker.fromLibrary {
                 Button { maker.surprise() } label: { Label("Surprise me again", systemImage: "arrow.clockwise").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
                     .quietButton().disabled(busy)

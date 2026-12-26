@@ -94,7 +94,7 @@ struct TemplateItem: Identifiable, Sendable {
 /// Which template to open. None shows them all.
 struct TemplateChoice: Identifiable { let id = UUID(); var template: Template? }
 
-struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false }
+struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false; var grain = false; var light = false }
 
 struct TemplatesSheet: View {
     let make: (TemplateOrder) -> Void
@@ -120,10 +120,10 @@ struct TemplatesSheet: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if onMac { Text("TrendFrame").font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader) }
+                    if onMac { masthead }
                     if search.isEmpty {
                         if group == .all { weekCard; hero(.recap) }
-                        pills
+                        if !onMac || group != .saved { pills }
                     }
                     if search.isEmpty, group == .all {
                         showcase
@@ -131,7 +131,7 @@ struct TemplatesSheet: View {
                         grid(found.filter { $0 != .recap && !Template.newest.contains($0) })
                     } else { grid(found) }
                     if found.isEmpty {
-                        if search.isEmpty { ContentUnavailableView("Nothing saved yet", systemImage: "bookmark", description: Text("Open a template and tap the bookmark to keep it here.")) }
+                        if search.isEmpty { ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Open a template and tap the heart to keep it here.")) }
                         else { ContentUnavailableView { Label("No template for “\(search)”", systemImage: "magnifyingglass") } description: { Text("Try birthday, recap or beat.") } actions: { Button("Show all templates") { search = "" }.plainButton() } }
                     }
                     Label("Free, no watermark, and made on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
@@ -171,21 +171,21 @@ struct TemplatesSheet: View {
                 HStack(spacing: 14) {
                     Image(systemName: "sun.horizon").font(.title3).foregroundStyle(Color.brass).frame(width: 48, height: 48).overlay { Circle().strokeBorder(Color.brass, lineWidth: 1) }.accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("From this week").font(.display(.title3)).foregroundStyle(Color.ink)
+                        Text("From this week").font(.display(wide ? .title : .title3)).foregroundStyle(Color.ink)
                         Text("A video from your latest photos").font(.subheadline).foregroundStyle(Color.muted)
                     }
                 }
-                if wide { Spacer(minLength: 0) }
+                if wide { Spacer(minLength: 0); Rectangle().fill(Color.hairline).frame(width: 1, height: 100) }
                 if !maker.recent.isEmpty {
                     HStack(spacing: 8) {
                         ForEach(maker.recent, id: \.self) { image in
-                            Color.stage.frame(maxWidth: wide ? 58 : .infinity).frame(height: 74).overlay { Image(uiImage: image).resizable().scaledToFill() }.clipShape(.rect(cornerRadius: 9))
+                            Color.stage.frame(maxWidth: wide ? 84 : .infinity).frame(height: wide ? 100 : 74).overlay { Image(uiImage: image).resizable().scaledToFill() }.clipShape(.rect(cornerRadius: 9))
                         }
                     }
                     .accessibilityHidden(true)
                 }
                 HStack(spacing: 8) { Text("Make it"); Image(systemName: "arrow.right") }.font(.headline).foregroundStyle(Color.onWalnut)
-                    .padding(.horizontal, 20).frame(maxWidth: wide ? nil : .infinity).frame(height: 46).background(Color.walnut, in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: wide ? nil : .infinity, minHeight: 46).background(Color.walnut, in: .rect(cornerRadius: 12))
             }
             .padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
             .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
@@ -200,11 +200,12 @@ struct TemplatesSheet: View {
                 Text("FEATURED TEMPLATE").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
                 Text(template.title).font(.display(.largeTitle))
                 Text(template.detail).font(.subheadline).opacity(0.85).frame(maxWidth: 300, alignment: .leading)
-                HStack(spacing: 8) { Text("Try it"); Image(systemName: "arrow.right") }.font(.headline).padding(.horizontal, 20).padding(.vertical, 12)
-                    .foregroundStyle(Color.onWalnut).background(Color.walnut, in: .rect(cornerRadius: 12)).padding(.top, 10)
+                HStack(spacing: 10) { Image(systemName: "sparkles"); Text("Try it"); Image(systemName: "arrow.right") }.font(.headline).padding(.horizontal, 22).padding(.vertical, 12)
+                    .foregroundStyle(Color.onWalnut).background(Color.walnut, in: .rect(cornerRadius: 16)).padding(.top, 12)
             }
             .multilineTextAlignment(.leading).padding(onMac ? 32 : 20)
-            .frame(maxWidth: .infinity, minHeight: 300, alignment: onMac ? .leading : .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: onMac ? 340 : 300, alignment: onMac ? .leading : .bottomLeading)
+            .overlay(alignment: .bottomTrailing) { if onMac { Image(systemName: "play.fill").font(.title3).frame(width: 52, height: 52).background(.black.opacity(0.25), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1) }.padding(24).accessibilityHidden(true) } }
             .film(template, wide: true)
         }
         .quietButton()
@@ -223,10 +224,12 @@ struct TemplatesSheet: View {
     private func poster(_ template: Template, large: Bool) -> some View {
         NavigationLink(value: Step.look(template, Template.allCases)) {
             VStack(alignment: .leading, spacing: 4) {
-                Spacer(minLength: 60)
-                Text("NEW").font(.caption.weight(.semibold)).tracking(1.5).foregroundStyle(Color.brass)
-                Text(template.title).font(.display(large ? .title : .title3))
-                Text(template.detail).font(large ? .subheadline : .footnote).opacity(0.85).lineLimit(3)
+                Text("New · \(template.kind)").font(.footnote.weight(.medium))
+                Text(template.title).font(.display(large ? .largeTitle : .title2))
+                Spacer(minLength: 110)
+                // Its own words already say it, right where this line would be.
+                if template != .threeWords { Text(template.detail).font(large ? .subheadline : .footnote).lineLimit(textSize.isAccessibilitySize ? nil : 3).frame(maxWidth: 300, alignment: .leading) }
+                Image(systemName: "arrow.right").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36).overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }.padding(.top, 8).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).padding(16)
             .frame(maxWidth: .infinity, minHeight: onMac ? 300 : large ? 230 : 280, alignment: .leading)
@@ -235,10 +238,35 @@ struct TemplatesSheet: View {
         .quietButton()
     }
 
+    /// The name in two tones, with the two places to look.
+    private var masthead: some View {
+        HStack(spacing: 28) {
+            HStack(spacing: 12) {
+                Image(systemName: "photo").font(.title).foregroundStyle(Color.gold).accessibilityHidden(true)
+                Text("Trend\(Text("Frame").foregroundStyle(Color.gold))").font(.display(.largeTitle)).foregroundStyle(Color.ink)
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("TrendFrame").accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            place("Gallery", nil, on: group != .saved) { if group == .saved { group = .all } }
+            place("Favorites", "heart", on: group == .saved) { group = .saved }
+        }
+    }
+
+    private func place(_ title: String, _ symbol: String?, on: Bool, _ go: @escaping () -> Void) -> some View {
+        Button { search = ""; withAnimation(.snappy) { go() } } label: {
+            HStack(spacing: 8) { if let symbol { Image(systemName: symbol).accessibilityHidden(true) }; Text(title) }
+                .font(.headline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.ink : Color.muted)
+                .padding(.horizontal, 8).frame(minHeight: 44)
+                .overlay(alignment: .bottom) { if on { Capsule().fill(Color.gold).frame(height: 3) } }.contentShape(.rect)
+        }
+        .quietButton().accessibilityAddTraits(on ? .isSelected : [])
+    }
+
     private var pills: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 10) {
-                ForEach(Group.allCases, id: \.self) { item in
+                // A Mac has room for Favorites at the top.
+                ForEach(Group.allCases.filter { !onMac || $0 != .saved }, id: \.self) { item in
                     Button { withAnimation(.snappy) { group = item } } label: {
                         Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
                             .foregroundStyle(group == item ? Color.onWalnut : Color.ink)
@@ -257,7 +285,7 @@ struct TemplatesSheet: View {
                 // Swiping then stays within what is listed here.
                 NavigationLink(value: Step.look(template, templates)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        TemplatePreview(template: template, corner: 10)
+                        TemplateCover(template: template)
                         HStack(spacing: 4) {
                             Text(template.kind).font(.caption2.weight(.semibold)).foregroundStyle(Color.brass).padding(.horizontal, 8).padding(.vertical, 4).background(Color.chosen, in: .capsule)
                             Spacer(minLength: 0)
@@ -280,7 +308,7 @@ struct TemplatesSheet: View {
     }
 
     private enum Group: String, CaseIterable {
-        case all = "All", photos = "Photo sets", words = "Words", one = "One photo", saved = "Saved"
+        case all = "All", photos = "Photo sets", words = "Words", one = "One photo", saved = "Favorites"
         func holds(_ template: Template) -> Bool {
             switch self {
             case .all, .saved: true
@@ -430,11 +458,11 @@ private struct TemplateViewer: View {
             }
                 Spacer(minLength: 0)
                 Button { saved.toggle(now) } label: {
-                    Image(systemName: saved.has(now) ? "bookmark.fill" : "bookmark").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
+                    Image(systemName: saved.has(now) ? "heart.fill" : "heart").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
                 }
                 .quietButton().dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .accessibilityLabel(saved.has(now) ? "Remove from saved" : "Save template")
+                .accessibilityLabel(saved.has(now) ? "Remove from favorites" : "Add to favorites")
                 .sensoryFeedback(.selection, trigger: saved.has(now))
             }
             PhotosPicker(selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
@@ -489,19 +517,37 @@ private extension View {
         return foregroundStyle(.white).environment(\.colorScheme, .dark)
             .background {
                 GeometryReader { card in
-                    let size = card.size, width = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape), edge = 1 - width / max(1, size.width)
+                    let size = card.size, width = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.3 : 1)), edge = 1 - width / max(1, size.width)
                     TemplatePreview(template: template, corner: 0, wide: wide).frame(width: width, height: width / shape)
-                        // One day has its title at the very top. Three words stay clear of the label.
-                        .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? width / shape / 2 : template == .threeWords ? size.height - width / shape / 2 : size.height / 2)
+                        // One day has a title of its own at the very top. Three words sit between the name and the line about it.
+                        .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? size.height - width / shape / 2 : template == .threeWords ? width / shape / 2 : size.height / 2)
                     if beside {
-                        LinearGradient(stops: [.init(color: .black, location: edge), .init(color: .clear, location: min(1, edge + 0.22))], startPoint: .leading, endPoint: .trailing)
+                        LinearGradient(stops: [.init(color: .umber, location: edge), .init(color: .umber.opacity(0), location: min(1, edge + 0.34))], startPoint: .leading, endPoint: .trailing)
+                    } else if !wide {
+                        LinearGradient(stops: [.init(color: .umber.opacity(0.88), location: 0), .init(color: .umber.opacity(0.55), location: 0.32), .init(color: .umber.opacity(0.12), location: 0.5), .init(color: .umber.opacity(0.6), location: 0.68), .init(color: .umber.opacity(0.92), location: 1)], startPoint: .top, endPoint: .bottom)
                     } else {
                         LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0), .init(color: .black.opacity(0.6), location: 0.35), .init(color: .clear, location: 0.7)], startPoint: .bottom, endPoint: .top)
                     }
                 }
-                .background(.black)
+                .background(Color.umber)
             }
             .clipShape(.rect(cornerRadius: 18)).contentShape(.rect(cornerRadius: 18)).accessibilityElement(children: .combine)
+    }
+}
+
+private extension Color { static let umber = Color(red: 0.20, green: 0.155, blue: 0.11) }
+
+/// A template's sample on its card, short enough to see many at once. Designs made of words stay whole.
+private struct TemplateCover: View {
+    let template: Template
+    var body: some View {
+        let whole = template.kind == "Words", top = [.birthday, .holiday].contains(template)
+        Color.black.aspectRatio(onMac ? 1.12 : 0.86, contentMode: .fit)
+            .overlay { if whole, let picture = TemplatePreview.picture(template) { Image(uiImage: picture).resizable().scaledToFill().blur(radius: 16).opacity(0.75) } }
+            .overlay(alignment: top ? .top : .center) {
+                TemplatePreview(template: template, corner: 0).aspectRatio(9 / 16, contentMode: whole ? .fit : .fill)
+            }
+            .clipShape(.rect(cornerRadius: 10))
     }
 }
 
@@ -559,6 +605,9 @@ private struct TemplatePage: View {
     @State private var missing = 0
     @State private var sound = false
     @State private var previewing = false
+    @State private var grain = false
+    @State private var light = false
+    @State private var finished: UIImage?
     @State private var previousOrder: [UUID]?
     @State private var handedOver = false
     /// The photo being worked on, if any.
@@ -576,6 +625,7 @@ private struct TemplatePage: View {
     }
 
     private var spots: Int { template.room(texts) }
+    private var order: TemplateOrder { TemplateOrder(template: template, texts: texts, items: items, sound: sound, grain: grain, light: light) }
 
     var body: some View {
         Form { Group {
@@ -609,6 +659,15 @@ private struct TemplatePage: View {
                     .accessibilityElement(children: .contain)
                 }
             } header: { Text("Words") } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.") }
+            Section {
+                VStack(spacing: 16) {
+                    Color.stage.aspectRatio(16 / 11, contentMode: .fit)
+                        .overlay { if let picture = finished { Image(uiImage: picture).resizable().scaledToFill() } }
+                        .clipShape(.rect(cornerRadius: 10)).frame(maxWidth: 460).accessibilityHidden(true)
+                    HStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 8)
+            } header: { Text("Finish") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.") }
             if items.contains(where: { !$0.isPhoto }) {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
             }
@@ -617,16 +676,17 @@ private struct TemplatePage: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
-            TrendFramePreview(order: TemplateOrder(template: template, texts: texts, items: items, sound: sound))
+            TrendFramePreview(order: order)
         }
         .safeAreaInset(edge: .bottom) {
             Button {
                 handedOver = true
-                make(TemplateOrder(template: template, texts: texts, items: items, sound: sound))
+                make(order)
             } label: { Text("Make video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
                 .padding(.horizontal, 20).padding(.vertical, 10)
         }
+        .task(id: [items.first?.id.uuidString ?? "", "\(grain)", "\(light)"]) { await showFinish() }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
         .onChange(of: items.map(\.id)) { if loading == nil { stamp() } }
         .onChange(of: loading == nil) { _, done in if done { stamp() } }
@@ -636,6 +696,29 @@ private struct TemplatePage: View {
             if !handedOver { loading?.cancel(); clear() }
             Task { await PhotoFix.finish() }
         }
+    }
+
+    private func switchPill(_ title: String, _ on: Binding<Bool>) -> some View {
+        Button { withAnimation(.snappy) { on.wrappedValue.toggle() } } label: {
+            HStack(spacing: 10) {
+                Circle().fill(on.wrappedValue ? Color.onWalnut : Color.gold).frame(width: 22, height: 22)
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(on.wrappedValue ? Color.onWalnut : Color.ink)
+            }
+            .environment(\.layoutDirection, on.wrappedValue ? .rightToLeft : .leftToRight)
+            .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 44)
+            .background(on.wrappedValue ? Color.walnut : Color.chosen, in: .capsule)
+            .overlay { Capsule().strokeBorder(Color.gold.opacity(0.5), lineWidth: 1) }.contentShape(.capsule)
+        }
+        .quietButton().sensoryFeedback(.selection, trigger: on.wrappedValue)
+        .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(on.wrappedValue ? "On" : "Off").accessibilityAddTraits(.isToggle)
+    }
+
+    /// What the finish does to the first photo, or to the sample until there is one.
+    private func showFinish() async {
+        guard let picture = items.first?.picture ?? TemplatePreview.picture(template), let plain = picture.cgImage else { return }
+        let grain = grain, light = light
+        let made = await Task.detached { FilmFinish.still(plain, grain: grain, light: light) }.value
+        if !Task.isCancelled { finished = made.map { UIImage(cgImage: $0, scale: 1, orientation: picture.imageOrientation) } ?? picture }
     }
 
     private func arrange() {

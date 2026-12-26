@@ -1,0 +1,40 @@
+import CoreImage
+import CoreGraphics
+import Foundation
+
+/// Grain and a warm light at the edge, over the whole picture and under the words.
+public enum FilmFinish {
+    public static func draw(_ image: CIImage, grain: Bool, light: Bool, at now: Double, size: CGSize) -> CIImage {
+        guard grain || light, size.width > 0, size.height > 0 else { return image }
+        let whole = CGRect(origin: .zero, size: size)
+        var out = image
+        if light {
+            // It breathes slowly, like film near the end of a roll.
+            let breath = sin(now * 1.3), reach = size.width * (0.24 + 0.04 * breath)
+            func band(_ wide: Double, _ color: CIColor) -> CIImage? {
+                CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: size.width, y: 0), "inputPoint1": CIVector(x: size.width - reach * wide, y: size.width * 0.03),
+                                                                "inputColor0": color, "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 1)])?.outputImage?.cropped(to: whole)
+            }
+            let strength = 0.85 + 0.12 * breath
+            for (wide, color) in [(1.0, CIColor(red: strength, green: 0.40 * strength, blue: 0.10 * strength)), (0.5, CIColor(red: 0.55 * strength, green: 0.5 * strength, blue: 0.25 * strength))] {
+                if let glow = band(wide, color) { out = glow.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: out]).cropped(to: whole) }
+            }
+        }
+        if grain, let noise = CIFilter(name: "CIRandomGenerator")?.outputImage {
+            // The same size on a small preview as in the saved video, and new twelve times a second.
+            let step = floor(now * 12), scale = max(0.5, max(size.width, size.height) / 1100), tint = CIVector(x: 0, y: 0.22, z: 0, w: 0)
+            let speck = noise.transformed(by: CGAffineTransform(translationX: -(step * 37).truncatingRemainder(dividingBy: 400), y: -(step * 53).truncatingRemainder(dividingBy: 400))
+                    .concatenating(CGAffineTransform(scaleX: scale, y: scale))).cropped(to: whole)
+                .applyingFilter("CIColorMatrix", parameters: ["inputRVector": tint, "inputGVector": tint, "inputBVector": tint, "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), // Around middle gray, which is 0.214 in linear light, so the picture gets neither lighter nor darker.
+                                                                  "inputBiasVector": CIVector(x: 0.104, y: 0.104, z: 0.104, w: 1)])
+            out = speck.applyingFilter("CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: out]).cropped(to: whole)
+        }
+        return out
+    }
+
+    /// A small picture with the same finish, to show before a video is made.
+    public static func still(_ picture: CGImage, grain: Bool, light: Bool) -> CGImage? {
+        let image = CIImage(cgImage: picture)
+        return CIContext().createCGImage(draw(image, grain: grain, light: light, at: 1, size: image.extent.size), from: image.extent)
+    }
+}

@@ -183,6 +183,7 @@ public struct CutVideo: @unchecked Sendable {
                         .transformed(by: CGAffineTransform(translationX: layer.origin.x, y: layer.origin.y))
                     image = inset.composited(over: image)
                 }
+                image = FilmFinish.draw(image, grain: finish.grain == true, light: finish.light == true, at: now, size: size)
                 return painter.paint(image, at: now, size: size).cropped(to: CGRect(origin: .zero, size: size))
             })
             cursor = end

@@ -4,6 +4,7 @@ import KeelCore
 import SwiftUI
 
 struct EditorView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var model: EditorModel
     @State private var fixing: Word?
     @State private var fixedText = ""
@@ -898,7 +899,9 @@ struct EditorView: View {
     /// What the cut did, in two short lines so the words start high on the screen.
     private var summary: some View {
         let removed = model.project.removed
-        return HStack(alignment: .top, spacing: 12) {
+        // Beside its buttons the largest text has no room for whole words.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(cutLine(model.project)).font(.display(.headline)).foregroundStyle(Color.ink)
                     .contentTransition(.numericText())
