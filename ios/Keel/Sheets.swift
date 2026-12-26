@@ -145,7 +145,7 @@ struct ExportSheet: View {
                 .card(20)
                 Button("Cancel") { dismiss() }.frame(minHeight: 44)
             case .working(let done):
-                Beaver(mood: .cutting, height: 96).padding(.top, 6)
+                Beaver(mood: .cutting, height: 96).padding(.top, 16)
                 title("Saving your video", "Keep LineCut open until this finishes.")
                 ProgressView(value: done).tint(.brass).accessibilityLabel("Export progress")
                     .saysOnReturn { "Still saving your video, \(Int(done * 100)) percent" }
