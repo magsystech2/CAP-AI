@@ -494,7 +494,7 @@ struct HomeView: View {
             Wordmark(size: 22).padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 24)
             sidebarRow("Home", "house", .home) { tab = .home }.keyTag("⌘1")
             sidebarRow("Projects", "folder", .projects) { tab = .projects }.keyTag("⌘2")
-            sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.keyTag("⌘T")
+            sidebarRow("Templates", "chart.xyaxis.line") { templates = TemplateChoice() }.keyTag("⌘T")
                 .disabled(!canStart)
             sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.keyTag("⌘3")
             sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.keyTag("⌘K").disabled(!canStart)
@@ -634,7 +634,7 @@ struct HomeView: View {
             VStack(spacing: 12) {
                 quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }.keyTag("⌘5", .corner)
                 quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }.keyTag("⌘6", .corner)
-                quick("TrendFrame", "chart.line.uptrend.xyaxis", "Templates for your photos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
+                quick("Templates", "chart.line.uptrend.xyaxis", "For your photos and videos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
             }
         }
         .padding(18).frame(maxHeight: .infinity, alignment: .top).modifier(HomeCard())
@@ -671,7 +671,7 @@ struct HomeView: View {
 
     private var autoCard: some View { startCard("Auto cut", "scissors", "Takes out silences, filler words and retakes for a first draft.", "Start auto cut") { add(.auto) } }
     private var manualCard: some View { startCard("Manual edit", "pencil", "Cut by the words or on the timeline, with every tool at hand.", "Open editor") { add(.manual) } }
-    private var trendCard: some View { startCard("TrendFrame", "chart.line.uptrend.xyaxis", "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
+    private var trendCard: some View { startCard("Templates", "chart.line.uptrend.xyaxis", "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
 
     /// One way to begin. The whole card is the button.
     private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
@@ -823,7 +823,7 @@ struct HomeView: View {
     private var templateRow: some View {
         let wide: CGFloat = textSize.isAccessibilitySize ? 210 : 148
         return VStack(alignment: .leading, spacing: 12) {
-            heading("TrendFrame", "See all TrendFrame templates") { templates = TemplateChoice() }
+            heading("Templates", "See all templates") { templates = TemplateChoice() }
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     ForEach(Template.allCases) { template in

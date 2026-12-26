@@ -12,14 +12,14 @@ struct Shortcut: Hashable {
 /// Where a shortcut works.
 enum KeyPlace: String, CaseIterable, Identifiable {
     case home = "Home and Projects", picking = "While choosing projects", surprise = "Surprise", playing = "Playing a video", editing = "Editing",
-         words = "Words", review = "Reviewing the cuts", tools = "Tools beside the video", trend = "TrendFrame, one template open", camera = "Camera", always = "Any time"
+         words = "Words", review = "Reviewing the cuts", tools = "Tools beside the video", trend = "One template open", camera = "Camera", always = "Any time"
     var id: Self { self }
 
     /// Each of these is also in the menu bar, or in the page's own keys.
     var shortcuts: [Shortcut] {
         let list: [(String, String)] = switch self {
         case .home: [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘5", "Auto cut"), ("⌘6", "Manual edit"), ("⌥⌘J", "Describe"), ("⌘↩", "Open your last project"),
-                     ("⌘1", "Home"), ("⌘2", "Projects"), ("⌘3", "Multi"), ("⌘4", "Surprise"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘,", "Settings"),
+                     ("⌘1", "Home"), ("⌘2", "Projects"), ("⌘3", "Multi"), ("⌘4", "Surprise"), ("⌘T", "Templates"), ("⌘K", "All tools"), ("⌘,", "Settings"),
                      ("⌘F", "Find a project"), ("⌥⌘S", "Choose projects"), ("⌥⌘G", "Grid or list"), ("⌃⌘S", "Show or hide the sidebar")]
         case .picking: [("⌥⌘A", "Choose all, or none"), ("⌘E", "Change size or split"), ("⌘S", "Save to Photos"), ("⌘⌫", "Delete"), ("⌥⌘S", "Stop choosing")]
         case .surprise: [("⌘S", "Save the video"), ("⌘↩", "Open it in the editor"), ("⌥⌘N", "Surprise me again"), ("⌥⌘K", "Another style"), ("⌥⌘P", "Choose other photos"), ("⌥⌘R", "Tall or wide"), ("Space", "Play or pause")]

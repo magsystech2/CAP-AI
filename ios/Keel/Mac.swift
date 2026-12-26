@@ -147,7 +147,7 @@ struct MenuCommands: Commands {
             Button("Projects") { go?.show(.projects) }.keyboardShortcut("2").disabled(stays)
             Button("Multi") { go?.show(.batch) }.keyboardShortcut("3").disabled(stays)
             Button("Surprise") { go?.show(.surprise) }.keyboardShortcut("4").disabled(stays)
-            Button("TrendFrame") { go?.templates?() }.keyboardShortcut("t").disabled(stays || go?.templates == nil)
+            Button("Templates") { go?.templates?() }.keyboardShortcut("t").disabled(stays || go?.templates == nil)
             Button("All Tools") { go?.tools?() }.keyboardShortcut("k").disabled(stays || go?.tools == nil)
             Button("Settings") { go?.show(.profile) }.keyboardShortcut(",").disabled(stays)
             Divider()

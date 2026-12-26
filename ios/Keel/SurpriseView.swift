@@ -18,7 +18,7 @@ import Vision
     private(set) var template = Template.recap
     private(set) var items: [TemplateItem] = []
     let player = AVQueuePlayer()
-    /// Always this week's photos, for TrendFrame. Otherwise a day of its own choosing.
+    /// Always this week's photos, for Templates. Otherwise a day of its own choosing.
     let week: Bool
     init(week: Bool = false) { self.week = week }
 
@@ -587,7 +587,7 @@ struct SurpriseView: View {
     }
     private var styleButton: some View {
         Button { styling = true } label: { Label("Another style", systemImage: "play.rectangle.on.rectangle").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 26) }
-            .plainButton().keyTag("⌥⌘K", .corner).disabled(busy).help("Choose a different TrendFrame")
+            .plainButton().keyTag("⌥⌘K", .corner).disabled(busy).help("Choose a different template")
     }
 
     @ViewBuilder private var more: some View {
@@ -671,7 +671,7 @@ struct SurpriseView: View {
     }
 }
 
-/// Every TrendFrame style, for the photos already here.
+/// Every template style, for the photos already here.
 private struct StylePicker: View {
     let now: Template
     let wide: Bool

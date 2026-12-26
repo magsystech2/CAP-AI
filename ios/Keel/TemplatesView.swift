@@ -144,7 +144,7 @@ struct TemplatesSheet: View {
             .searchable(text: $search, prompt: "Birthday, recap, beat")
             // A button until it is wanted, so the pictures stay clear.
             .searchToolbarBehavior(onMac ? .automatic : .minimize)
-            .navigationTitle(onMac ? "" : "TrendFrame")
+            .navigationTitle(onMac ? "" : "Templates")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(path.isEmpty ? .cancelAction : nil) }
                 ToolbarItem(placement: .primaryAction) { LookButton(bare: true) }
@@ -251,9 +251,9 @@ struct TemplatesSheet: View {
         HStack(spacing: 28) {
             HStack(spacing: 12) {
                 Image(systemName: "photo").font(.title).foregroundStyle(Color.gold).accessibilityHidden(true)
-                Text("Trend\(Text("Frame").foregroundStyle(Color.gold))").font(.display(.largeTitle)).foregroundStyle(Color.ink)
+                Text("Templates").font(.display(.largeTitle)).foregroundStyle(Color.ink)
             }
-            .accessibilityElement(children: .ignore).accessibilityLabel("TrendFrame").accessibilityAddTraits(.isHeader)
+            .accessibilityElement(children: .ignore).accessibilityLabel("Templates").accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             place("Gallery", nil, on: group != .saved) { if group == .saved { group = .all } }
             place("Favorites", "heart", on: group == .saved) { group = .saved }
