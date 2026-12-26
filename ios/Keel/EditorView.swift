@@ -871,14 +871,16 @@ struct EditorView: View {
         let words = line.words.filter { $0.kind != .sound || $0.length >= 0.1 }
         let stays = words.contains { kept.contains($0.id) }
         let start = words.first?.start ?? 0
+        // The time on screen, so VoiceOver says the same one.
+        let shown = clock(model.showsCut ? model.plan.output(at: start) : start)
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 0) {
                 Button { if let first = words.first { model.play(from: first) } } label: {
-                    Text(clock(model.showsCut ? model.plan.output(at: start) : start)).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Color.muted)
+                    Text(shown).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Color.muted)
                         .frame(minWidth: 44, minHeight: onMac ? 24 : 32, alignment: .leading).contentShape(.rect)
                 }
-                .quietButton().accessibilityLabel("Play from \(clock(start))")
+                .quietButton().accessibilityLabel("Play from \(shown)")
                 Spacer(minLength: 0)
                 if !model.isPreviewing, words.contains(where: { !model.edits.locked.contains($0.id) }) {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.cutLine(line, stays) } } label: {
@@ -886,7 +888,7 @@ struct EditorView: View {
                             .frame(width: onMac ? 32 : 44, height: onMac ? 26 : 44).contentShape(.rect)
                     }
                     .quietButton().help(stays ? "Cut this line" : "Put this line back")
-                    .accessibilityLabel(stays ? "Cut the line at \(clock(start))" : "Put back the line at \(clock(start))")
+                    .accessibilityLabel(stays ? "Cut the line at \(shown)" : "Put back the line at \(shown)")
                 }
                 }
                 FlowLayout(gap: 0) { ForEach(words) { chip($0, kept: kept.contains($0.id), here: line.id == currentLine) } }

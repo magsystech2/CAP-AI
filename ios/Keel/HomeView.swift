@@ -229,7 +229,8 @@ struct HomeView: View {
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
         .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab != .projects { selecting = false } }
-        .onChange(of: path) { _, now in if now.isEmpty { opening = nil } }
+        // Coming back from a project shouldn’t bring the search keyboard up again.
+        .onChange(of: path) { _, now in if now.isEmpty { opening = nil } else { finding = false } }
         .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
         .sheet(isPresented: Binding(get: { !introduced }, set: { if !$0 { introduced = true } })) {
             IntroView { introduced = true }

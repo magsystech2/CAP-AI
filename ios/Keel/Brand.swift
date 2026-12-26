@@ -301,7 +301,8 @@ struct Greeting: View {
                 Text("Let’s create something great.").font(.system(.largeTitle, design: .serif))
                     .lineLimit(textSize.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.6)
             }
-            .foregroundStyle(Color.ink).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            .foregroundStyle(Color.ink).accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(Self.words(Calendar.current.component(.hour, from: now.date))). Let’s create something great.").accessibilityAddTraits(.isHeader)
         }
     }
 }
