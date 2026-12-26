@@ -211,6 +211,8 @@ final class Library {
     var startedUsual: UUID?
     /// Asks Home for another video once the editor has closed.
     var wantsAnother = false
+    /// Asks Home to open a video whose cuts nobody has looked at yet.
+    var wantsReview: UUID?
 
     func add(_ load: @escaping Load, brief: String = "", joining: [Load] = [], manual: Bool = false, plain: Bool = false) async throws -> Project {
         stage = .copying
@@ -225,6 +227,7 @@ final class Library {
         var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)
         if plain { project.deferredSpeech = true }
         project.brief = brief
+        project.review = SeenCuts()
         if let name = project.openingWords { project.title = name }
         try FileManager.default.createDirectory(at: folder(project), withIntermediateDirectories: true)
         // Keep the project private until every clip has been copied and analyzed.
@@ -406,6 +409,7 @@ final class Library {
     func letGo(_ owner: UUID) { if let url = kept.removeValue(forKey: owner) { loose.append(url) } }
 
     func export(_ project: Project, for owner: UUID? = nil, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
+        guard !project.needsReview else { throw MediaError.exportFailed("Review its cuts first.") }
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
                                              finish: project.finish, sounds: project.sounds, shortSide: shortSide)
@@ -449,13 +453,19 @@ final class Library {
         var failed: [String] = []
         var finished = false
         var blocked = false
+        /// Not saved, because their cuts haven't been reviewed.
+        var waiting: [UUID] = []
     }
     private(set) var saving: Saving?
     private var savingTask: Task<Void, Never>?
 
-    func exportAll(_ ids: [UUID]) {
-        let run = Saving(count: ids.count)
+    func exportAll(_ chosen: [UUID]) {
+        let waiting = chosen.filter { id in projects.first { $0.id == id }?.needsReview == true }
+        let ids = chosen.filter { !waiting.contains($0) }
+        var run = Saving(count: ids.count)
+        (run.waiting, run.finished) = (waiting, ids.isEmpty)
         saving = run
+        guard !ids.isEmpty else { return }
         // A stopped run can finish late, and must not touch the one after it.
         let note: @MainActor @Sendable ((inout Saving) -> Void) -> Void = { [self] edit in
             guard var now = saving, now.id == run.id else { return }
@@ -479,7 +489,7 @@ final class Library {
             }
             if !Task.isCancelled {
                 note { $0.finished = true }
-                if let saving, saving.id == run.id, !saving.blocked { Spoken.say("\(saving.saved) of \(saving.count) saved to Photos") }
+                if let saving, saving.id == run.id, !saving.blocked { Spoken.say("\(saving.saved) of \(saving.count) saved to Photos" + (waiting.isEmpty ? "" : ". \(waiting.count) still to review")) }
             }
         }
     }

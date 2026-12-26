@@ -790,7 +790,7 @@ struct StudioSheet: View {
 
     private func select(_ words: [Word], vertical: Bool) {
         guard let edits = isolated(words) else { return }
-        model.update {
+        model.update(by: .fitter) {
             $0.edits = edits
             if vertical { $0.finish.shape = .tall }
         }

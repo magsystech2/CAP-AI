@@ -221,6 +221,12 @@ struct HomeView: View {
             // The editor has to be gone before Home can show anything.
             Task { try? await Task.sleep(for: .seconds(0.6)); if path.isEmpty { add(.auto) } }
         }
+        .onChange(of: library.wantsReview) { _, id in
+            guard let id else { return }
+            library.wantsReview = nil
+            // The page on top has to be gone before the editor can show.
+            Task { try? await Task.sleep(for: .seconds(0.6)); if library.projects.contains(where: { $0.id == id }) { path = [id] } }
+        }
         .onChange(of: library.projects.map(\.id)) { _, ids in
             if ids.isEmpty { selecting = false; chosen = [] }
             if !folder.isEmpty && !folders.contains(folder) { folder = "" }
@@ -1058,8 +1064,8 @@ struct HomeView: View {
                     if let picked {
                         Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(picked ? Color.onWalnut : .white)
                             .background(picked ? Color.walnut : .black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
-                    } else if project.exported != nil {
-                        Text("Exported").font(.caption.weight(.semibold)).foregroundStyle(Color.onWalnut)
+                    } else if project.needsReview || project.exported != nil {
+                        Text(project.needsReview ? "To review" : "Exported").font(.caption.weight(.semibold)).foregroundStyle(Color.onWalnut)
                             .padding(.horizontal, 9).padding(.vertical, 5).background(Color.walnut, in: .rect(cornerRadius: 7)).padding(8)
                     }
                 }

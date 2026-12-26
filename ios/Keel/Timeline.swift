@@ -270,6 +270,22 @@ struct FullPreview: View {
     }
 }
 
+/// A video that can't be saved until its cuts have been looked at.
+struct ReviewRow: View {
+    let project: Project
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Text(project.title).foregroundStyle(Color.ink).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Review").fontWeight(.semibold).foregroundStyle(Color.brass)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 50).contentShape(.rect)
+        }
+        .quietButton().accessibilityLabel("Review the cuts in \(project.title)")
+    }
+}
+
 struct SavingView: View {
     @Environment(Library.self) private var library
     var body: some View {
@@ -279,7 +295,14 @@ struct SavingView: View {
             if let now {
                 if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.") }
                 else if now.finished {
-                    words(now.count == 1 && now.saved == 1 ? "Saved to Photos" : "\(now.saved) saved to Photos", now.failed.isEmpty ? "All done." : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
+                    words(now.count == 0 ? "Review the cuts first" : now.count == 1 && now.saved == 1 ? "Saved to Photos" : "\(now.saved) saved to Photos", now.count == 0 ? "LineCut only saves a video once you have looked at what it cut." : now.failed.isEmpty ? (now.waiting.isEmpty ? "All done." : "The rest need a look at their cuts first.") : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")
+                    let waiting = library.projects.filter { now.waiting.contains($0.id) }
+                    if !waiting.isEmpty {
+                        ScrollView {
+                            VStack(spacing: 0) { ForEach(waiting) { project in ReviewRow(project: project) { library.closeSaving(); library.wantsReview = project.id } } }
+                        }
+                        .scrollBounceBehavior(.basedOnSize).frame(maxWidth: 460, maxHeight: 320).fixedSize(horizontal: false, vertical: true).card(18)
+                    }
                 } else {
                     words(now.count == 1 ? "Saving your video" : "Saving \(now.number) of \(now.count)", "Keep LineCut open until this finishes.")
                     ProgressView(value: now.progress).tint(.brass)

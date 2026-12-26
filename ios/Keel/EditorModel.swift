@@ -90,7 +90,7 @@ final class EditorModel {
 
     func applyPass() {
         guard isPreviewing, let pass, !pass.cuts.isEmpty else { return }
-        change { $0 = pass.edits }
+        update(by: .person) { $0.edits = pass.edits }
     }
 
     func cancelPass() { refreshPass() }
@@ -105,6 +105,82 @@ final class EditorModel {
     func cutLine(_ line: Line, _ cut: Bool) {
         guard let scene = project.scenes.first(where: { $0.id == line.id }) else { return }
         update { if cut { $0.keep(scene, false) } else { $0.restore(scene) } }
+    }
+
+    // MARK: Review
+
+    /// True while LineCut has cut something nobody has said yes to. Nothing can be saved until then.
+    private(set) var needsReview = false
+    /// The cuts to look at, one by one. They stay in the list when they are put back.
+    private(set) var review: [ReviewItem] = []
+    private(set) var reviewAt: Int?
+    private var asked: Set<Int> = []
+    private var opened: Set<Int> = []
+    var reviewItem: ReviewItem? { reviewAt.flatMap { review.indices.contains($0) ? review[$0] : nil } }
+    var unopened: Int { review.count { !opened.contains($0.id) } }
+    func isCut(_ item: ReviewItem) -> Bool { !item.ids.contains(where: kept.contains) }
+
+    func startReview() {
+        guard needsReview, reviewAt == nil else { return }
+        pause()
+        refreshPass()
+        showsCut = true
+        (asked, opened) = (project.unreviewed, [])
+        review = project.reviewItems(asked)
+        look(at: 0)
+    }
+
+    func look(at index: Int) {
+        guard review.indices.contains(index) else { return }
+        reviewAt = index
+        opened.insert(review[index].id)
+        Spoken.say("Cut \(index + 1) of \(review.count), \(review[index].name). \(review[index].said)")
+    }
+
+    func leaveReview() { (review, reviewAt, asked, opened, stopAt) = ([], nil, [], [], nil) }
+
+    /// The one way past the review.
+    func confirmReview() {
+        guard reviewAt != nil else { return }
+        pause()
+        project.confirmCuts()
+        needsReview = project.needsReview
+        library.save(project)
+        leaveReview()
+        Spoken.say("Cuts confirmed. You can export now")
+    }
+
+    /// Puts the cut back in the video, or takes it out again.
+    func flip(_ item: ReviewItem) {
+        let back = isCut(item)
+        update { project in
+            for word in project.take.words where item.ids.contains(word.id) && !project.edits.locked.contains(word.id) {
+                project.edits.keep[word.id] = back ? true : project.edits.dropsByItself(word) ? nil : false
+            }
+        }
+    }
+
+    private var stopAt: Double?
+    /// Plays from just before the cut to just after it.
+    func hear(_ item: ReviewItem) {
+        pause()
+        Task {
+            // A cut that was just put back is still on its way into the preview.
+            while isOpen, let work = building { await work.value }
+            guard isOpen, reviewItem?.id == item.id else { return }
+            seek(max(0, playing.output(at: item.span.start) - 2))
+            stopAt = min(length, playing.output(at: item.span.end) + 2)
+            player.play()
+            isPlaying = true
+        }
+    }
+
+    private func refreshReview() {
+        needsReview = project.needsReview
+        guard let was = reviewItem?.id else { return }
+        asked = asked.union(project.unreviewed).intersection(project.take.words.map(\.id))
+        review = project.reviewItems(asked)
+        if review.isEmpty { leaveReview() } else { reviewAt = review.firstIndex { $0.id == was } ?? min(reviewAt ?? 0, review.count - 1) }
     }
 
     var edits: Edits { project.edits }
@@ -122,6 +198,7 @@ final class EditorModel {
         kept = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
         lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1)) }
         refreshPass()
+        refreshReview()
     }
 
     func open() {
@@ -147,6 +224,7 @@ final class EditorModel {
         rebuild(from: nil)
         thumbnailSources = project.clips.map(\.file)
         loadThumbs()
+        if needsReview { Spoken.say("First cut ready. Review the cuts before you export") }
     }
 
     func close() {
@@ -166,6 +244,7 @@ final class EditorModel {
     private func tick(_ seconds: Double) {
         guard seconds.isFinite, building == nil else { return }
         setPosition(seconds)
+        if let stopAt, seconds >= stopAt { pause() }
     }
 
     // Split and Remove can be invoked before AVPlayer reports the next tick.
@@ -176,7 +255,7 @@ final class EditorModel {
         if next != current { current = next }
     }
 
-    func pause() { player.pause(); isPlaying = false }
+    func pause() { player.pause(); isPlaying = false; stopAt = nil }
 
     func toggle() {
         if isPlaying { pause(); return }
@@ -196,6 +275,7 @@ final class EditorModel {
 
     func seek(_ to: Double) {
         guard to.isFinite else { return }
+        stopAt = nil
         setPosition(to)
         player.seek(to: CMTime(seconds: time, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
@@ -224,10 +304,11 @@ final class EditorModel {
     // MARK: Editing
 
     /// Every edit goes through here, so everything can be undone. Changes that share a key, like one drag of a slider, undo together.
-    func update(_ key: String? = nil, _ edit: (inout Project) -> Void) {
+    func update(_ key: String? = nil, by maker: Project.Maker = .rule, _ edit: (inout Project) -> Void) {
         let before = project
         edit(&project)
         guard project != before else { return }
+        project.noteCuts(since: before, by: maker)
         if let key, let last = lastChange, last.key == key, Date.now.timeIntervalSince(last.at) < 1 {} else { history.append(before) }
         lastChange = key.map { ($0, .now) }
         undone = []
@@ -239,7 +320,7 @@ final class EditorModel {
         if key == nil, !gone.isEmpty, cutLength < long { cutNote = CutNote(words: gone, saved: long - cutLength) }
     }
 
-    func change(_ edit: (inout Edits) -> Void) { update { edit(&$0.edits) } }
+    func change(by maker: Project.Maker = .rule, _ edit: (inout Edits) -> Void) { update(by: maker) { edit(&$0.edits) } }
 
     /// Says which words came or went. After reading, or adding a clip, the words themselves are different.
     @discardableResult private func tell(_ before: Project, _ had: Set<Int>, _ long: Double, first: String = "") -> Bool {
@@ -252,6 +333,7 @@ final class EditorModel {
     private func step(to next: Project, _ name: String) {
         let (before, had, long) = (project, kept, cutLength)
         project = next
+        project.carryReview(from: before)
         lastChange = nil
         changed()
         if !tell(before, had, long, first: "\(name). ") { Spoken.say(name) }
@@ -415,7 +497,7 @@ final class EditorModel {
         let before = project
         let result = await Shortener.fit(before, to: seconds)
         guard isOpen, !Task.isCancelled, project == before else { return nil }
-        change { $0 = result.edits }
+        change(by: .fitter) { $0 = result.edits }
         return result.smart
     }
 
@@ -423,6 +505,7 @@ final class EditorModel {
     func saveCopy(title: String, _ edit: (inout Project) -> Void) -> Bool {
         var next = project
         edit(&next)
+        next.noteCuts(since: project, by: .fitter)
         return library.duplicate(next, title: title)
     }
 
@@ -494,6 +577,7 @@ final class EditorModel {
 
     func startExport(shortSide: Double) {
         if case .working = export { return }
+        guard !needsReview else { return }
         player.pause()
         isPlaying = false
         export = .working(0)

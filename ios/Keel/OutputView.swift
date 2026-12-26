@@ -110,6 +110,7 @@ struct OutputView: View {
     }
 
     private func render() {
+        guard !model.project.needsReview else { error = "Review the cuts first."; return }
         var project = model.project
         switch format {
         case .current: break

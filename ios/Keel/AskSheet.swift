@@ -136,7 +136,7 @@ struct AskSheet: View {
         guard let next = Assistant.apply(chosen, to: model.project) else { return }
         let count = chosen.count
         answer = nil; request = ""
-        model.update { $0 = next }
+        model.update(by: .person) { $0 = next }
         applied = true
         message = count == 1 ? "Done. Play it, or undo." : "\(count) changes made. Play it, or undo."
     }

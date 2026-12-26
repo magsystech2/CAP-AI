@@ -75,8 +75,8 @@ struct EditorView: View {
                     .accessibilityLabel("\(model.project.title), \(Spoken.time(model.cutLength))").accessibilityAddTraits(.isHeader)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.pause(); showsExport = true } label: { Text("Export").font(.subheadline.weight(.semibold)).foregroundStyle(Color.onWalnut) }
-                    .buttonStyle(.glassProminent).tint(Color.walnut).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Button { finish() } label: { Text(finishTitle).font(.subheadline.weight(.semibold)).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted) }
+                    .buttonStyle(.glassProminent).tint(Color.walnut).disabled(model.reviewAt != nil).dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
@@ -154,13 +154,27 @@ struct EditorView: View {
 
     private var actions: EditorActions {
         EditorActions(back: { back?() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
-                      compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: { model.pause(); showsExport = true },
+                      compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: finish,
                       zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true })
     }
     private func showWords() { tool = nil }
 
+    private var finishTitle: String { model.needsReview && model.reviewAt == nil ? "Review" : "Export" }
+    /// Export, or first the review when LineCut has cut something nobody has looked at.
+    private func finish() {
+        model.pause()
+        guard model.needsReview else { showsExport = true; return }
+        (tool, byHand, finding) = (nil, false, "")
+        withAnimation(reduceMotion ? nil : .default) { model.startReview() }
+    }
+    private var reviewKeys: [KeyPress] {
+        guard let at = model.reviewAt, let item = model.reviewItem else { return [] }
+        return [KeyPress(key: KeyPress.left, held: .alternate) { model.look(at: at - 1) }, KeyPress(key: KeyPress.right, held: .alternate) { model.look(at: at + 1) },
+                KeyPress(key: "\r", held: .alternate) { model.flip(item) }]
+    }
+
     /// Keys too short for the menu bar.
-    private var keys: [KeyPress] { model.playKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
+    private var keys: [KeyPress] { model.playKeys + reviewKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { tool = nil }]) }
 
     private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
 
@@ -269,7 +283,12 @@ struct EditorView: View {
 
     /// One button makes the first cut, and shows it before anything goes.
     @ViewBuilder private var passBar: some View {
-        if let pass = model.pass, model.isPreviewing {
+        if model.reviewAt != nil {
+            CutReviewBar(model: model)
+        } else if model.needsReview {
+            Button { finish() } label: { passLabel("Review the cuts", "checklist") }
+                .quietButton().help("Look at what LineCut cut. You can export after that").accessibilityHint("Steps through what LineCut cut. You can export after that")
+        } else if let pass = model.pass, model.isPreviewing {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(clock(model.cutLength)) to \(clock(pass.length))").font(.display(.headline)).foregroundStyle(Color.ink).contentTransition(.numericText())
@@ -394,11 +413,12 @@ struct EditorView: View {
                     Text("Cut").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 150)
-                Button { model.pause(); showsExport = true } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
-                        .font(.headline).foregroundStyle(Color.onWalnut).padding(.horizontal, 18)
-                        .frame(height: 40).gloss(true, in: .rect(cornerRadius: 9)).contentShape(.rect)
-                }.help("Export the edited video (⌘E)")
+                Button { finish() } label: {
+                    Label(finishTitle, systemImage: finishTitle == "Review" ? "checklist" : "square.and.arrow.up")
+                        .font(.headline).foregroundStyle(model.reviewAt == nil ? Color.onWalnut : Color.muted).padding(.horizontal, 18)
+                        .frame(height: 40).gloss(model.reviewAt == nil, in: .rect(cornerRadius: 9)).contentShape(.rect)
+                }.disabled(model.reviewAt != nil)
+                .help(model.reviewAt != nil ? "Say the cuts look right first" : model.needsReview ? "Look at the cuts, then export (⌘E)" : "Export the edited video (⌘E)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -543,7 +563,7 @@ struct EditorView: View {
                         filmTools
                         handHint
                     } else {
-                        if !model.isPreviewing { askBar.padding(.horizontal, 16).padding(.bottom, 6) }
+                        if !model.isPreviewing && model.reviewAt == nil { askBar.padding(.horizontal, 16).padding(.bottom, 6) }
                         transcript.sealed()
                     }
                 }
@@ -664,17 +684,20 @@ struct EditorView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// The largest text needs the room while the cuts are being looked at.
+    private var tiny: Bool { tool == nil && (small || model.reviewAt != nil && textSize.isAccessibilitySize) }
+
     private var player: some View {
         // The picture grows back while a tool is open, since the tool changes it.
         Group {
             if byHand { Color.clear.frame(maxHeight: .infinity) }
-            else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * (small && tool == nil ? 0.15 : 0.32) } }
+            else { Color.clear.containerRelativeFrame(.vertical) { height, _ in height * (tiny ? 0.15 : 0.32) } }
         }.overlay {
             screen
                 .overlay {
                     if !model.isPlaying && model.placing == nil && model.problem == nil {
-                        Image(systemName: "play.fill").font(small && !byHand ? .footnote : .title2).foregroundStyle(.white)
-                            .frame(width: small && !byHand ? 36 : 60, height: small && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
+                        Image(systemName: "play.fill").font(tiny && !byHand ? .footnote : .title2).foregroundStyle(.white)
+                            .frame(width: tiny && !byHand ? 36 : 60, height: tiny && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
                             .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }.allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -826,6 +849,10 @@ struct EditorView: View {
                 guard model.isPlaying || model.scrubbing, let line else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(line, anchor: .center) }
             }
+            .onChange(of: model.reviewItem?.id) { _, _ in
+                guard let item = model.reviewItem, let line = model.lines.first(where: { $0.words.contains { $0.id == item.id } }) else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroll.scrollTo(line.id, anchor: .center) }
+            }
             .onChange(of: model.isPreviewing) { _, on in
                 guard on, let cuts = model.pass?.cuts, let line = model.lines.first(where: { $0.words.contains { cuts.contains($0.id) } }) else { return }
                 finding = ""
@@ -972,9 +999,9 @@ struct EditorView: View {
     private func chip(_ word: Word, kept: Bool, here: Bool = false) -> some View {
         let marked = model.isPreviewing && model.pass?.cuts.contains(word.id) == true
         return WordChip(word: word, text: model.edits.text(word).isEmpty ? word.text : model.edits.text(word), kept: kept && !marked, marked: marked, locked: model.edits.locked.contains(word.id),
-                 playing: model.current == word.id, stopped: !model.isPlaying, fresh: model.cutNote?.words.contains(word.id) == true, here: here, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
+                 playing: model.current == word.id, stopped: !model.isPlaying, fresh: model.cutNote?.words.contains(word.id) == true, asked: model.reviewItem?.ids.contains(word.id) == true, here: here, found: !finding.isEmpty && finding.split(separator: " ").contains { word.text.localizedCaseInsensitiveContains($0) }) {
             if model.isPreviewing { model.leave(word); return }
-            model.change { $0.toggle(word, kept: kept) }
+            model.change(by: .person) { $0.toggle(word, kept: kept) }
             knowsWords = true
         }
         .contextMenu {
@@ -986,7 +1013,7 @@ struct EditorView: View {
                 Button("Fix word", systemImage: "pencil") { fixedText = model.edits.text(word); fixing = word }
             }
             if model.edits.locked.contains(word.id) {
-                Button("Unlock", systemImage: "lock.open") { model.change { $0.locked.remove(word.id) } }
+                Button("Unlock", systemImage: "lock.open") { model.change(by: .person) { $0.locked.remove(word.id) } }
             } else {
                 Button(word.kind == .word ? "Lock, never cut" : "Lock this shot", systemImage: "lock") { model.change { $0.locked.insert(word.id) } }
             }
@@ -1065,6 +1092,8 @@ struct WordChip: View {
     var stopped = true
     /// Just cut, so it glows until the note about it goes.
     var fresh = false
+    /// The cut being looked at in the review.
+    var asked = false
     /// In the line under the playhead.
     var here = false
     var found = false
@@ -1078,10 +1107,11 @@ struct WordChip: View {
                     .font(word.kind == .word ? (onMac ? .body : .display(.title3, .regular)) : .footnote.monospacedDigit())
                     .strikethrough(!kept, color: .brass)
             }
-            .foregroundStyle(playing ? Color.onIvory : kept || marked || fresh ? Color.ink : Color.muted)
+            .foregroundStyle(playing ? Color.onIvory : kept || marked || fresh || asked ? Color.ink : Color.muted)
             .padding(.horizontal, onMac ? (word.kind == .word ? 3 : 7) : word.kind == .word ? 4 : 9)
             .padding(.vertical, onMac ? 3 : word.kind == .word ? 4 : 6)
-            .background(playing ? Color.ivory : locked || found || marked || fresh ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
+            .background(playing ? Color.ivory : locked || found || marked || fresh || asked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
+            .overlay { if asked { RoundedRectangle(cornerRadius: onMac ? 6 : 10).strokeBorder(Color.brass, lineWidth: 1.5).allowsHitTesting(false) } }
             .overlay(alignment: .bottom) { if !onMac && here && kept && !playing && word.kind == .word { Rectangle().fill(Color.brass.opacity(0.75)).frame(height: 1.5).allowsHitTesting(false) } }
             .frame(minWidth: onMac ? nil : 28, minHeight: onMac ? 32 : 44)
             .contentShape(.rect)

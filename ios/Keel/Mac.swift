@@ -81,7 +81,7 @@ struct MenuCommands: Commands {
             Button("Import Video…") { home?.open() }.keyboardShortcut("i").disabled(home == nil)
             Button("Record") { home?.film() }.keyboardShortcut("r").disabled(home == nil)
             Divider()
-            Button("Export…") { page?.export() }.keyboardShortcut("e").disabled(page == nil)
+            Button(editor?.needsReview == true ? "Review the Cuts…" : "Export…") { page?.export() }.keyboardShortcut("e").disabled(page == nil)
         }
         CommandGroup(replacing: .undoRedo) {
             // Text being typed has its own undo.
@@ -138,7 +138,7 @@ struct ShortcutsSheet: View {
     private static let groups: [(String, [(String, String)])] = [
         ("Anywhere on Home", [("⌘I", "Import a video"), ("⌘R", "Record"), ("⌘T", "TrendFrame"), ("⌘K", "All tools"), ("⌘F", "Find a project"), ("⌘1 to ⌘4", "Home, Projects, Multi, Surprise"), ("⌘,", "Settings")]),
         ("Playing a video", [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"), ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⇧⌘F", "Full screen preview")]),
-        ("Editing", [("⌘J", "Ask LineCut to change something"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Export"), ("⌘[", "Close the project")]),
+        ("Editing", [("⌘J", "Ask LineCut to change something"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z  ⇧⌘Z", "Undo, redo"), ("⇧⌘O", "Show the original or the cut"), ("⇧⌘C", "Compare cuts"), ("⌘=  ⌘−  ⌘0", "Zoom in, out, whole video"), ("⌘E", "Review the cuts, or export"), ("⌥←  ⌥→", "Previous or next cut in the review"), ("⌥Return", "Put a cut back in the review"), ("⌘[", "Close the project")]),
         ("Tools beside the video", [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) } + [("⌥⌘0", "Cover"), ("Esc", "Close the tool")]),
         ("TrendFrame", [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]),
         ("Camera", [("Space", "Start or pause filming")]),

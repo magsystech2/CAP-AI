@@ -186,6 +186,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var template: Template?
     /// Plays the clips without their own sound.
     public var mutesClips: Bool?
+    /// Nil for projects made before automatic cuts had to be looked at.
+    public var review: SeenCuts?
 
     public init(title: String, clip: Clip, take: Take, hasTranscript: Bool, hearsFillers: Bool) {
         self.title = title; clips = [clip]; self.take = take; self.hasTranscript = hasTranscript; self.hearsFillers = hearsFillers
@@ -218,6 +220,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         cover = try box.decodeIfPresent(Cover.self, forKey: .cover)
         template = try? box.decodeIfPresent(Template.self, forKey: .template)
         mutesClips = try box.decodeIfPresent(Bool.self, forKey: .mutesClips)
+        review = try box.decodeIfPresent(SeenCuts.self, forKey: .review)
     }
 
     public var plan: CutPlan { take.plan(edits, clips: clips, speed: finish.speed) }
@@ -282,6 +285,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         if deferredSpeech == true { fresh.carryCuts(from: self) }
         (clips, take, hasTranscript, hearsFillers) = (fresh.clips, fresh.take, fresh.hasTranscript, fresh.hearsFillers)
         (edits, deferredSpeech) = (fresh.edits, nil)
+        // The numbers belong to other words now.
+        review = SeenCuts()
         return true
     }
 

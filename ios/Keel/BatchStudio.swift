@@ -34,7 +34,7 @@ struct BatchStudio: View {
         case .equal: split = .equal(count)
         case .interval: split = .interval(Double(seconds))
         }
-        return projects.enumerated().map { index, source in
+        return projects.filter { !$0.needsReview }.enumerated().map { index, source in
             var copy = source
             switch format {
             case .current: break
@@ -43,7 +43,7 @@ struct BatchStudio: View {
             case .wide: copy.finish.shape = .wide
             }
             if format != .current { copy.finish.whole = false }
-            if matchStyle, let first = projects.first {
+            if matchStyle, let first = projects.first(where: { !$0.needsReview }) {
                 copy.look = first.look
                 copy.finish.brightness = first.finish.brightness
                 copy.finish.contrast = first.finish.contrast
@@ -87,6 +87,12 @@ struct BatchStudio: View {
         let outputs = planned
         let total = outputs.reduce(0) { $0 + $1.names.count }
         let valid = !outputs.isEmpty && outputs.allSatisfy { !$0.names.isEmpty }
+        let waiting = projects.filter(\.needsReview)
+        if !waiting.isEmpty {
+            Section {
+                ForEach(waiting) { project in ReviewRow(project: project) { dismiss(); library.wantsReview = project.id }.listRowInsets(EdgeInsets()) }
+            } header: { Text("Review first") } footer: { Text("These are left out until you have looked at what LineCut cut.") }
+        }
         Section("Split each project") {
             Picker("Split", selection: $mode) {
                 ForEach(Split.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -109,7 +115,7 @@ struct BatchStudio: View {
                 Text("Up to 720p").tag(720)
                 Text("Up to 1080p").tag(1080)
             }
-            if let first = projects.first, projects.count > 1 {
+            if let first = projects.first(where: { !$0.needsReview }), outputs.count > 1 {
                 Toggle("Match captions and color to “\(first.title)”", isOn: $matchStyle)
             }
             Text("Applies to exported copies only. Each project keeps its own cuts and audio.").font(.footnote)
