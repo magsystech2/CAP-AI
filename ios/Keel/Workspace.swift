@@ -30,7 +30,7 @@ struct WorkspaceBar: View {
                     if item == .camera { record() } else { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { selection = item } }
                 } label: {
                     if item == .camera {
-                        Image(systemName: item.icon).font(.title3).foregroundStyle(.white)
+                        Image(systemName: item.icon).font(.title3).foregroundStyle(Color.onWalnut)
                             .frame(width: 54, height: 54).background(Color.walnut, in: .circle)
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {

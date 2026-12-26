@@ -12,14 +12,16 @@ struct ToolSheet<Content: View>: View {
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closePanel) private var closePanel
+    @Environment(\.docked) private var docked
     var body: some View {
         NavigationStack {
             // Without its own gray page, the sheet stays glass over the video.
             Form { Group { content }.listRowBackground(Color.frost) }.glassForm()
+                .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
                 .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { DoneItem { if let closePanel { closePanel() } else { dismiss() } } }
+                .toolbar { if !docked { DoneItem { if let closePanel { closePanel() } else { dismiss() } } } }
         }
     }
 }
@@ -453,6 +455,58 @@ struct EffectList: View {
 }
 
 // MARK: Look
+
+/// The shape of the video, chosen by its picture.
+struct LayoutSheet: View {
+    let model: EditorModel
+    @State private var picture: UIImage?
+
+    init(model: EditorModel) {
+        self.model = model
+        _picture = State(initialValue: UIImage(contentsOfFile: model.library.poster(model.project).path))
+    }
+
+    var body: some View {
+        let finish = model.project.finish
+        ToolSheet(title: "Layouts") {
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
+                    ForEach(Finish.Shape.allCases) { shape in
+                        let on = finish.shape == shape
+                        Button { model.update { $0.finish.shape = shape } } label: {
+                            VStack(spacing: 8) {
+                                preview(shape, whole: finish.whole).frame(height: 72)
+                                Text(shape.rawValue).font(.footnote.weight(.medium)).foregroundStyle(on ? Color.brass : Color.ink)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .background(on ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
+                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Color.brass : Color.hairline, lineWidth: on ? 1.5 : 1) }.contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: { Text("Shape") } footer: { Text("9:16 suits TikTok, Reels and Shorts. 16:9 suits YouTube.") }
+            Section {
+                Picker("Picture", selection: set(\.whole)) { Text("Fill").tag(false); Text("Fit, with bars").tag(true) }
+                    .pickerStyle(.segmented).disabled(finish.shape == .original)
+                Toggle("Mirror", isOn: set(\.mirror))
+            }
+        }
+    }
+
+    private func preview(_ shape: Finish.Shape, whole: Bool) -> some View {
+        let own = picture.map { $0.size.width / max(1, $0.size.height) } ?? 9 / 16
+        let ratio: Double = switch shape { case .original: own; case .tall: 9 / 16; case .portrait: 4 / 5; case .square: 1; case .wide: 16 / 9 }
+        return Color.black.aspectRatio(ratio, contentMode: .fit)
+            .overlay { if let picture { Image(uiImage: picture).resizable().aspectRatio(contentMode: whole ? .fit : .fill) } }
+            .clipShape(.rect(cornerRadius: 5)).accessibilityHidden(true)
+    }
+
+    private func set<Value>(_ path: WritableKeyPath<Finish, Value>) -> Binding<Value> {
+        Binding(get: { model.project.finish[keyPath: path] }, set: { value in model.update { $0.finish[keyPath: path] = value } })
+    }
+}
 
 struct LookSheet: View {
     let model: EditorModel

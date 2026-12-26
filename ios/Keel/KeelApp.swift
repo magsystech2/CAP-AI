@@ -17,7 +17,7 @@ struct KeelApp: App {
     @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup { HomeView().sharing(library).preferredColorScheme(look.scheme).macWindow() }
+        WindowGroup { HomeView().environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow() }
             #if targetEnvironment(macCatalyst)
             .defaultSize(width: 1240, height: 860)
             .commands { MenuCommands() }
@@ -38,34 +38,38 @@ extension Color {
     private static func pair(light: UIColor, dark: UIColor) -> Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark }) }
     private static func rgb(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: alpha) }
 
-    /// The page: cream, or near black.
-    static let paper = pair(light: rgb(0.992, 0.980, 0.955), dark: rgb(0.043, 0.055, 0.067))
-    static let surface = pair(light: rgb(1, 0.996, 0.984), dark: rgb(0.094, 0.102, 0.118))
+    /// The page: warm paper, or charcoal.
+    static let paper = pair(light: rgb(0.937, 0.918, 0.882), dark: rgb(0.071, 0.071, 0.071))
+    static let surface = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
     /// Cards and rows, a step lighter than the page.
-    static let frost = pair(light: rgb(1, 0.996, 0.984), dark: rgb(0.094, 0.102, 0.118))
+    static let frost = pair(light: rgb(0.969, 0.957, 0.937), dark: rgb(0.118, 0.118, 0.118))
     /// A quiet fill for something inside a card or a bar.
-    static let lift = pair(light: rgb(0.36, 0.24, 0.10, 0.075), dark: rgb(1, 0.95, 0.90, 0.08))
+    static let lift = pair(light: rgb(0.36, 0.24, 0.10, 0.075), dark: rgb(1, 1, 1, 0.08))
     /// A light touch behind the words of a floating bar. Any stronger and it stops looking like glass.
-    static let glaze = pair(light: rgb(1, 0.99, 0.96, 0.82), dark: rgb(0.05, 0.06, 0.07, 0.70))
-    static let ink = pair(light: rgb(0.125, 0.105, 0.090), dark: rgb(0.955, 0.945, 0.930))
-    static let muted = pair(light: rgb(0.410, 0.365, 0.320), dark: rgb(0.690, 0.685, 0.680))
-    static let hairline = pair(light: rgb(0.40, 0.27, 0.12, 0.18), dark: rgb(1, 0.95, 0.90, 0.13))
+    static let glaze = pair(light: rgb(1, 0.99, 0.96, 0.82), dark: rgb(0.07, 0.07, 0.07, 0.70))
+    static let ink = pair(light: rgb(0.110, 0.098, 0.082), dark: rgb(0.961, 0.961, 0.961))
+    static let muted = pair(light: rgb(0.420, 0.396, 0.376), dark: rgb(0.627, 0.627, 0.627))
+    static let hairline = pair(light: rgb(0.110, 0.098, 0.082, 0.08), dark: rgb(1, 1, 1, 0.08))
     /// Behind the picture in the Mac editor.
-    static let stage = pair(light: rgb(0.957, 0.937, 0.905), dark: rgb(0.027, 0.035, 0.043))
+    static let stage = pair(light: rgb(0.941, 0.922, 0.894), dark: rgb(0.050, 0.050, 0.050))
     /// Play, and what is picked in a row of choices.
-    static let ivory = pair(light: rgb(0.495, 0.310, 0.120), dark: rgb(0.900, 0.665, 0.450))
-    static let onIvory = pair(light: rgb(1, 0.985, 0.955), dark: rgb(0.100, 0.065, 0.040))
+    static let ivory = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    static let onIvory = pair(light: rgb(1, 0.985, 0.955), dark: rgb(0.102, 0.102, 0.102))
     /// The accent, for what is chosen, cut or linked. Deeper on a light page, to stay readable.
-    static let brass = pair(light: rgb(0.500, 0.300, 0.100), dark: rgb(0.910, 0.675, 0.460))
+    static let brass = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
     /// Behind the chosen tab.
-    static let chosen = pair(light: rgb(0.955, 0.920, 0.865), dark: rgb(0.165, 0.135, 0.115))
-    static let brassSoft = pair(light: rgb(0.965, 0.925, 0.835), dark: rgb(0.215, 0.160, 0.120))
+    static let chosen = pair(light: rgb(0.941, 0.902, 0.839), dark: rgb(0.165, 0.165, 0.165))
+    static let brassSoft = pair(light: rgb(0.918, 0.863, 0.780), dark: rgb(0.215, 0.190, 0.165))
     /// The sound wave drawn over pictures.
     static let onFilm = Color(red: 0.93, green: 0.80, blue: 0.60)
     /// For large marks and icons, where it needn't carry small words.
-    static let gold = pair(light: rgb(0.690, 0.530, 0.250), dark: rgb(0.880, 0.640, 0.430))
-    /// The gold or copper of every main button, with white words.
-    static let walnut = pair(light: rgb(0.665, 0.505, 0.225), dark: rgb(0.655, 0.425, 0.250))
+    static let gold = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    /// Fine underlines.
+    static let accentSoft = pair(light: rgb(0.769, 0.643, 0.518), dark: rgb(0.769, 0.643, 0.518))
+    /// The brass of every main button.
+    static let walnut = pair(light: rgb(0.553, 0.353, 0.188), dark: rgb(0.769, 0.643, 0.518))
+    /// Words on a main button: white on the deep brass of light, near black on the pale brass of dark.
+    static let onWalnut = pair(light: .white, dark: rgb(0.102, 0.102, 0.102))
 }
 
 extension View {
@@ -86,7 +90,7 @@ struct GlossButton: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
-            configuration.label.font(.headline).foregroundStyle(!enabled ? Color.muted : strong ? .white : Color.ink)
+            configuration.label.font(.headline).foregroundStyle(!enabled ? Color.muted : strong ? Color.onWalnut : Color.ink)
                 .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 48)
                 .gloss(strong && enabled, in: .rect(cornerRadius: 12))
                 .opacity(enabled ? 1 : 0.7)

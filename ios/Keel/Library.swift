@@ -159,6 +159,7 @@ final class Library {
     func edited(_ project: Project) -> Date {
         (try? folder(project).appending(path: "project.json").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? project.created
     }
+
     func poster(_ project: Project) -> URL { folder(project).appending(path: "poster.jpg") }
 
     /// The store of the project being edited, which remembers its last good revision.

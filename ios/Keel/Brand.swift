@@ -57,6 +57,10 @@ extension View {
 extension EnvironmentValues {
     /// Set where one backdrop already runs behind the page and what is beside it, so their colors meet without a line.
     @Entry var sharesBackdrop = false
+    /// Set where a tool is always in sight, so it needs no Done.
+    @Entry var docked = false
+    /// Set on a page that opens over another, which is a shade lighter than the paper.
+    @Entry var popped = false
 }
 
 private struct BehindPage: ViewModifier {
@@ -77,7 +81,8 @@ private struct Card: ViewModifier {
 
 /// Plain paper behind every page.
 struct Backdrop: View {
-    var body: some View { Color.paper.ignoresSafeArea().accessibilityHidden(true) }
+    @Environment(\.popped) private var popped
+    var body: some View { (popped ? Color.surface : Color.paper).ignoresSafeArea().accessibilityHidden(true) }
 }
 
 /// The app's mark beside its name.
@@ -87,8 +92,8 @@ struct Wordmark: View {
     var body: some View {
         VStack(alignment: .leading, spacing: size * 0.3) {
             HStack(spacing: size * 0.38) {
-                StackMark().frame(width: size * 1.25, height: size * 1.35)
-                Text("Cap\(Text("AI").foregroundStyle(Color.gold))").font(.system(size: size * 1.2, weight: .semibold)).foregroundStyle(Color.ink)
+                StackMark().frame(width: size * 1.25, height: size * 1.25)
+                Text("CapAI").font(.system(size: size * 1.25, weight: .medium, design: .serif)).foregroundStyle(Color.ink)
             }
             if tagline { Text("AI FOR VIDEO CREATORS").font(.system(size: 9.5, weight: .medium)).kerning(1.5).foregroundStyle(Color.muted) }
         }
@@ -96,41 +101,21 @@ struct Wordmark: View {
     }
 }
 
-/// Three clips lying on each other, the lowest one gold.
+/// Three sheets lying on each other, drawn in one line.
 struct StackMark: View {
     var body: some View {
         Canvas { context, size in
-            let w = size.width, h = size.height, thick = h * 0.17, step = h * 0.255, rise = h * 0.2
-            for (index, color) in [Color.gold, .muted, .ink].enumerated() {
-                let y = h - thick - Double(index) * step
-                var side = Path()
-                side.move(to: CGPoint(x: 0, y: y - rise * 0.35)); side.addLine(to: CGPoint(x: w * 0.42, y: y)); side.addLine(to: CGPoint(x: w, y: y - rise))
-                side.addLine(to: CGPoint(x: w, y: y - rise + thick)); side.addLine(to: CGPoint(x: w * 0.42, y: y + thick)); side.addLine(to: CGPoint(x: 0, y: y - rise * 0.35 + thick)); side.closeSubpath()
-                context.fill(side, with: .color(color))
-                // The holes along the edge of the film.
-                for hole in 0..<4 {
-                    let x = w * (0.50 + Double(hole) * 0.125), drop = rise * (x - w * 0.42) / (w * 0.58)
-                    context.fill(Path(CGRect(x: x, y: y - drop + thick * 0.30, width: w * 0.055, height: thick * 0.38)), with: .color(.paper))
-                }
+            let w = size.width, h = size.height, line = max(1.2, w * 0.07), rise = h * 0.24, step = h * 0.23, left = line / 2, right = w - line / 2
+            var path = Path()
+            let middle = rise + line / 2
+            path.move(to: CGPoint(x: left, y: middle)); path.addLine(to: CGPoint(x: w / 2, y: middle - rise)); path.addLine(to: CGPoint(x: right, y: middle)); path.addLine(to: CGPoint(x: w / 2, y: middle + rise)); path.closeSubpath()
+            for sheet in 1...2 {
+                let y = middle + Double(sheet) * step
+                path.move(to: CGPoint(x: left, y: y)); path.addLine(to: CGPoint(x: w / 2, y: y + rise)); path.addLine(to: CGPoint(x: right, y: y))
             }
-            let top = h - thick - 2 * step
-            var lid = Path()
-            lid.move(to: CGPoint(x: 0, y: top - rise * 0.35)); lid.addLine(to: CGPoint(x: w * 0.56, y: top - rise * 1.5)); lid.addLine(to: CGPoint(x: w, y: top - rise)); lid.addLine(to: CGPoint(x: w * 0.42, y: top)); lid.closeSubpath()
-            context.fill(lid, with: .color(.ink)); context.stroke(lid, with: .color(.paper), lineWidth: max(0.6, h * 0.02))
+            context.stroke(path, with: .color(.brass), style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// A rising line in a frame, for TrendFrame.
-struct TrendMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height) }
-        var path = Path(roundedRect: rect, cornerRadius: rect.width * 0.1)
-        path.addLines([at(0.20, 0.64), at(0.38, 0.44), at(0.52, 0.56), at(0.80, 0.26)])
-        path.addLines([at(0.62, 0.26), at(0.80, 0.26), at(0.80, 0.45)])
-        path.addLines([at(0.20, 0.80), at(0.80, 0.80)])
-        return path
     }
 }
 
@@ -143,7 +128,7 @@ private struct SheetBacking: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     var body: some View {
-        Color.paper.opacity(solid || contrast == .increased ? 1 : 0.62).ignoresSafeArea()
+        (onMac ? Color.surface : Color.paper).opacity(onMac || solid || contrast == .increased ? 1 : 0.62).ignoresSafeArea()
     }
 }
 
@@ -175,12 +160,16 @@ struct AddVideoSheet: View {
     let film: () -> Void
     let files: () -> Void
     let pick: ([PhotosPickerItem]) -> Void
+    /// Set where this is a window over the page on a Mac.
+    var close: (() -> Void)?
     @State private var selection: [PhotosPickerItem] = []
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     private var limit: Int { intent.photoLimit(for: tool) }
 
-    var body: some View {
+    var body: some View { if let close { window(close) } else { sheet } }
+
+    private var sheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
@@ -215,8 +204,8 @@ struct AddVideoSheet: View {
                             Image(systemName: "arrow.right").accessibilityHidden(true)
                         }
                     }
-                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white)
-                    .gloss(true, in: .rect(cornerRadius: 22))
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Color.onWalnut)
+                    .gloss(true, in: .rect(cornerRadius: 16))
                     .contentShape(.rect).accessibilityElement(children: .combine)
                 }
                 .buttonStyle(SinkButton())
@@ -237,6 +226,51 @@ struct AddVideoSheet: View {
         .presentationDragIndicator(.visible)
         .onChange(of: selection) { _, items in
             if !items.isEmpty { pick(items) }
+        }
+    }
+
+    private func window(_ close: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                Text(tool?.title ?? intent.title).font(.system(size: 28, weight: .regular, design: .serif)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30)
+                        .overlay { Circle().strokeBorder(Color.accentSoft, lineWidth: 1) }.contentShape(.circle)
+                }
+                .keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
+            }
+            Text(tool?.detail ?? intent.detail).font(.system(size: 15)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 20)
+            PhotosPicker(selection: $selection, maxSelectionCount: limit, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
+                HStack(spacing: 18) {
+                    Image(systemName: "photo").font(.system(size: 26)).frame(width: 34).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Choose from Photos").font(.system(size: 18, weight: .medium))
+                        Text(limit == 1 ? "Pick one video" : "Pick up to \(limit) videos").font(.system(size: 14))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.onWalnut).padding(.horizontal, 20).frame(height: 80).background(Color.walnut, in: .rect(cornerRadius: 12)).contentShape(.rect).accessibilityElement(children: .combine)
+            }
+            VStack(spacing: 12) {
+                wide("Film a take", "video", film)
+                wide("Choose from Files", "folder", files)
+            }
+            .padding(.top, 14)
+        }
+        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(28)
+        .onChange(of: selection) { _, items in if !items.isEmpty { pick(items) } }
+    }
+
+    private func wide(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 18) {
+                Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(Color.brass).frame(width: 34).accessibilityHidden(true)
+                Text(title).font(.system(size: 16))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 20).frame(height: 56).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentSoft.opacity(0.7), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
         }
     }
 

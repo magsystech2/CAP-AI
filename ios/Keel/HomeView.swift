@@ -82,6 +82,10 @@ struct HomeView: View {
             }
         }
         .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { tab = $0 }, find: find, keys: { showsKeys = true }) : nil)
+        .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
+        .onChange(of: adding) { _, kind in if onMac && kind == nil { afterAdding?(); afterAdding = nil } }
+        .onChange(of: showsTools) { _, shown in if onMac && !shown { afterTools?(); afterTools = nil } }
         .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
     }
 
@@ -235,7 +239,7 @@ struct HomeView: View {
             Button("Move") { assign(project, to: folderName) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
-        .sheet(isPresented: $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
+        .sheet(isPresented: onMac ? .constant(false) : $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
             AllToolsSheet(preview: { template in
                 afterTools = { templates = TemplateChoice(template: template) }
                 showsTools = false
@@ -248,9 +252,10 @@ struct HomeView: View {
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
             TemplatesSheet(first: choice.template) { order in afterTools = { make(order) }; templates = nil }
+            .environment(\.popped, false)
             .sharing(library)
         }
-        .sheet(item: $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
+        .sheet(item: onMac ? .constant(nil) : $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
             AddVideoSheet(intent: kind, tool: pending) { close(kind) { prompting = false; filming = true } } files: { close(kind) { choosingFile = true } } pick: { items in close(kind) { take(items) } }
             .sharing(library, compact: true)
         }
@@ -385,9 +390,41 @@ struct HomeView: View {
         choosingFile = true
     }
 
+    /// A small page over the dimmed one. A click beside it closes it.
+    private func popup(width: CGFloat, close: @escaping () -> Void, @ViewBuilder _ content: @escaping () -> some View) -> some View {
+        GeometryReader { box in
+            ZStack {
+                Color(red: 0.11, green: 0.098, blue: 0.082).opacity(dark ? 0.6 : 0.35).contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
+                content().environment(library)
+                    .frame(maxWidth: width, maxHeight: box.size.height * 0.8).fixedSize(horizontal: false, vertical: true)
+                    .background(Color.surface, in: .rect(cornerRadius: 16)).clipShape(.rect(cornerRadius: 16))
+                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                    .shadow(color: .black.opacity(0.14), radius: 24, y: 10).padding(24)
+                    .accessibilityAddTraits(.isModal)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .ignoresSafeArea()
+    }
+
+    private var toolsWindow: some View {
+        popup(width: 720) { showsTools = false } _: {
+            AllToolsSheet(preview: { template in
+                afterTools = { templates = TemplateChoice(template: template) }
+                showsTools = false
+            }, close: { showsTools = false }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
+        }
+    }
+
+    private func addWindow(_ kind: Intent) -> some View {
+        popup(width: 480) { adding = nil } _: {
+            AddVideoSheet(intent: kind, tool: pending, film: { close(kind) { prompting = false; filming = true } }, files: { close(kind) { choosingFile = true } }, pick: { items in close(kind) { take(items) } }, close: { adding = nil })
+        }
+    }
+
     private var desktopSidebar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Wordmark(size: 26, tagline: true).padding(.horizontal, 10).padding(.top, 24).padding(.bottom, 24)
+        VStack(alignment: .leading, spacing: 4) {
+            Wordmark(size: 22).padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 24)
             sidebarRow("Home", "house", .home) { tab = .home }.help("⌘1")
             sidebarRow("Projects", "folder", .projects) { tab = .projects }.help("⌘2")
             sidebarRow("TrendFrame", "chart.xyaxis.line") { templates = TemplateChoice() }.help("⌘T")
@@ -395,21 +432,22 @@ struct HomeView: View {
             sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.help("⌘3")
             sidebarRow("Record", "record.circle") { film() }.help("⌘R").disabled(!canStart)
             sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.help("⌘K").disabled(!canStart)
-            Divider().padding(.vertical, 10)
-            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
             Spacer(minLength: 12)
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles").font(.title2).foregroundStyle(Color.gold).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(library.isWorking ? "CapAI is working" : "CapAI is ready").font(.system(size: 14.5))
-                    Text("All systems operational").font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
+            sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.help("⌘,")
+            if !sizes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Storage").font(.system(size: 14, weight: .medium))
+                    Text("\(ByteCountFormatter.string(fromByteCount: sizes.values.reduce(0, +), countStyle: .file)) in \(library.projects.count) \(library.projects.count == 1 ? "project" : "projects")").font(.system(size: 13)).foregroundStyle(Color.muted)
+                    Button { tab = .profile } label: {
+                        Text("Manage").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 34)
+                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Manage storage").padding(.top, 8)
                 }
-                Spacer(minLength: 0)
+                .padding(14).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.padding(.top, 10)
             }
-            .padding(12).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1) }
-            .accessibilityElement(children: .combine)
         }
-        .foregroundStyle(Color.ink).padding(16).frame(width: 226)
+        .foregroundStyle(Color.ink).padding(.vertical, 16).padding(.horizontal, dark ? 16 : 12).frame(width: dark ? 240 : 232)
         .overlay(alignment: .trailing) { Rectangle().fill(Color.hairline).frame(width: 1).ignoresSafeArea() }
     }
 
@@ -418,134 +456,214 @@ struct HomeView: View {
         let active = destination == tab
         return Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 18, weight: .light)).frame(width: 24).accessibilityHidden(true)
+                Image(systemName: icon).font(.system(size: 16)).foregroundStyle(active ? Color.brass : Color.muted).frame(width: 22).accessibilityHidden(true)
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 15.5)).foregroundStyle(Color.ink)
-            .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 9))
+            .font(.system(size: dark ? 14 : 15, weight: active ? .medium : .regular)).foregroundStyle(Color.ink)
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
 
+    private var dark: Bool { scheme == .dark }
+
+    /// Serif on paper, plain on charcoal.
+    private func heading(_ size: Double, dark small: Double) -> Font { dark ? .system(size: small, weight: .medium) : .system(size: size, weight: .medium, design: .serif) }
+
     private var desktopHome: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 14) {
                     if !sidebarVisible { sidebarToggle }
                     // Out of sight here, but its shortcut still works.
-                    greeting.background { if sidebarVisible { sidebarToggle.opacity(0).allowsHitTesting(false).accessibilityHidden(true) } }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Home").font(heading(36, dark: 30)).accessibilityAddTraits(.isHeader)
+                        if !dark { Text(library.projects.isEmpty ? "Start something new." : "Continue editing or start something new.").font(.system(size: 15)).foregroundStyle(Color.muted) }
+                    }
+                        .background { if sidebarVisible { sidebarToggle.opacity(0).allowsHitTesting(false).accessibilityHidden(true) } }
                     Spacer()
-                    Button { look = scheme == .dark ? .light : .dark } label: {
-                        Label { Text("Theme").foregroundStyle(Color.brass) } icon: { Image(systemName: scheme == .dark ? "moon" : "sun.max").foregroundStyle(Color.gold) }
-                            .font(.system(size: 15)).padding(.horizontal, 16).frame(height: 42).gloss(false, in: .rect(cornerRadius: 10)).contentShape(.rect)
-                    }
-                    .buttonStyle(SinkButton()).accessibilityLabel("Switch appearance").help("Light or dark (⇧⌘L)")
-                    Button { tab = .profile } label: {
-                        Image(systemName: "person").font(.title3).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle)
-                    }
-                    .buttonStyle(SinkButton()).accessibilityLabel("Settings").help("Settings (⌘,)")
-                }
-                HStack(alignment: .top, spacing: 20) {
-                    startCard("Auto cut (AI)", "scissors", "Add your footage and let AI remove silences, create cuts, and build a first draft.", "Start Auto Cut") { add(.auto) }
-                    startCard("Manual edit", "pencil.line", "Full control. Precision editing, timelines, layers, and all the tools you need.", "Open Editor") { add(.manual) }
-                    startCard("TrendFrame", "trend", "Find inspiration, add your photos and videos, and turn them into your next great video.", "Explore Trends") { templates = TemplateChoice() }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                jobs
-                if !library.projects.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text("Recent projects").font(.system(size: 25, design: .serif)).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Button { tab = .projects } label: {
-                                HStack(spacing: 10) { Text("View all projects"); Image(systemName: "arrow.right") }.font(.system(size: 14.5)).frame(minHeight: 40).contentShape(.rect)
-                            }.buttonStyle(.plain)
+                    if !dark && !library.projects.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
+                            TextField("Search projects", text: $search, prompt: Text("Search projects").foregroundStyle(Color.muted)).autocorrectionDisabled().onSubmit { if !search.isEmpty { tab = .projects } }
                         }
-                        // Four in a row, and still a quarter each when there are fewer.
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .top), count: 4), spacing: 18) {
-                            ForEach(library.projects.prefix(4)) { recentCard($0) }
-                        }
+                        .font(.system(size: 14)).padding(.horizontal, 14).frame(height: 40).frame(maxWidth: 260)
+                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                    }
+                    Menu {
+                        Button("From Finder…", systemImage: "folder") { openFromFinder() }
+                        Button("From Photos…", systemImage: "photo.on.rectangle") { add(.manual) }
+                        Button("Record…", systemImage: "record.circle") { film() }
+                    } label: {
+                        Label("Import video", systemImage: "square.and.arrow.down").font(.system(size: dark ? 14 : 15, weight: .medium)).foregroundStyle(dark ? Color.brass : Color.onWalnut)
+                            .padding(.horizontal, dark ? 14 : 16).frame(height: dark ? 36 : 40)
+                            .background(dark ? .clear : Color.walnut, in: .rect(cornerRadius: dark ? 10 : 12))
+                            .overlay { if dark { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.brass, lineWidth: 1) } }.contentShape(.rect)
+                    }
+                    .flatMenu().disabled(!canStart).help("Open a video in the editor")
+                }
+                if !dark, let latest = library.projects.first {
+                    HStack(spacing: 20) { continueCard(latest); quickStart.frame(width: 300) }.frame(height: 312).padding(.top, 28)
+                } else {
+                    HStack(alignment: .top, spacing: dark ? 18 : 20) { autoCard; manualCard; trendCard }
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 28)
+                }
+                jobs.padding(.top, library.queue.isEmpty ? 0 : 24)
+                let recent = library.projects.dropFirst(dark ? 0 : 1).prefix(dark ? 8 : 6)
+                if !recent.isEmpty {
+                    HStack {
+                        Text("Recent projects").font(heading(22, dark: 20)).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { tab = .projects } label: { Text("View all").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).frame(minHeight: 40).contentShape(.rect) }
+                            .buttonStyle(.plain).accessibilityLabel("View all projects")
+                    }
+                    .padding(.top, dark ? 28 : 32).padding(.bottom, 12)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: dark ? 16 : 20, alignment: .top), count: dark ? 4 : 3), spacing: dark ? 16 : 20) {
+                        ForEach(recent) { recentCard($0) }
                     }
                 }
             }
-            .foregroundStyle(Color.ink).padding(.horizontal, 36).padding(.vertical, 30)
-            .frame(maxWidth: 1320).frame(maxWidth: .infinity)
+            .foregroundStyle(Color.ink).padding(dark ? 32 : 36)
+            .frame(maxWidth: 1112).frame(maxWidth: .infinity)
         }
         .scrollEdgeEffectHidden(true, for: .top) // it drew a strip beside the sidebar
     }
 
-    private var greeting: some View {
-        let hour = Calendar.current.component(.hour, from: .now)
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(hour < 5 ? "Good evening," : hour < 12 ? "Good morning," : hour < 18 ? "Good afternoon," : "Good evening,").font(onMac ? .system(size: 20, design: .serif).italic() : .display(.title3, .regular).italic())
-            Text("Let’s create something great.").font(onMac ? .system(size: 35, design: .serif) : .display(.title, .regular)).accessibilityAddTraits(.isHeader)
-                .fixedSize(horizontal: false, vertical: true)
-            if onMac { Text("Powerful AI tools and an editor that respects your time and your vision.").font(.system(size: 15)).foregroundStyle(Color.muted).padding(.top, 6) }
+    /// The latest project, large, to carry on with.
+    private func continueCard(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Continue working").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Button { opening = nil; path = [project.id] } label: {
+                Color.stage.overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
+                    .overlay { LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom) }
+                    .overlay(alignment: .topLeading) { badge(project).padding(12) }
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "play.fill").font(.system(size: 14)).foregroundStyle(Color(red: 0.11, green: 0.098, blue: 0.082)).frame(width: 38, height: 38).background(Color(red: 0.97, green: 0.957, blue: 0.937), in: .circle).padding(12)
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(project.title).font(.system(size: 18, weight: .medium)).lineLimit(1)
+                            Text(when(project)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.88))
+                        }
+                        .foregroundStyle(.white).padding(16)
+                    }
+                    .clipShape(.rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))
+            }
+            .buttonStyle(.plain).contextMenu { actions(project) }
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Continue \(project.title), \(clock(project.plan.length))")
         }
-        .foregroundStyle(Color.ink)
+        .padding(18).frame(maxWidth: .infinity).modifier(HomeCard())
     }
 
-    /// One way to begin: what it does, and its button. The whole card can be pressed.
+    /// The three ways to begin.
+    private var quickStart: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Quick start").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 12) {
+                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }
+                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }
+                quick("TrendFrame", "chart.line.uptrend.xyaxis", "Templates for your photos") { templates = TemplateChoice() }
+            }
+        }
+        .padding(18).frame(maxHeight: .infinity, alignment: .top).modifier(HomeCard())
+    }
+
+    private func quick(_ title: String, _ symbol: String, _ detail: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Color.brass).frame(width: 26).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .medium))
+                    Text(detail).font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.85)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.brass).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14).frame(maxHeight: .infinity).background(Color.stage.opacity(0.8), in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(!canStart).accessibilityElement(children: .combine)
+    }
+
+    private func badge(_ project: Project) -> some View {
+        Text(clock(project.plan.length)).font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(dark ? 0.6 : 0.72), in: .capsule)
+    }
+
+    private func when(_ project: Project) -> String {
+        let edited = library.edited(project)
+        let words = project.take.words.count { $0.kind == .word }
+        let ago = Date.now.timeIntervalSince(edited) < 60 ? "just now" : edited.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
+        return "Edited \(ago)" + (words == 0 ? "" : "  ·  \(words.formatted()) \(words == 1 ? "word" : "words")")
+    }
+
+    private var autoCard: some View { startCard("Auto cut", "scissors", "Takes out silences, filler words and retakes for a first draft.", "Start auto cut") { add(.auto) } }
+    private var manualCard: some View { startCard("Manual edit", "pencil", "Cut by the words or on the timeline, with every tool at hand.", "Open editor") { add(.manual) } }
+    private var trendCard: some View { startCard("TrendFrame", "chart.line.uptrend.xyaxis", "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
+
+    /// One way to begin. The whole card is the button.
     private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             VStack(alignment: .leading, spacing: 0) {
-                Group {
-                    if symbol == "trend" { TrendMark().stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)).frame(width: 33, height: 31) }
-                    else { Image(systemName: symbol).font(.system(size: 30, weight: .light)).rotationEffect(.degrees(symbol == "scissors" ? -90 : 0)).offset(x: symbol == "scissors" ? -7 : 0) }
+                Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Color.brass)
+                    .frame(width: 44, height: 44).background(dark ? .clear : Color.brassSoft, in: .circle)
+                    .overlay { if dark { Circle().strokeBorder(Color.brass, lineWidth: 1) } }.accessibilityHidden(true)
+                Text(title).font(onMac ? heading(20, dark: 18) : dark ? .title3.weight(.medium) : .display(.title3)).padding(.top, 16)
+                if !dark { Capsule().fill(Color.accentSoft).frame(width: 40, height: 2).padding(.top, 6).accessibilityHidden(true) }
+                Text(detail).font(onMac ? .system(size: 14) : .subheadline).lineSpacing(3).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true).padding(.top, dark ? 8 : 12)
+                if dark {
+                    Spacer(minLength: 16)
+                    Text(action).font(onMac ? .system(size: 14, weight: .medium) : .subheadline.weight(.medium)).foregroundStyle(Color.onWalnut)
+                        .frame(maxWidth: .infinity, minHeight: 36).background(Color.walnut, in: .rect(cornerRadius: 8))
                 }
-                .foregroundStyle(Color.gold).frame(height: 36).accessibilityHidden(true)
-                Text(title).font(onMac ? .system(size: 22, design: .serif) : .display(.title2, .regular)).padding(.top, 14)
-                Text(detail).font(onMac ? .system(size: 14.5) : .callout).lineSpacing(4).foregroundStyle(Color.ink.opacity(0.85)).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 18)
-                HStack(spacing: 12) { Text(action); Image(systemName: "arrow.right").accessibilityHidden(true) }
-                    .font(onMac ? .system(size: 16, weight: .medium) : .headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: onMac ? 40 : 46).gloss(true, in: .rect(cornerRadius: 7))
             }
             .foregroundStyle(Color.ink).multilineTextAlignment(.leading)
-            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.surface.opacity(0.6), in: .rect(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.hairline, lineWidth: 1) }
-            .contentShape(.rect)
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(HomeCard())
         }
         .buttonStyle(SinkButton()).disabled(!canStart).opacity(library.isWorking ? 0.6 : 1)
         .accessibilityElement(children: .combine)
     }
 
-    private func spoken(_ length: Double) -> String {
-        let all = Int(length.rounded())
-        return all < 60 ? "\(all)s" : all < 3600 ? "\(all / 60)m \(all % 60)s" : "\(all / 3600)h \(all % 3600 / 60)m"
+    private struct HomeCard: ViewModifier {
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.colorSchemeContrast) private var contrast
+        private var radius: Double { scheme == .dark ? 12 : 16 }
+        func body(content: Content) -> some View {
+            content.background { RoundedRectangle(cornerRadius: radius).fill(Color.surface).shadow(color: .black.opacity(scheme == .light ? 0.04 : 0), radius: 4, y: 2) }
+                .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .contentShape(.rect)
+        }
     }
 
     private func recentCard(_ project: Project) -> some View {
         Button { opening = nil; path = [project.id] } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Color.stage.aspectRatio(onMac ? 1.8 : 1.75, contentMode: .fit)
+                Color.stage.aspectRatio(16 / 9, contentMode: .fit)
                     .overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
-                    .clipped()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(project.title).font(onMac ? .system(size: 17, design: .serif) : .display(.headline, .regular)).lineLimit(1)
-                    Text("Edited \(library.edited(project).formatted(.relative(presentation: .named)))  •  \(spoken(project.plan.length))")
-                        .font(onMac ? .system(size: 12.5) : .footnote).foregroundStyle(Color.muted).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(project.exported == nil ? "Draft" : "Exported").font(.footnote.weight(.medium)).foregroundStyle(Color.brass)
-                        .padding(.horizontal, 10).frame(minHeight: 28).background(Color.chosen, in: .rect(cornerRadius: 7)).padding(.top, 6)
+                    .overlay(alignment: .bottomTrailing) {
+                        badge(project).padding(8)
+                    }
+                    .clipShape(.rect(topLeadingRadius: dark ? 8 : 12, topTrailingRadius: dark ? 8 : 12))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(project.title).font(onMac ? heading(16, dark: 15) : dark ? .headline.weight(.medium) : .display(.headline)).lineLimit(1)
+                    Text(when(project)).font(onMac ? .system(size: dark ? 12 : 13) : .footnote).foregroundStyle(Color.muted).lineLimit(1)
                 }
-                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
+                .padding(16).padding(.trailing, 28)
             }
-            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.surface).clipShape(.rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1) }.contentShape(.rect)
+            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).modifier(HomeCard())
         }
         .buttonStyle(.plain).contextMenu { actions(project) }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
         .accessibilityLabel("Open \(project.title), \(clock(project.plan.length)), \(project.exported == nil ? "draft" : "exported")")
         .overlay(alignment: .bottomTrailing) {
             Menu { actions(project) } label: {
-                Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).contentShape(.rect)
+                Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect)
             }
-            .flatMenu().padding(.trailing, 4).padding(.bottom, 6).dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
+            .flatMenu().padding(.trailing, 4).padding(.bottom, 12).dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
         }
     }
 
@@ -554,8 +672,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(spacing: 16) {
                     top.sealed()
-                    greeting.frame(maxWidth: .infinity, alignment: .leading)
-                    startCard("Auto cut (AI)", "scissors", "Add your footage and let AI remove silences, create cuts, and build a first draft.", "Start Auto Cut") { add(.auto) }.sealed()
+                    autoCard.sealed()
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         choice(.manual, "pencil.line", "Manual edit", Color.gold)
@@ -664,40 +781,18 @@ struct HomeView: View {
 
     private var batchTab: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                wide("Cut several videos", "Pick up to 10. CapAI cuts them one after another.", "bulk-cut.jpg") { add(.auto) }
-                    .disabled(library.isWorking)
-                wide("Export several cuts", "Choose cuts to save or resize together.", "bulk-export.jpg") { tab = .projects; selecting = true }
-                    .disabled(library.projects.isEmpty)
+            VStack(alignment: .leading, spacing: 20) {
+                let layout = onMac ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(spacing: 14))
+                layout {
+                    startCard("Cut several videos", "scissors", "Pick up to 10. CapAI cuts them one after another.", "Choose videos") { add(.auto) }
+                    startCard("Export several cuts", "square.and.arrow.up.on.square", "Choose cuts to save or resize together.", "Choose cuts") { tab = .projects; selecting = true }
+                        .disabled(library.projects.isEmpty)
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 jobs
             }
             .padding(20).readable(760)
         }
-    }
-
-    private func wide(_ title: String, _ detail: String, _ picture: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(.display(.title3)).dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                    Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.85))
-                }
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.right").font(.body.weight(.bold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory)
-                    .frame(width: 44, height: 44).background(Color.ivory, in: .circle).accessibilityHidden(true)
-            }
-            .foregroundStyle(.white).padding(18).frame(maxWidth: .infinity, minHeight: 216, alignment: .bottomLeading)
-            .background {
-                Color.surface.overlay { if let image = UIImage(named: picture) { Image(uiImage: image).resizable().scaledToFill() } }
-                    .overlay { LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .init(x: 0.5, y: 0.15), endPoint: .bottom) }
-                    .overlay { Color.black.opacity(textSize.isAccessibilitySize ? 0.55 : 0) }
-                    .accessibilityHidden(true)
-            }
-            .framed(24)
-            .environment(\.colorScheme, .dark)
-        }
-        .buttonStyle(.plain).accessibilityElement(children: .combine)
     }
 
     // MARK: Projects
@@ -736,7 +831,6 @@ struct HomeView: View {
     /// Search, what to show, its order, and pictures or rows, all in sight on a Mac.
     private var projectTools: some View {
         HStack(spacing: 12) {
-            searchField.frame(maxWidth: 300)
             choices(filter == "all" ? "All projects" : filter == "exported" ? "Exported" : "Not exported", "line.3.horizontal.decrease", "Show") {
                 Picker("Show", selection: $filter) { Text("All projects").tag("all"); Text("Exported").tag("exported"); Text("Not exported").tag("waiting") }
             }
@@ -789,14 +883,15 @@ struct HomeView: View {
         HStack(spacing: 12) {
             sidebarToggle
             VStack(alignment: .leading, spacing: 4) {
-                Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(.display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text(selecting ? "\(chosen.count) selected" : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
             }
             Spacer()
             if tab == .projects {
+                if !selecting && !library.projects.isEmpty { searchField.frame(maxWidth: 280) }
                 if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton() }
                 if !selecting {
-                    Button { add(.auto) } label: { Label("New project", systemImage: "plus") }.mainButton().disabled(!canStart)
+                    Button { add(.auto) } label: { Label("New cut", systemImage: "plus") }.mainButton().disabled(!canStart)
                 }
             }
         }
@@ -921,10 +1016,10 @@ struct HomeView: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if let picked {
-                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(.white)
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(Color.onWalnut)
                             .background(picked ? Color.walnut : .black.opacity(0.6), in: .circle).padding(10).accessibilityHidden(true)
                     } else if project.exported != nil {
-                        Text("Exported").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        Text("Exported").font(.caption.weight(.semibold)).foregroundStyle(Color.onWalnut)
                             .padding(.horizontal, 9).padding(.vertical, 5).background(Color.walnut, in: .rect(cornerRadius: 7)).padding(8)
                     }
                 }

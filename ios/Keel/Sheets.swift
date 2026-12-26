@@ -5,6 +5,7 @@ struct CaptionSheet: View {
     let model: EditorModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closePanel) private var closePanel
+    @Environment(\.docked) private var docked
 
     var body: some View {
         NavigationStack {
@@ -30,7 +31,7 @@ struct CaptionSheet: View {
                         choice("Position", \.place) { $0.rawValue.capitalized }
                         choice("Size", \.size) { $0.rawValue.capitalized }
                         Picker("Font", selection: Binding(get: { model.project.look.face }, set: { face in model.update { $0.look.face = face } })) { ForEach(Face.allCases) { Text($0.rawValue.capitalized).tag($0) } }
-                        choice("Highlight color, for Pop", \.accent) { $0.rawValue.capitalized }
+                        swatches
                         Stepper("Up to \(model.project.look.perLine) words at a time", value: Binding(
                             get: { model.project.look.perLine }, set: { count in model.update("line") { $0.look.perLine = count } }), in: 1...8)
                         Toggle("All capitals", isOn: Binding(get: { model.project.look.capitals }, set: { on in model.update { $0.look.capitals = on } }))
@@ -38,9 +39,27 @@ struct CaptionSheet: View {
                 }
             }.listRowBackground(Color.frost) }
             .glassForm()
+            .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { DoneItem { if let closePanel { closePanel() } else { dismiss() } } }
+            .toolbar { if !docked { DoneItem { if let closePanel { closePanel() } else { dismiss() } } } }
+        }
+    }
+
+    private var swatches: some View {
+        HStack(spacing: 4) {
+            Text("Highlight, for Pop")
+            Spacer(minLength: 0)
+            ForEach(CaptionLook.Accent.allCases) { accent in
+                let on = model.project.look.accent == accent
+                Button { model.update { $0.look.accent = accent } } label: {
+                    Circle().fill(Color(red: accent.rgb.0, green: accent.rgb.1, blue: accent.rgb.2)).frame(width: 24, height: 24)
+                        .overlay { Circle().strokeBorder(Color.hairline, lineWidth: 1) }
+                        .padding(4).overlay { if on { Circle().strokeBorder(Color.brass, lineWidth: 2) } }
+                        .frame(width: onMac ? 34 : 44, height: onMac ? 34 : 44).contentShape(.circle)
+                }
+                .buttonStyle(.plain).accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
     }
 
