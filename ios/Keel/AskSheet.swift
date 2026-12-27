@@ -37,7 +37,7 @@ struct AskSheet: View {
                             ProgressView()
                             Text("Reading your video…").foregroundStyle(Color.muted)
                             Spacer(minLength: 8)
-                            Button("Stop") { stop() }
+                            Button { stop() } label: { Text("Stop").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
                         }
                         .frame(minHeight: 44)
                     } else {

@@ -788,6 +788,8 @@ private struct TemplatePage: View {
                                     Toggle(fix.title, systemImage: fix.symbol, isOn: Binding { item.fixes.contains(fix) } set: { change(item, fix, $0) })
                                 }
                             } header: { Text("Photo").foregroundStyle(Color.muted) }
+                            // The app's gold switches can't be drawn in a menu, where they came out gray and did nothing. Here they are check marks.
+                            .toggleStyle(.automatic)
                         }
                         if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
                         if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }
