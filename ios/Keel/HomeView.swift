@@ -991,13 +991,16 @@ struct HomeView: View {
 
     private var arrangeMenu: some View {
         Menu {
-            Picker("Sort by", systemImage: "arrow.up.arrow.down", selection: $sort) {
-                Text("Newest").tag("newest"); Text("Name").tag("name"); Text("Longest").tag("longest"); Text("Largest").tag("largest")
-            }.pickerStyle(.menu)
-            Picker("Filter", systemImage: "line.3.horizontal.decrease", selection: $filter) {
-                Text("All").tag("all"); Text("Exported").tag("exported"); Text("Not exported").tag("waiting")
-            }.pickerStyle(.menu)
-            Picker("View", systemImage: "square.grid.2x2", selection: $asGrid) { Text("List").tag(false); Text("Large pictures").tag(true) }.pickerStyle(.menu)
+            Group {
+                Picker("Sort by", systemImage: "arrow.up.arrow.down", selection: $sort) {
+                    Text("Newest").tag("newest"); Text("Name").tag("name"); Text("Longest").tag("longest"); Text("Largest").tag("largest")
+                }
+                Picker("Filter", systemImage: "line.3.horizontal.decrease", selection: $filter) {
+                    Text("All").tag("all"); Text("Exported").tag("exported"); Text("Not exported").tag("waiting")
+                }
+                Picker("View", systemImage: "square.grid.2x2", selection: $asGrid) { Text("List").tag(false); Text("Large pictures").tag(true) }
+            }
+            .pickerStyle(.menu).menuChoices()
         } label: { Label("Sort, filter and view", systemImage: "line.3.horizontal.decrease") }
     }
 

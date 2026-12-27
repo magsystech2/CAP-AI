@@ -266,6 +266,9 @@ extension View {
         if onMac && compact { page.buttonStyle(.borderless).environment(\.popped, true).presentationCornerRadius(16) } else if onMac { page.buttonStyle(.borderless).environment(\.popped, true).presentationSizing(.page).presentationCornerRadius(16) } else { page }
     }
 
+    /// For switches in a menu, and for menus in a menu. The app's gold switches can't be drawn there: the choices came out gray and did nothing. The system draws check marks.
+    func menuChoices() -> some View { toggleStyle(.automatic) }
+
     /// Lets a menu keep its own drawn label instead of a Mac pop-up button.
     @ViewBuilder func flatMenu() -> some View {
         if onMac { menuStyle(.button).buttonStyle(.plain).hoverGlow(10).menuIndicator(.hidden) } else { self }
