@@ -430,7 +430,7 @@ private struct TemplateViewer: View {
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .onGeometryChange(for: CGFloat.self) { min($0.size.width, ($0.size.height + $0.safeAreaInsets.top) * 9 / 16) } action: { across = $0 }
         .background(Color.black.ignoresSafeArea())
-        // Keeps the counter readable over a bright picture.
+        // Keeps the clock and the Back button readable over a bright picture.
         .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
         .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
         .overlay {
@@ -442,8 +442,6 @@ private struct TemplateViewer: View {
         // Two fingers on a trackpad.
         .gesture(ScrollSwipe(moved: follow) { settle($0, thrown: $1, enough: 120) })
         .navigationBarTitleDisplayMode(.inline)
-        // In the corner: most pictures have their title in the middle.
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: .capsule) }.sharedBackgroundVisibility(.hidden) }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: now)
@@ -459,7 +457,8 @@ private struct TemplateViewer: View {
             HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(now.title).font(.display(.title))
-                Text("\(now.count), \(now.seconds) seconds").font(.subheadline).opacity(0.9)
+                // Which one it is stays down here: in the top corner it covered the titles in some pictures.
+                Text("\(now.count), \(now.seconds) seconds\(all.count > 1 ? " · \(place) of \(all.count)" : "")").font(.subheadline).monospacedDigit().opacity(0.9)
             }
             .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
             .accessibilityElement(children: .combine)
