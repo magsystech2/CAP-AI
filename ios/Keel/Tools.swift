@@ -64,7 +64,7 @@ struct SceneSheet: View {
             Section {
                 ForEach(model.project.scenes) { scene in row(scene) }
                     .onMove { from, to in model.update { $0.moveScenes(from, to: to) } }
-            } footer: { Text("Hold and drag to reorder. Tap a scene to trim it. To split one, hold a word in the transcript.") }
+            } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, hold a word in the transcript.") }
             Section {
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     HStack {
@@ -330,13 +330,14 @@ struct SoundSheet: View {
     var body: some View {
         ToolSheet(title: "Sound") {
             Section {
+                NavigationLink { MusicList(model: model) } label: { Label("Music", systemImage: "music.note") }.disabled(recorder != nil)
                 NavigationLink { EffectList(model: model) } label: { Label("Sound effects", systemImage: "waveform") }.disabled(recorder != nil)
-                Button("Add music from Files", systemImage: "music.note") { choosing = true }.disabled(recorder != nil)
+                Button("Add music from Files", systemImage: "folder") { choosing = true }.disabled(recorder != nil)
                 Button(recorder == nil ? "Record a voiceover" : "Stop recording", systemImage: recorder == nil ? "mic" : "stop.circle.fill") {
                     if recorder == nil { Task { await record() } } else { finish() }
                 }
                 .tint(recorder == nil ? Color.brass : .red)
-            } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. Only use music you have the rights to post.") }
+            } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. From Files, only use music you have the rights to post.") }
             if model.project.template != nil {
                 Section { Toggle("Play the sound of your videos", isOn: Binding(get: { model.project.mutesClips != true }, set: { on in model.update { $0.mutesClips = !on } })) }
             }
@@ -411,6 +412,74 @@ struct SoundSheet: View {
     }
 }
 
+/// A sound to hear, and a button to add it. With very large text the button goes under the name.
+private struct SoundRow: View {
+    let name: String
+    var mood: String?
+    var plays = false
+    let action: String
+    let hear: () -> Void
+    let act: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let big = textSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        layout {
+            Button(action: hear) {
+                if big { HStack(alignment: .firstTextBaseline, spacing: 12) { icon; words } } else { Label { words } icon: { icon } }
+            }
+            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+            .accessibilityLabel("\(plays ? "Stop" : "Play") \(name)").accessibilityValue(mood ?? "")
+            Button(action: act) { Text(action).fontWeight(.medium).frame(minWidth: 72, minHeight: 44, alignment: big ? .leading : .trailing).contentShape(.rect) }
+                .accessibilityLabel("\(action) \(name)")
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var icon: some View { Image(systemName: plays ? "stop.circle.fill" : "play.circle") }
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name)
+            if let mood { Text(mood).font(.caption).foregroundStyle(Color.muted) }
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
+/// LineCut's own tunes, to hear and to put under the video.
+struct MusicList: View {
+    let model: EditorModel
+    @State private var player = TunePlayer()
+    @State private var failed = false
+
+    private var chosen: String? { model.project.sounds.first(where: \.isTune)?.file }
+
+    var body: some View {
+        List { Group {
+            Section {
+                ForEach(Tune.allCases) { tune in
+                    let isOn = chosen == Sound.tunePrefix + tune.rawValue + ".m4a", plays = player.playing == tune
+                    SoundRow(name: tune.name, mood: tune.mood, plays: plays, action: isOn ? "Remove" : "Add") {
+                        if plays { player.stop() } else { player.play(tune) }
+                    } act: { choose(isOn ? nil : tune) }
+                }
+            } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.") }
+        }.listRowBackground(Color.surface) }
+        .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.pause() }
+        .onDisappear { player.stop() }
+    }
+
+    private func choose(_ tune: Tune?) {
+        guard let tune else { model.update { $0.setTune(nil) }; return }
+        // Quiet under someone talking, and louder where there is only a picture.
+        let volume = model.project.template == nil ? 0.15 : model.project.mutesClips == true ? 1 : 0.3
+        var changed = model.project
+        do { try tune.add(to: &changed, in: model.file(""), volume: volume); model.update { $0.sounds = changed.sounds }; failed = false } catch { failed = true }
+    }
+}
+
 struct EffectList: View {
     let model: EditorModel
     @State private var player: AVAudioPlayer?
@@ -420,15 +489,9 @@ struct EffectList: View {
         List { Group {
             Section {
                 ForEach(Effect.allCases) { effect in
-                    HStack {
-                        Button(effect.rawValue.capitalized, systemImage: "play.circle") { hear(effect) }
-                            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(.rect)
-                        Button(added == effect ? "Added" : "Add") { add(effect) }
-                            .fontWeight(.medium).frame(minWidth: 60, minHeight: 44).accessibilityLabel("Add \(effect.rawValue)")
-                    }
-                    .buttonStyle(.borderless)
+                    SoundRow(name: effect.rawValue.capitalized, action: added == effect ? "Added" : "Add") { hear(effect) } act: { add(effect) }
                 }
-            } footer: { Text("Tap a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
+            } footer: { Text("\(onMac ? "Click" : "Tap") a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
         }.listRowBackground(Color.surface) }
         .navigationTitle("Sound effects").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }

@@ -94,7 +94,7 @@ struct TemplateItem: Identifiable, Sendable {
 /// Which template to open. None shows them all.
 struct TemplateChoice: Identifiable { let id = UUID(); var template: Template? }
 
-struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false; var grain = false; var light = false }
+struct TemplateOrder { var template: Template; var texts: [String]; var items: [TemplateItem]; var sound: Bool; var title: String? = nil; var wide = false; var grain = false; var light = false; var tune: Tune? = nil }
 
 struct TemplatesSheet: View {
     /// Makes the project, then opens it or saves it to Photos.
@@ -177,7 +177,7 @@ struct TemplatesSheet: View {
             let layout = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
                 HStack(spacing: 14) {
-                    Image(systemName: "sun.horizon").font(.title3).foregroundStyle(Color.brass).frame(width: 48, height: 48).overlay { Circle().strokeBorder(Color.brass, lineWidth: 1) }.accessibilityHidden(true)
+                    Image(systemName: "sun.horizon").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.brass).frame(width: 48, height: 48).overlay { Circle().strokeBorder(Color.brass, lineWidth: 1) }.accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("From this week").font(.display(wide ? .title : .title3)).foregroundStyle(Color.ink)
                         Text("A video from your latest photos").font(.subheadline).foregroundStyle(Color.muted)
@@ -237,7 +237,7 @@ struct TemplatesSheet: View {
                 Spacer(minLength: 110)
                 // Its own words already say it, right where this line would be.
                 if template != .threeWords { Text(template.detail).font(large ? .subheadline : .footnote).lineLimit(textSize.isAccessibilitySize ? nil : 3).frame(maxWidth: 300, alignment: .leading) }
-                Image(systemName: "arrow.right").font(.subheadline.weight(.semibold)).frame(width: 36, height: 36).overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }.padding(.top, 8).accessibilityHidden(true)
+                Image(systemName: "arrow.right").font(.subheadline.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: 36, height: 36).overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }.padding(.top, 8).accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading).padding(16)
             .frame(maxWidth: .infinity, minHeight: onMac ? 300 : large ? 230 : 280, alignment: .leading)
@@ -371,7 +371,7 @@ private struct TemplateViewer: View {
     private func turn(_ step: Int, _ symbol: String, _ label: String) -> some View {
         let ends = !all.indices.contains(place - 1 + step)
         return Button { go(step) } label: {
-            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(.white).frame(width: 52, height: 52)
+            Image(systemName: symbol).font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(.white).frame(width: 52, height: 52)
                 .glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
         }
         .quietButton().keyTag(step < 0 ? "←" : "→", .foot).disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
@@ -439,7 +439,7 @@ private struct TemplateViewer: View {
         // Two fingers on a trackpad.
         .gesture(ScrollSwipe(moved: follow) { settle($0, thrown: $1, enough: 120) })
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).shadow(radius: 3) } }
+        .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: .capsule) } }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: now)
@@ -615,6 +615,8 @@ private struct TemplatePage: View {
     @State private var previewing = false
     @State private var grain = false
     @State private var light = false
+    @State private var tune: Tune?
+    @State private var player = TunePlayer()
     @State private var finished: UIImage?
     @State private var previousOrder: [UUID]?
     @State private var handedOver = false
@@ -633,7 +635,7 @@ private struct TemplatePage: View {
     }
 
     private var spots: Int { template.room(texts) }
-    private var order: TemplateOrder { TemplateOrder(template: template, texts: texts, items: items, sound: sound, grain: grain, light: light) }
+    private var order: TemplateOrder { TemplateOrder(template: template, texts: texts, items: items, sound: sound, grain: grain, light: light, tune: tune) }
 
     var body: some View {
         Form { Group {
@@ -646,7 +648,7 @@ private struct TemplatePage: View {
                             arrange()
                         }.disabled(loading != nil || fixing != nil)
                     }
-                    Button("Preview with my media", systemImage: "play.rectangle") { previewing = true }
+                    Button("Preview with my media", systemImage: "play.rectangle") { player.stop(); previewing = true }
                         .disabled(loading != nil || fixing != nil)
                 }
                 PhotosPicker(selection: $picks, maxSelectionCount: (template == .bigWords ? 10 : spots) + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
@@ -677,8 +679,16 @@ private struct TemplatePage: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
             } header: { Text("Finish") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.") }
             if items.contains(where: { !$0.isPhoto }) {
-                Section { Toggle("Keep the sound of your videos", isOn: $sound) } footer: { Text("You can add your own music in the editor.") }
+                Section { Toggle("Keep the sound of your videos", isOn: $sound) }
             }
+            Section {
+                Picker(selection: $tune) {
+                    Text("None").tag(Tune?.none)
+                    ForEach(Tune.allCases) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
+                } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
+                .pickerStyle(.menu).frame(minHeight: 32)
+                .onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
+            } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.") }
         }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .scrollDismissesKeyboard(.interactively)
@@ -689,6 +699,7 @@ private struct TemplatePage: View {
         .safeAreaInset(edge: .bottom) {
             Button {
                 handedOver = true
+                player.stop()
                 make(order)
             } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
@@ -701,6 +712,7 @@ private struct TemplatePage: View {
         .onAppear { if !first.isEmpty { load(first); first = [] } }
         .alert("Couldn't change this photo", isPresented: $fixFailed) { Button("OK", role: .cancel) {} } message: { Text("The photo is as it was. Try again, or use another photo.") }
         .onDisappear {
+            player.stop()
             if !handedOver { loading?.cancel(); clear() }
             Task { await PhotoFix.finish() }
         }
@@ -753,7 +765,7 @@ private struct TemplatePage: View {
         if template == .oneDay { text += " They go in the order they were taken." }
         if template == .beforeAfter { text += " The older one goes first." }
         if template == .peopleFirst { text += " Photos with faces go first." }
-        if items.contains(where: \.isPhoto) { text += " Tap a photo to restore it, change its look or move it." } else if items.count > 1 { text += " Tap a video to move or remove it." }
+        if items.contains(where: \.isPhoto) { text += " \(onMac ? "Click" : "Tap") a photo to restore it, change its look or move it." } else if items.count > 1 { text += " \(onMac ? "Click" : "Tap") a video to move or remove it." }
         if items.count > 1, template != .beforeAfter { text += " Pick for me matches framing and clip length." }
         if missing > 0 { text += " \(missing) couldn't be opened." }
         return text

@@ -344,6 +344,8 @@ final class Library {
         guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound, wide: order.wide) else { throw MediaError.unreadable }
         if order.grain { project.finish.grain = true }
         if order.light { project.finish.light = true }
+        // Under the sound of the videos when that stays, else on its own.
+        if let tune = order.tune { try tune.add(to: &project, in: home, volume: order.sound ? 0.3 : 1) }
         try Task.checkCancellation()
         return project
     }

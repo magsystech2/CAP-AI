@@ -90,6 +90,19 @@ public struct Sound: Codable, Identifiable, Equatable, Sendable {
     public init(kind: Kind, title: String, file: String, volume: Double, start: Double = 0) {
         self.kind = kind; self.title = title; self.file = file; self.volume = volume; self.start = start
     }
+    /// The files of the app's own tunes start with this.
+    public static let tunePrefix = "tune-"
+    public var isTune: Bool { kind == .music && file.hasPrefix(Self.tunePrefix) }
+}
+
+public extension Project {
+    /// One of the app's own tunes plays at a time. A new one takes the place and the volume of the last. Nil takes it off.
+    mutating func setTune(_ tune: Sound?) {
+        guard var tune else { sounds.removeAll(where: \.isTune); return }
+        guard let old = sounds.firstIndex(where: \.isTune) else { sounds.append(tune); return }
+        tune.volume = sounds[old].volume
+        sounds[old] = tune
+    }
 }
 
 public struct Finish: Codable, Equatable, Sendable {
