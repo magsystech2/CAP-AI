@@ -460,19 +460,22 @@ struct MusicList: View {
 
     var body: some View {
         List { Group {
-            Section {
-                ForEach(Tune.allCases) { tune in
-                    let isOn = chosen == Sound.tunePrefix + tune.rawValue + ".m4a", plays = player.playing == tune
-                    SoundRow(name: tune.name, mood: tune.mood, plays: plays, action: isOn ? "Remove" : "Add") {
-                        if plays { player.stop() } else { player.play(tune) }
-                    } act: { choose(isOn ? nil : tune) }
-                }
-            } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.").foregroundStyle(Color.muted) }
+            Section { rows(Tune.everyday) }
+            Section { rows(Tune.southIndian) } header: { Text("South Indian").foregroundStyle(Color.muted) } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         .glassForm()
         .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }
         .onDisappear { player.stop() }
+    }
+
+    private func rows(_ tunes: [Tune]) -> some View {
+        ForEach(tunes) { tune in
+            let isOn = chosen == Sound.tunePrefix + tune.rawValue + ".m4a", plays = player.playing == tune
+            SoundRow(name: tune.name, mood: tune.mood, plays: plays, action: isOn ? "Remove" : "Add") {
+                if plays { player.stop() } else { player.play(tune) }
+            } act: { choose(isOn ? nil : tune) }
+        }
     }
 
     private func choose(_ tune: Tune?) {
