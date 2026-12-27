@@ -663,7 +663,7 @@ private struct TemplatePage: View {
                     .frame(minHeight: 32)
                 }
                 .disabled(loading != nil || fixing != nil)
-            } header: { Text("Photos and videos") } footer: { Text(count).foregroundStyle(Color.muted) }
+            } header: { Text("Photos and videos").foregroundStyle(Color.muted) } footer: { Text(count).foregroundStyle(Color.muted) }
             Section {
                 ForEach(template.lines.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 2) {
@@ -672,7 +672,7 @@ private struct TemplatePage: View {
                     }
                     .accessibilityElement(children: .contain)
                 }
-            } header: { Text("Words") } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.").foregroundStyle(Color.muted) }
+            } header: { Text("Words").foregroundStyle(Color.muted) } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.").foregroundStyle(Color.muted) }
             Section {
                 VStack(spacing: 16) {
                     Color.stage.aspectRatio(16 / 11, contentMode: .fit)
@@ -681,7 +681,7 @@ private struct TemplatePage: View {
                     HStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-            } header: { Text("Finish") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.").foregroundStyle(Color.muted) }
+            } header: { Text("Finish").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.").foregroundStyle(Color.muted) }
             if items.contains(where: { !$0.isPhoto }) {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) }
             }
@@ -781,11 +781,11 @@ private struct TemplatePage: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Menu {
                         if item.isPhoto {
-                            Section("Photo") {
+                            Section {
                                 ForEach(PhotoFix.allCases.filter { $0 != .colorize || item.canColorize }, id: \.self) { fix in
                                     Toggle(fix.title, systemImage: fix.symbol, isOn: Binding { item.fixes.contains(fix) } set: { change(item, fix, $0) })
                                 }
-                            }
+                            } header: { Text("Photo").foregroundStyle(Color.muted) }
                         }
                         if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
                         if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }

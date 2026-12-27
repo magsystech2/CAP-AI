@@ -305,7 +305,7 @@ struct AllToolsSheet: View {
                 Button { run(tool, nil) } label: { Label("New video", systemImage: "plus.circle.fill").font(.headline).frame(minHeight: 44) }.disabled(library.isWorking)
             } footer: { Text(tool.detail).foregroundStyle(Color.muted) }
             if !library.projects.isEmpty {
-                Section("Your projects") {
+                Section {
                     ForEach(library.projects) { project in
                         Button { run(tool, project) } label: {
                             HStack(spacing: 14) {
@@ -320,7 +320,7 @@ struct AllToolsSheet: View {
                             .contentShape(.rect)
                         }
                     }
-                }
+                } header: { Text("Your projects").foregroundStyle(Color.muted) }
             }
         }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle(tool.title).navigationBarTitleDisplayMode(.inline)

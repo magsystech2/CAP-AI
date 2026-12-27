@@ -125,7 +125,7 @@ struct CreatorProfiles: View {
     private var kits: [BrandPreset] { CreatorDefaults.read(data) }
     var body: some View {
         Form { Group {
-            Section("Save this edit as a profile") {
+            Section {
                 TextField("Profile name", text: $name)
                 TextField("Optional opening handle", text: $handle)
                 PhotosPicker(selection: $logoItem, matching: .images) {
@@ -147,7 +147,7 @@ struct CreatorProfiles: View {
                     } else { try? FileManager.default.removeItem(at: url) }
                 }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (logoItem != nil && png == nil))
                 Text("Stores captions, framing, color, speed, audio settings and pacing. No clips or transcript are stored.").font(.caption)
-            }
+            } header: { Text("Save this edit as a profile").foregroundStyle(Color.muted) }
             if !status.isEmpty { Text(status) }
             ForEach(kits) { kit in
                 Section(kit.name) {
@@ -218,13 +218,13 @@ struct MembershipSection: View {
     }
     var body: some View {
         if let privacy = link("CapAIPrivacyURL"), let terms = link("CapAITermsURL") {
-            Section("Account") {
+            Section {
                 Link("Privacy policy", destination: privacy)
                 Link("Terms of use", destination: terms)
                 if let group = setting("CapAISubscriptionGroup") {
                     NavigationLink("Membership") { MembershipView(group: group, privacy: privacy, terms: terms) }
                 }
-            }
+            } header: { Text("Account").foregroundStyle(Color.muted) }
         }
     }
 }

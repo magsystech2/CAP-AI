@@ -91,9 +91,9 @@ struct BatchStudio: View {
         if !waiting.isEmpty {
             Section {
                 ForEach(waiting) { project in ReviewRow(project: project) { dismiss(); library.wantsReview = project.id }.listRowInsets(EdgeInsets()) }
-            } header: { Text("Review first") } footer: { Text("These are left out until you have looked at what LineCut cut.").foregroundStyle(Color.muted) }
+            } header: { Text("Review first").foregroundStyle(Color.muted) } footer: { Text("These are left out until you have looked at what LineCut cut.").foregroundStyle(Color.muted) }
         }
-        Section("Split each project") {
+        Section {
             Picker("Split", selection: $mode) {
                 ForEach(Split.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
@@ -106,8 +106,8 @@ struct BatchStudio: View {
                     }
                 }
             }
-        }
-        Section("Apply to all") {
+        } header: { Text("Split each project").foregroundStyle(Color.muted) }
+        Section {
             Picker("Frame", selection: $format) {
                 ForEach(OutputView.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -119,8 +119,8 @@ struct BatchStudio: View {
                 Toggle("Match captions and color to “\(first.title)”", isOn: $matchStyle)
             }
             Text("Applies to exported copies only. Each project keeps its own cuts and audio.").font(.footnote)
-        }
-        Section("Output plan") {
+        } header: { Text("Apply to all").foregroundStyle(Color.muted) }
+        Section {
             ForEach(outputs, id: \.project.id) { item in
                 if item.names.isEmpty {
                     Text("\(item.project.title) needs 1–120 files of at least 0.1 seconds each. Adjust the split.").foregroundStyle(.red)
@@ -134,7 +134,7 @@ struct BatchStudio: View {
                     }
                 }
             }
-        }
+        } header: { Text("Output plan").foregroundStyle(Color.muted) }
         Section {
             Button {
                 jobs = outputs
@@ -150,7 +150,7 @@ struct BatchStudio: View {
     @ViewBuilder private var queue: some View {
         let ready = files
         let total = jobs.reduce(0) { $0 + $1.names.count }
-        Section("\(ready.count) of \(total) files ready") {
+        Section {
             if task != nil {
                 if let current = jobs.first(where: { $0.project.id == active }) {
                     ProgressView(value: progress) {
@@ -176,7 +176,7 @@ struct BatchStudio: View {
                     Button("Change settings") { jobs = []; errors = [:] }
                 }
             }
-        }
+        } header: { Text("\(ready.count) of \(total) files ready").foregroundStyle(Color.muted) }
         ForEach(jobs, id: \.project.id) { job in
             let id = job.project.id
             Section(job.project.title) {

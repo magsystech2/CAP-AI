@@ -41,19 +41,19 @@ struct OutputView: View {
         NavigationStack {
             Form { Group {
                 if !files.isEmpty {
-                    Section("Ready to share") {
+                    Section {
                         ShareLink(items: files, preview: { url in
                             SharePreview(url.lastPathComponent, image: Image(systemName: "film"))
                         }) { Label("Share all or save to Files", systemImage: "square.and.arrow.up") }
                         ForEach(files, id: \.self) { url in ShareLink(item: url, subject: Text(url.lastPathComponent)) { Text(url.lastPathComponent) } }
-                    }
+                    } header: { Text("Ready to share").foregroundStyle(Color.muted) }
                     Text("Save your files before closing. Temporary copies are removed when you leave.")
                 } else if task != nil {
-                    Section("Preparing files") {
+                    Section {
                         ProgressView(value: progress).accessibilityLabel("Export progress")
                             .saysOnReturn { "Still preparing your files, \(Int(progress * 100)) percent" }
                         Button("Cancel", role: .cancel) { task?.cancel() }
-                    }
+                    } header: { Text("Preparing files").foregroundStyle(Color.muted) }
                 } else {
                     options
                 }
@@ -71,7 +71,7 @@ struct OutputView: View {
 
     @ViewBuilder private var options: some View {
         let ranges = split.ranges(duration: model.cutLength)
-        Section("Edited cut · " + clock(model.cutLength)) {
+        Section {
             Picker("Frame", selection: $format) {
                 ForEach(Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -81,8 +81,8 @@ struct OutputView: View {
                 Text("Up to 1080p").tag(1080)
             }
             Text("About " + estimate + ". The real size can differ.").font(.footnote).foregroundStyle(Color.muted)
-        }
-        Section("Split") {
+        } header: { Text("Edited cut · " + clock(model.cutLength)).foregroundStyle(Color.muted) }
+        Section {
             Picker("Output", selection: $mode) {
                 ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -96,7 +96,7 @@ struct OutputView: View {
                     Button("Remove " + clock(time), role: .destructive) { markers.removeAll { $0 == time } }
                 }
             }
-        }
+        } header: { Text("Split").foregroundStyle(Color.muted) }
         Section {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")

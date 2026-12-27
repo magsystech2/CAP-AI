@@ -62,11 +62,11 @@ struct AskSheet: View {
 
     @ViewBuilder private var suggestions: some View {
         if applied, model.canUndo { Section { Button("Undo", systemImage: "arrow.uturn.backward") { model.undo(); applied = false } } }
-        Section("Try") {
+        Section {
             ForEach(Self.examples, id: \.self) { example in
                 Button { request = example; ask() } label: { Label(example, systemImage: "sparkles").foregroundStyle(Color.ink) }
             }
-        }
+        } header: { Text("Try").foregroundStyle(Color.muted) }
     }
 
     @ViewBuilder private func results(_ answer: Assistant.Answer) -> some View {
@@ -79,7 +79,7 @@ struct AskSheet: View {
                 }
                 .disabled(next == nil)
                 Button("Discard", role: .cancel) { self.answer = nil }.frame(maxWidth: .infinity, minHeight: 36)
-            } header: { Text("Changes") } footer: {
+            } header: { Text("Changes").foregroundStyle(Color.muted) } footer: {
                 Group {
                     if let next { Text("The video goes from \(clock(model.cutLength)) to \(clock(next.plan.length)). You can undo it.") }
                     else if !chosen.isEmpty { Text("Together these would leave nothing to play. Turn one off.") }
@@ -88,7 +88,7 @@ struct AskSheet: View {
             }
         }
         if !answer.notes.isEmpty {
-            Section("Good to know") { ForEach(answer.notes, id: \.self) { Label($0, systemImage: "info.circle").foregroundStyle(Color.ink) } }
+            Section { ForEach(answer.notes, id: \.self) { Label($0, systemImage: "info.circle").foregroundStyle(Color.ink) } } header: { Text("Good to know").foregroundStyle(Color.muted) }
         }
     }
 

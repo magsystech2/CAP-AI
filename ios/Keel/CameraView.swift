@@ -694,14 +694,14 @@ struct CameraSettings: View {
                     LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60 || duo) }
                         label: { Label("Frame rate", systemImage: "speedometer") }
                     Toggle(isOn: $steady) { Label("Stabilization", systemImage: "gyroscope") }
-                } header: { Text("Video") } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.").foregroundStyle(Color.muted) }
-                Section("Sound") {
+                } header: { Text("Video").foregroundStyle(Color.muted) } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.").foregroundStyle(Color.muted) }
+                Section {
                     Picker(selection: $mic) {
                         Text("Automatic").tag("")
                         ForEach(mics) { Text($0.name).tag($0.id) }
                         if !mic.isEmpty, !mics.contains(where: { $0.id == mic }) { Text("Not connected").tag(mic) }
                     } label: { Label("Microphone", systemImage: "mic") }
-                }
+                } header: { Text("Sound").foregroundStyle(Color.muted) }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
                     footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
             }.listRowBackground(Color.surface) }

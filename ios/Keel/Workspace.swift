@@ -92,7 +92,7 @@ struct ArrangeView: View {
                         .font(.subheadline).foregroundStyle(Color.muted)
                 }
                 .listRowBackground(Color.surface)
-                Section("Drag to reorder") {
+                Section {
                     ForEach(clips) { clip in
                         HStack(spacing: 14) {
                             Color.hairline.frame(width: 54, height: 72)
@@ -115,7 +115,7 @@ struct ArrangeView: View {
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
                     }
                     .quietButton()
-                }
+                } header: { Text("Drag to reorder").foregroundStyle(Color.muted) }
                 .listRowBackground(Color.surface)
             }
             .environment(\.editMode, .constant(.active))
@@ -257,7 +257,7 @@ struct PreferencesView: View {
                 }
                 Toggle("Camera grid", isOn: $grid)
                 if onMac { LanguagePicker(language: $language).pickerStyle(.menu) } else {
-                    NavigationLink { LanguagePage(language: $language) } label: { LabeledContent("Language you speak", value: LanguagePicker.name(language)) }
+                    NavigationLink { LanguagePage(language: $language) } label: { LabeledContent("Language you speak") { Text(LanguagePicker.name(language)).foregroundStyle(Color.muted) } }
                 }
                 Button("Replay introduction", action: replay)
             } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
