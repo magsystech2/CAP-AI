@@ -688,7 +688,8 @@ private struct TemplatePage: View {
             Section {
                 Picker(selection: $tune) {
                     Text("None").tag(Tune?.none)
-                    ForEach(Tune.allCases) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
+                    ForEach(Tune.everyday) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
+                    Section("South Indian") { ForEach(Tune.southIndian) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) } }
                 } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
                 .pickerStyle(.menu).frame(minHeight: 32)
                 .onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
