@@ -91,7 +91,7 @@ struct Timeline: View {
             .contentShape(.rect)
             .gesture(scrub(box.size.width))
         }
-        .frame(height: 24).clipped().accessibilityHidden(true)
+        .frame(height: 24).clipped().dynamicTypeSize(...DynamicTypeSize.xLarge).accessibilityHidden(true)
     }
 
     private var track: some View {
@@ -134,6 +134,7 @@ struct Timeline: View {
             .onChange(of: fit) { show(box.size.width, atMost: 240) }
         }
         .frame(height: film + 2 + (model.showsCut || tall ? step * Double(rows) + (tall ? 10 : 0) : 0))
+        .dynamicTypeSize(...(tall ? DynamicTypeSize.accessibility1 : .xLarge)) // the lanes keep their height
         .task(id: model.project.clips.map(\.file)) {
             for clip in model.project.clips where peaks[clip.file] == nil {
                 guard !Task.isCancelled else { return }

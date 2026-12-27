@@ -82,7 +82,7 @@ struct LookButton: View {
     var body: some View {
         Button { withAnimation(still ? nil : .easeInOut(duration: 0.3)) { look = scheme == .dark ? .light : .dark } } label: {
             let icon = Image(systemName: scheme == .dark ? "sun.max" : "moon").contentTransition(.symbolEffect(.replace))
-            if bare { icon } else { icon.font(.body.weight(.medium)).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) }
+            if bare { icon } else { icon.font(.body.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) }
         }
         .accessibilityLabel(scheme == .dark ? "Use the light look" : "Use the dark look").help(scheme == .dark ? "Light" : "Dark")
     }

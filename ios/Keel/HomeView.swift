@@ -1209,7 +1209,7 @@ struct HomeView: View {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label(chosen.isEmpty ? "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
+                Label(chosen.isEmpty ? onMac ? "Click the videos you want" : "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
             }
             .mainButton().keyTag("⌘E")
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }

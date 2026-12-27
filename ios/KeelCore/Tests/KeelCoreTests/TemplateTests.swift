@@ -228,6 +228,23 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     }
 }
 
+/// The curl of a script "j" reaches past the room the font asks for. It was cut off, with a stray dot left beside it.
+@Test(arguments: ["just a quiet", "just another", "jolly", "golf"]) func scriptLettersKeepTheirCurls(_ text: String) throws {
+    let lines = Template.storyText.lines, photo = SourceInfo(duration: 9, width: 1080, height: 1440, fps: 30)
+    let media = Template.storyText.slots(lines.map(\.text)).indices.map { Template.Media(file: "\($0).mp4", info: photo) }
+    var word = try #require(Template.storyText.make(lines.map(\.text), media: media, sound: false)?.overlays.first { $0.face == .script })
+    word.text = text; word.motion = .none
+    word.size = Template.fit(text, lines[1])
+    let size = CGSize(width: 1080, height: 1920), picture = try #require(CaptionPainter().image(word, size: size)), wide = Int(picture.extent.width), tall = Int(picture.extent.height)
+    var pixels = [UInt8](repeating: 0, count: wide * tall * 4)
+    CIContext().render(picture, toBitmap: &pixels, rowBytes: wide * 4, bounds: picture.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+    func ink(_ x: Int) -> Int { (0..<tall).count { pixels[($0 * wide + x) * 4] > 90 } }
+    #expect(ink(0) == 0 && ink(wide - 1) == 0, "a letter is cut off at the side")
+    // The letters themselves stay inside the video.
+    let used = (0..<wide).filter { ink($0) > 0 }, left = picture.extent.minX + Double(used.first ?? 0), right = picture.extent.minX + Double(used.last ?? 0)
+    #expect(left >= 8 && right <= size.width - 8, "a letter leaves the picture: \(left) to \(right)")
+}
+
 /// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder PHOTOS=/folder/of/00.jpg... swift test --filter makeSamples
 @Test(.enabled(if: ProcessInfo.processInfo.environment["SAMPLES"] != nil), arguments: Template.allCases) func makeSamples(_ template: Template) async throws {
     let out = URL(filePath: ProcessInfo.processInfo.environment["SAMPLES"]!), folder = try workspace()

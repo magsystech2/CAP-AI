@@ -742,7 +742,7 @@ struct EditorView: View {
             screen
                 .overlay {
                     if !model.isPlaying && model.placing == nil && model.problem == nil && model.length > 0 {
-                        Image(systemName: "play.fill").font(tiny && !byHand ? .footnote : .title2).foregroundStyle(.white)
+                        Image(systemName: "play.fill").font(tiny && !byHand ? .footnote : .title2).dynamicTypeSize(...DynamicTypeSize.xLarge).foregroundStyle(.white)
                             .frame(width: tiny && !byHand ? 36 : 60, height: tiny && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
                             .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }.allowsHitTesting(false).accessibilityHidden(true)
                     }
@@ -824,8 +824,8 @@ struct EditorView: View {
     }
 
     @ViewBuilder private var handHint: some View {
-        if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to change the words, or Scenes to reorder the pictures." : "Slide the film to a spot, then tap Split.")
-            .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 6)
+        if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to edit words, or Scenes to move pictures." : "Slide the film to a spot, then tap Split.")
+            .font(.footnote).fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 6)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
     }
 
@@ -996,7 +996,7 @@ struct EditorView: View {
                 }
             }
             Spacer(minLength: 0)
-            if model.pass == nil { tightness { Image(systemName: "arrow.right.and.line.vertical.and.arrow.left").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle) }.help("How short the pauses get") }
+            if model.pass == nil { tightness { Image(systemName: "arrow.right.and.line.vertical.and.arrow.left").font(.subheadline.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle) }.help("How short the pauses get") }
             if !removed.isEmpty {
                 Menu {
                     ForEach(removed, id: \.reason) { item in

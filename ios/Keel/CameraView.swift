@@ -425,7 +425,7 @@ struct CameraView: View {
                 } else {
                     Button { finish() } label: {
                         VStack(spacing: 3) {
-                            Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle)
+                            Image(systemName: "checkmark").font(.title3.bold()).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle)
                             Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                         }
                     }.keyTag("Return", .above)
