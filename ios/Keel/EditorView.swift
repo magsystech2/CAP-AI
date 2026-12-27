@@ -112,17 +112,17 @@ struct EditorView: View {
             Button("Use the words") { model.answer(useNewWords: true) }
             Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
         } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
-        .alert(model.library.unfinished == .recording ? "Stop recording?" : "Stop adding the video?", isPresented: Binding(get: { model.library.leaving != nil }, set: { if !$0 { model.library.leaving = nil } }), presenting: model.library.leaving) { next in
+        .popup { $0.alert(model.library.unfinished == .recording ? "Stop recording?" : "Stop adding the video?", isPresented: Binding(get: { model.library.leaving != nil }, set: { if !$0 { model.library.leaving = nil } }), presenting: model.library.leaving) { next in
             if model.library.unfinished == .recording {
-                Button("Stop and keep it") { next() }
+                Button("Stop and keep it") { next() }.keyboardShortcut(.defaultAction)
                 Button("Keep recording", role: .cancel) {}
             } else {
                 Button("Stop adding", role: .destructive) { next() }
-                Button("Stay here", role: .cancel) {}
+                Button("Stay here", role: .cancel) {}.keyboardShortcut(.defaultAction)
             }
-        } message: { _ in Text(model.library.unfinished == .recording ? "What you've said so far stays in the project." : "LineCut is still reading it. If you leave now, it won't be added.") }
-        .alert("The video wasn't added", isPresented: Binding(get: { model.addingNote != nil && tool != .scenes }, set: { if !$0 { model.addingNote = nil } })) { Button("OK") {} } message: { Text(model.addingNote ?? "") }
-        .alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {} } message: { Text(model.readingNote ?? "") }
+        } message: { _ in Text(model.library.unfinished == .recording ? "What you've said so far stays in the project." : "LineCut is still reading it. If you leave now, it won't be added.") } }
+        .popup { $0.alert("The video wasn't added", isPresented: Binding(get: { model.addingNote != nil && tool != .scenes }, set: { if !$0 { model.addingNote = nil } })) { Button("OK") {}.keyboardShortcut(.defaultAction) } message: { Text(model.addingNote ?? "") } }
+        .popup { $0.alert("The words weren't read", isPresented: Binding(get: { model.readingNote != nil && tool == nil }, set: { if !$0 { model.readingNote = nil } })) { Button("OK") {}.keyboardShortcut(.defaultAction) } message: { Text(model.readingNote ?? "") } }
         .sealed()
         .safeAreaInset(edge: .bottom, spacing: 0) { if !onMac { playBar.sealed() } }
         .overlay(alignment: .bottomTrailing) { if !onMac && showsMore { toolPanel.sealed() } }
@@ -152,15 +152,16 @@ struct EditorView: View {
             }
             afterExport = nil
         }) { ExportSheet(model: model) { afterExport = $0; showsExport = false }.sharing(model.library, compact: true) }
-        .alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
+        .popup { $0.alert("Fix this word", isPresented: .constant(fixing != nil), presenting: fixing) { word in
             TextField("Word", text: $fixedText)
             Button("Save") {
                 let text = fixedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 model.change { $0.fixed[word.id] = text.isEmpty || text == word.text ? nil : text }
                 fixing = nil
             }
+            .keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) { fixing = nil }
-        } message: { _ in Text("This changes the caption only. The cut stays the same.") }
+        } message: { _ in Text("This changes the caption only. The cut stays the same.") } }
     }
 
     /// Nothing lies over the editor.

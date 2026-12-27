@@ -303,7 +303,7 @@ struct AllToolsSheet: View {
         List { Group {
             Section {
                 Button { run(tool, nil) } label: { Label("New video", systemImage: "plus.circle.fill").font(.headline).frame(minHeight: 44) }.disabled(library.isWorking)
-            } footer: { Text(tool.detail) }
+            } footer: { Text(tool.detail).foregroundStyle(Color.muted) }
             if !library.projects.isEmpty {
                 Section("Your projects") {
                     ForEach(library.projects) { project in

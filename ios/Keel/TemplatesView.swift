@@ -342,6 +342,8 @@ private struct TemplateViewer: View {
     @State private var dragging = false
     /// The dark band under the video. The button sits in its middle and the title stays on the picture.
     @State private var below: CGFloat = 0
+    /// How wide the picture is. On a Mac it is often narrower than the window.
+    @State private var across: CGFloat = 540
     @State private var room = CGSize.zero
 
     init(first: Template, all: [Template], fill: @escaping (Template, [PhotosPickerItem]) -> Void) {
@@ -426,6 +428,7 @@ private struct TemplateViewer: View {
         .background { if onMac { PageKeys(isOn: !choosing, keys: keys).accessibilityHidden(true) } }
         .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: now.most + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
+        .onGeometryChange(for: CGFloat.self) { min($0.size.width, ($0.size.height + $0.safeAreaInsets.top) * 9 / 16) } action: { across = $0 }
         .background(Color.black.ignoresSafeArea())
         // Keeps the counter readable over a bright picture.
         .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
@@ -439,7 +442,8 @@ private struct TemplateViewer: View {
         // Two fingers on a trackpad.
         .gesture(ScrollSwipe(moved: follow) { settle($0, thrown: $1, enough: 120) })
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .principal) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: .capsule) } }
+        // In the corner: most pictures have their title in the middle.
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Text("\(place) of \(all.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.5), in: .capsule) }.sharedBackgroundVisibility(.hidden) }
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: now)
@@ -479,7 +483,7 @@ private struct TemplateViewer: View {
             }
             .quietButton().keyTag("Return", .corner)
         }
-        .readable(500)
+        .readable(min(500, max(300, across - 40)))
         .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))
         .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.6)).padding(.top, -50).ignoresSafeArea().allowsHitTesting(false) }
     }
@@ -659,7 +663,7 @@ private struct TemplatePage: View {
                     .frame(minHeight: 32)
                 }
                 .disabled(loading != nil || fixing != nil)
-            } header: { Text("Photos and videos") } footer: { Text(count) }
+            } header: { Text("Photos and videos") } footer: { Text(count).foregroundStyle(Color.muted) }
             Section {
                 ForEach(template.lines.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 2) {
@@ -668,7 +672,7 @@ private struct TemplatePage: View {
                     }
                     .accessibilityElement(children: .contain)
                 }
-            } header: { Text("Words") } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.") }
+            } header: { Text("Words") } footer: { Text(template == .bigWords ? "Each word gets a picture of its own." : "Leave a line empty to skip it.").foregroundStyle(Color.muted) }
             Section {
                 VStack(spacing: 16) {
                     Color.stage.aspectRatio(16 / 11, contentMode: .fit)
@@ -677,7 +681,7 @@ private struct TemplatePage: View {
                     HStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-            } header: { Text("Finish") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.") }
+            } header: { Text("Finish") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.").foregroundStyle(Color.muted) }
             if items.contains(where: { !$0.isPhoto }) {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) }
             }
@@ -688,7 +692,7 @@ private struct TemplatePage: View {
                 } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
                 .pickerStyle(.menu).frame(minHeight: 32)
                 .onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
-            } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.") }
+            } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
         .scrollDismissesKeyboard(.interactively)
@@ -710,7 +714,7 @@ private struct TemplatePage: View {
         .onChange(of: items.map(\.id)) { if loading == nil { stamp() } }
         .onChange(of: loading == nil) { _, done in if done { stamp() } }
         .onAppear { if !first.isEmpty { load(first); first = [] } }
-        .alert("Couldn't change this photo", isPresented: $fixFailed) { Button("OK", role: .cancel) {} } message: { Text("The photo is as it was. Try again, or use another photo.") }
+        .popup { $0.alert("Couldn't change this photo", isPresented: $fixFailed) { Button("OK", role: .cancel) {}.keyboardShortcut(.defaultAction) } message: { Text("The photo is as it was. Try again, or use another photo.") } }
         .onDisappear {
             player.stop()
             if !handedOver { loading?.cancel(); clear() }

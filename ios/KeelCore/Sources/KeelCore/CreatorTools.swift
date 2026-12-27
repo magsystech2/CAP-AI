@@ -50,7 +50,9 @@ public struct CutReview: Sendable {
         if project.videoLayers.contains(where: { $0.start >= length }) || (project.cutaway?.start ?? -1) >= length {
             notes.append("A video layer starts after the cut ends.")
         }
-        if project.sounds.contains(where: { $0.kind == .music && $0.volume > 0.5 }) && project.finish.duckMusic != true {
+        // Photos and silenced clips have no speech to cover.
+        let speaks = project.template == nil || project.mutesClips != true || project.sounds.contains { $0.kind == .voice }
+        if speaks && project.sounds.contains(where: { $0.kind == .music && $0.volume > 0.5 }) && project.finish.duckMusic != true {
             notes.append("Music may cover speech. Consider lowering it.")
         }
         var files = plan.pieces.compactMap { project.clips.indices.contains($0.clip) ? project.clips[$0.clip].file : nil }

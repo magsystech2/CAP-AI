@@ -64,7 +64,7 @@ struct SceneSheet: View {
             Section {
                 ForEach(model.project.scenes) { scene in row(scene) }
                     .onMove { from, to in model.update { $0.moveScenes(from, to: to) } }
-            } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, hold a word in the transcript.") }
+            } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, hold a word in the transcript.").foregroundStyle(Color.muted) }
             Section {
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     HStack {
@@ -76,7 +76,7 @@ struct SceneSheet: View {
                 if model.project.edits.scenes != nil {
                     Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
                 }
-            } footer: { if let note = model.addingNote { Text(note) } else if model.isAdding { Text("You can keep editing. It goes at the end when it's ready.") } }
+            } footer: { Group { if let note = model.addingNote { Text(note) } else if model.isAdding { Text("You can keep editing. It goes at the end when it's ready.") } }.foregroundStyle(Color.muted) }
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
@@ -139,7 +139,7 @@ struct BriefSheet: View {
                 TextField("Points you must keep, one per line", text: $draft, axis: .vertical).lineLimit(3...10)
                 Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
-            } footer: { Text("Type up to 12 points, then Save. LineCut shows which ones are still in your cut and can put a missing one back.") }
+            } footer: { Text("Type up to 12 points, then Save. LineCut shows which ones are still in your cut and can put a missing one back.").foregroundStyle(Color.muted) }
         }
     }
 
@@ -192,7 +192,7 @@ struct LengthSheet: View {
                     Task { found = await Shortener.asides(model.project); result = nil; working = false }
                 }
                 .disabled(working)
-            } footer: { Text((model.cutLength <= 60 ? "Gray lengths are longer than your cut already is. " : "") + "LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.") }
+            } footer: { Text((model.cutLength <= 60 ? "Gray lengths are longer than your cut already is. " : "") + "LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.").foregroundStyle(Color.muted) }
             if working { HStack { ProgressView(); Text("Choosing lines") } }
             if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
             if let found, !working { asides(found.asides, smart: found.smart) }
@@ -205,7 +205,10 @@ struct LengthSheet: View {
             if left.isEmpty { Text(all.isEmpty ? "Nothing to drop here." : "Nothing more to drop.").foregroundStyle(Color.muted) }
             ForEach(left) { aside in row(aside, "Cut this") { model.set(aside, kept: false) } }
         } header: { Text("Lines you could drop") } footer: {
-            if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This \(thisDevice)'s AI model isn't available.") }
+            Group {
+                if !all.isEmpty { Text(smart ? "Apple's on-device model ranked these as the least needed." : "These say the least that's new. This \(thisDevice)'s AI model isn't available.") }
+            }
+            .foregroundStyle(Color.muted)
         }
         if !cut.isEmpty {
             Section("Cut") { ForEach(cut) { aside in row(aside, "Put it back") { model.set(aside, kept: true) } } }
@@ -243,7 +246,7 @@ struct OverlaySheet: View {
                     }
                     .quietButton()
                     PhotosPicker(selection: $photo, matching: .images) { Label("Add a photo or logo", systemImage: "photo") }
-                } footer: { Text("It appears at the playhead. Drag it on the preview to place it.") }
+                } footer: { Text("It appears at the playhead. Drag it on the preview to place it.").foregroundStyle(Color.muted) }
                 if !model.project.overlays.isEmpty {
                     Section("In this video") {
                         ForEach(model.project.overlays) { overlay in
@@ -310,7 +313,7 @@ struct OverlaySheet: View {
             Dial(title: "Height", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))%") { y in set(overlay.id, "height") { $0.y = 1 - y } }
             Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { ($0.length, $0.hold) = (length, nil) } }), in: 0.5...600, step: 0.5)
             Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { ($0.start, $0.hold) = (now, nil) } }
-        } footer: { Text("Drag on the preview to move it.") }
+        } footer: { Text("Drag on the preview to move it.").foregroundStyle(Color.muted) }
         Section {
             Button("Back to the list") { model.placing = nil }
             Button("Remove", role: .destructive) { model.placing = nil; model.update { $0.overlays.removeAll { $0.id == overlay.id } } }
@@ -337,7 +340,7 @@ struct SoundSheet: View {
                     if recorder == nil { Task { await record() } } else { finish() }
                 }
                 .tint(recorder == nil ? Color.brass : .red)
-            } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. From Files, only use music you have the rights to post.") }
+            } footer: { Text(problem ?? "Music plays under the whole video. A voiceover starts at the playhead and turns your take down while it plays. From Files, only use music you have the rights to post.").foregroundStyle(Color.muted) }
             if model.project.template != nil {
                 Section { Toggle("Play the sound of your videos", isOn: Binding(get: { model.project.mutesClips != true }, set: { on in model.update { $0.mutesClips = !on } })) }
             }
@@ -464,7 +467,7 @@ struct MusicList: View {
                         if plays { player.stop() } else { player.play(tune) }
                     } act: { choose(isOn ? nil : tune) }
                 }
-            } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.") }
+            } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         .glassForm()
         .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
@@ -492,7 +495,7 @@ struct EffectList: View {
                 ForEach(Effect.allCases) { effect in
                     SoundRow(name: effect.rawValue.capitalized, action: added == effect ? "Added" : "Add") { hear(effect) } act: { add(effect) }
                 }
-            } footer: { Text("\(onMac ? "Click" : "Tap") a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
+            } footer: { Text("\(onMac ? "Click" : "Tap") a name to hear it. Add puts it at the playhead, \(clock(model.time)).").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         .glassForm()
         .navigationTitle("Sound effects").navigationBarTitleDisplayMode(.inline)
@@ -547,7 +550,7 @@ struct LayoutSheet: View {
                     }
                 }
                 .padding(.vertical, 6)
-            } header: { Text("Shape") } footer: { Text("9:16 suits TikTok, Reels and Shorts. 16:9 suits YouTube.") }
+            } header: { Text("Shape") } footer: { Text("9:16 suits TikTok, Reels and Shorts. 16:9 suits YouTube.").foregroundStyle(Color.muted) }
             Section {
                 Picker("Picture", selection: set(\.whole)) { Text("Fill").tag(false); Text("Fit, with bars").tag(true) }
                     .pickerStyle(.segmented).disabled(finish.shape == .original)
@@ -588,13 +591,13 @@ struct LookSheet: View {
                 Picker("Shape", selection: bind(\.shape)) { ForEach(Finish.Shape.allCases) { Text($0.rawValue).tag($0) } }
                 if finish.shape != .original { Toggle("Show the whole picture, with bars", isOn: bind(\.whole)) }
                 Toggle("Mirror", isOn: bind(\.mirror))
-            } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.") }
+            } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.").foregroundStyle(Color.muted) }
             if focus != .background { background }
             if focus != .speed { speed }
             Section {
                 Toggle("Grain", isOn: film(\.grain))
                 Toggle("Light", isOn: film(\.light))
-            } header: { Text("Film") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge.") }
+            } header: { Text("Film") } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge.").foregroundStyle(Color.muted) }
             Section("Color") {
                 Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
@@ -615,7 +618,7 @@ struct LookSheet: View {
             Picker("Background", selection: Binding(get: { finish.replaceBackground == true ? 2 : finish.portraitBlur == true ? 1 : 0 }, set: { kind in
                 model.update { $0.finish.portraitBlur = kind == 1; $0.finish.replaceBackground = kind == 2 }
             })) { Text("As filmed").tag(0); Text("Blurred").tag(1); Text("Black").tag(2) }
-        } footer: { Text("Blurred and Black need a person in the picture.") }
+        } footer: { Text("Blurred and Black need a person in the picture.").foregroundStyle(Color.muted) }
     }
 
     private var speed: some View {
@@ -663,7 +666,7 @@ struct StudioSheet: View {
                 ForEach([(StudioAction.reel, "iphone"), (.tutorial, "rectangle"), (.review, "bag")], id: \.0.rawValue) { action, symbol in
                     Button { apply([action]) } label: { Label(action.rawValue, systemImage: symbol) }
                 }
-            } header: { Text("Quick edits") } footer: { Text("Each one changes this cut. You can undo it.") }
+            } header: { Text("Quick edits") } footer: { Text("Each one changes this cut. You can undo it.").foregroundStyle(Color.muted) }
             if model.canUndo { Button("Undo last edit", systemImage: "arrow.uturn.backward") { model.undo() } }
             Section("Add to the picture") {
                 NavigationLink { LayerTools(model: model) } label: { Label("Layers and titles", systemImage: "square.3.layers.3d") }
@@ -816,7 +819,7 @@ struct StudioSheet: View {
             }
         } header: { Text("Shorts") } footer: {
             Text(asCopy ? "Each section you choose is saved on the home screen as its own vertical cut. Lengths are approximate."
-                        : "The section you choose replaces this cut. Lengths are approximate. Check your brief afterwards.")
+                        : "The section you choose replaces this cut. Lengths are approximate. Check your brief afterwards.").foregroundStyle(Color.muted)
         }
         if model.project.clips.count > 1 {
             Section("Compare takes by brief matches, then fewer fillers and restarts") {
@@ -899,10 +902,13 @@ struct StudioSheet: View {
                 Button("Remove B-roll", role: .destructive) { model.update { $0.cutaway = nil } }
             }
         } header: { Text("B-roll over original audio") } footer: {
-            if let layer {
-                Text(layer.start < model.cutLength ? "Starts at \(clock(layer.start)) of the cut. It keeps that time when you edit, so check it afterwards."
-                     : "The cut is now shorter than \(clock(layer.start)), so the B-roll doesn’t show. Move it to the playhead.")
+            Group {
+                if let layer {
+                    Text(layer.start < model.cutLength ? "Starts at \(clock(layer.start)) of the cut. It keeps that time when you edit, so check it afterwards."
+                         : "The cut is now shorter than \(clock(layer.start)), so the B-roll doesn’t show. Move it to the playhead.")
+                }
             }
+            .foregroundStyle(Color.muted)
         }
     }
 }

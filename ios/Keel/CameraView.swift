@@ -127,7 +127,7 @@ struct CameraView: View {
         .confirmationDialog("Delete the last part?", isPresented: $redoing, titleVisibility: .visible) {
             Button("Delete last part", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
         } message: { Text("You can film it again right after.") }
-        .alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
+        .popup { $0.alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {}.keyboardShortcut(.defaultAction) } message: { Text(notice ?? "") } }
     }
 
     // MARK: Picture
@@ -686,7 +686,7 @@ struct CameraSettings: View {
                                 Button("Lower right") { corner(0.81, 0.72) }
                             } label: { Label("Move to a corner", systemImage: "arrow.up.left.and.arrow.down.right") }
                         }
-                    } footer: { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }
+                    } footer: { Group { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }.foregroundStyle(Color.muted) }
                 }
                 Section {
                     LabeledContent { Picker("Quality", selection: $uhd) { Text("HD").tag(false); Text("4K").tag(true) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has4K || duo) }
@@ -694,7 +694,7 @@ struct CameraSettings: View {
                     LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60 || duo) }
                         label: { Label("Frame rate", systemImage: "speedometer") }
                     Toggle(isOn: $steady) { Label("Stabilization", systemImage: "gyroscope") }
-                } header: { Text("Video") } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.") }
+                } header: { Text("Video") } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.").foregroundStyle(Color.muted) }
                 Section("Sound") {
                     Picker(selection: $mic) {
                         Text("Automatic").tag("")
@@ -703,7 +703,7 @@ struct CameraSettings: View {
                     } label: { Label("Microphone", systemImage: "mic") }
                 }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
-                    footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.") }
+                    footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
             }.listRowBackground(Color.surface) }
             .navigationTitle("Camera settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -729,12 +729,12 @@ struct ScriptSheet: View {
         NavigationStack {
             Form { Group {
                 Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
-                    footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.") }
+                    footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.").foregroundStyle(Color.muted) }
                 Section {
                     Button("Bring in a script file", systemImage: "doc.text") { choosing = true }
                     if !script.isEmpty { Button("Clear script", systemImage: "xmark.circle", role: .destructive) { old = script; script = "" } }
                     if let old { Button("Undo", systemImage: "arrow.uturn.backward") { script = old; self.old = nil } }
-                } footer: { Text("Text, RTF or PDF. It replaces the script above.") }
+                } footer: { Text("Text, RTF or PDF. It replaces the script above.").foregroundStyle(Color.muted) }
                 Section {
                     Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }
                     Dial(title: "Text size", value: size, range: 16...40, shown: size < 20 ? "Small" : size < 28 ? "Normal" : "Large") { size = $0 }

@@ -40,6 +40,20 @@ import Testing
     #expect(report.warnings.contains { $0.contains("layer") })
 }
 
+@Test func musicWarningNeedsSomethingToCover() throws {
+    let folder = try workspace()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var p = project(.silent(4))
+    p.sounds = [Sound(kind: .music, title: "A", file: "a", volume: 1)]
+    func warns() -> Bool { CutReview(p, folder: folder).warnings.contains { $0.contains("speech") } }
+    #expect(warns())
+    p.template = .photoWords
+    p.mutesClips = true
+    #expect(!warns())
+    p.sounds.append(Sound(kind: .voice, title: "B", file: "b", volume: 1))
+    #expect(warns())
+}
+
 @Test func speechBalancePreservesVoiceAndQuietMusic() {
     var p = project("voice test")
     p.sounds = [Sound(kind: .voice, title: "A", file: "a", volume: 0.8),

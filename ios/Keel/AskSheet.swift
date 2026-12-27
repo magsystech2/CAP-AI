@@ -23,7 +23,7 @@ struct AskSheet: View {
         ToolSheet(title: "Ask LineCut", message: message) {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if let problem = Assistant.problem {
-                Section { Label(problem, systemImage: "sparkles").foregroundStyle(Color.ink) } footer: { Text("Creator studio still has quick edits to choose from.") }
+                Section { Label(problem, systemImage: "sparkles").foregroundStyle(Color.ink) } footer: { Text("Creator studio still has quick edits to choose from.").foregroundStyle(Color.muted) }
             } else {
                 Section {
                     TextField("What should change?", text: $request, prompt: Text("What should change?").foregroundStyle(Color.muted), axis: .vertical)
@@ -43,7 +43,7 @@ struct AskSheet: View {
                     } else {
                         Button { ask() } label: { Text("Show me the changes").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44) }.disabled(isEmpty)
                     }
-                } footer: { if answer == nil { Text("Read on this \(thisDevice) by Apple Intelligence. It can make mistakes, so you see every change first.") } }
+                } footer: { Group { if answer == nil { Text("Read on this \(thisDevice) by Apple Intelligence. It can make mistakes, so you see every change first.") } }.foregroundStyle(Color.muted) }
                 if let answer { results(answer) } else if asking == nil { suggestions }
             }
         }
@@ -80,8 +80,11 @@ struct AskSheet: View {
                 .disabled(next == nil)
                 Button("Discard", role: .cancel) { self.answer = nil }.frame(maxWidth: .infinity, minHeight: 36)
             } header: { Text("Changes") } footer: {
-                if let next { Text("The video goes from \(clock(model.cutLength)) to \(clock(next.plan.length)). You can undo it.") }
-                else if !chosen.isEmpty { Text("Together these would leave nothing to play. Turn one off.") }
+                Group {
+                    if let next { Text("The video goes from \(clock(model.cutLength)) to \(clock(next.plan.length)). You can undo it.") }
+                    else if !chosen.isEmpty { Text("Together these would leave nothing to play. Turn one off.") }
+                }
+                .foregroundStyle(Color.muted)
             }
         }
         if !answer.notes.isEmpty {

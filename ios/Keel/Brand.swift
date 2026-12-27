@@ -52,6 +52,9 @@ extension View {
     }
     /// The paper behind every screen.
     func backdrop() -> some View { modifier(BehindPage()) }
+    /// Attaches an alert: `.popup { $0.alert(…) }`. The app's tint would also color the words on an alert's
+    /// filled button, so the alert hangs on an untinted view behind this one. `KeelApp` sets the fill.
+    func popup<Host: View>(@ViewBuilder _ host: (Color) -> Host) -> some View { background { host(Color.clear).tint(nil) } }
 }
 
 extension EnvironmentValues {

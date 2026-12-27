@@ -294,11 +294,11 @@ struct HomeView: View {
             .sharing(library)
         }
         .sealed()
-        .alert("Move to folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), presenting: moving) { project in
+        .popup { $0.alert("Move to folder", isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), presenting: moving) { project in
             TextField("Folder name", text: $folderName)
-            Button("Move") { assign(project, to: folderName) }
+            Button("Move") { assign(project, to: folderName) }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") }
+        } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") } }
         .sheet(isPresented: onMac ? .constant(false) : $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
             AllToolsSheet(preview: { template in
                 afterTools = { templates = TemplateChoice(template: template) }
@@ -347,11 +347,11 @@ struct HomeView: View {
             Button("Save to Photos") { Task { await library.saveToPhotos(take) } }
             Button("Delete the take", role: .destructive) { library.remove(take) }
         } message: { take in Text("Filmed \(take.created.formatted(date: .abbreviated, time: .shortened)). Deleting it can't be undone.") }
-        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { project in
+        .popup { $0.alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { project in
             TextField("Name", text: $newName)
-            Button("Save") { library.rename(project, newName) }
+            Button("Save") { library.rename(project, newName) }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
-        }
+        } }
         .confirmationDialog("Delete \(chosen.count) cuts?", isPresented: $deletingMany, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 library.projects.filter { chosen.contains($0.id) }.forEach(library.delete)

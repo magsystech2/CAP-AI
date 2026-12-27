@@ -18,7 +18,7 @@ struct CaptionSheet: View {
                     choice("Style", \.style) { style in
                         switch style { case .off: "Off"; case .clean: "Clean"; case .block: "Block"; case .pop: "Pop" }
                     }
-                } footer: { Text("Pop lights up each word as it is said.") }
+                } footer: { Text("Pop lights up each word as it is said.").foregroundStyle(Color.muted) }
                 if model.project.look.style != .off {
                     Section {
                         Picker("Animation", selection: Binding(get: { model.project.look.motion }, set: { motion in
@@ -35,7 +35,7 @@ struct CaptionSheet: View {
                         Stepper("Up to \(model.project.look.perLine) words at a time", value: Binding(
                             get: { model.project.look.perLine }, set: { count in model.update("line") { $0.look.perLine = count } }), in: 1...8)
                         Toggle("All capitals", isOn: Binding(get: { model.project.look.capitals }, set: { on in model.update { $0.look.capitals = on } }))
-                    } footer: { Text("Captions stay clear of the buttons TikTok and Reels put on the right. To correct a word, hold it in the transcript.") }
+                    } footer: { Text("Captions stay clear of the buttons TikTok and Reels put on the right. To correct a word, hold it in the transcript.").foregroundStyle(Color.muted) }
                 }
             }.listRowBackground(Color.frost) }
             .glassForm()
@@ -97,11 +97,11 @@ struct CaptionList: View {
         }
         .glassForm()
         .navigationTitle("Captions").navigationBarTitleDisplayMode(.inline)
-        .alert("Correct this caption", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { caption in
+        .popup { $0.alert("Correct this caption", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { caption in
             TextField("Caption", text: $text)
-            Button("Save") { model.update { $0.rewrite(caption.parts.map(\.id), as: text) } }
+            Button("Save") { model.update { $0.rewrite(caption.parts.map(\.id), as: text) } }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("This changes the caption only. The cut stays the same.") }
+        } message: { _ in Text("This changes the caption only. The cut stays the same.") } }
     }
 
     private func line(_ caption: Caption) -> String {

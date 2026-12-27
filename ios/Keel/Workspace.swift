@@ -256,12 +256,9 @@ struct PreferencesView: View {
                     Task { if await Notices.allowed() { refused = false } else { refused = true; notices = false } }
                 }
                 Toggle("Camera grid", isOn: $grid)
-                Picker("Language you speak", selection: $language) {
-                    ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { code in
-                        Text(Locale.current.localizedString(forIdentifier: code) ?? code).tag(code)
-                    }
+                if onMac { LanguagePicker(language: $language).pickerStyle(.menu) } else {
+                    NavigationLink { LanguagePage(language: $language) } label: { LabeledContent("Language you speak", value: LanguagePicker.name(language)) }
                 }
-                .pickerStyleHere()
                 Button("Replay introduction", action: replay)
             } header: { Text("Preferences").foregroundStyle(Color.muted) } footer: { Text("The language is used for new imports. If this \(thisDevice) can't read it, LineCut still cuts the pauses.").foregroundStyle(Color.muted) }
             .listRowBackground(Color.frost)
@@ -323,9 +320,26 @@ struct PreferencesView: View {
     }
 }
 
-private extension View {
-    /// A page of its own on iPhone, a pop-up on a Mac.
-    @ViewBuilder func pickerStyleHere() -> some View { if onMac { pickerStyle(.menu) } else { pickerStyle(.navigationLink) } }
+private struct LanguagePicker: View {
+    @Binding var language: String
+    static func name(_ code: String) -> String { Locale.current.localizedString(forIdentifier: code) ?? code }
+    var body: some View {
+        Picker("Language you speak", selection: $language) {
+            ForEach(["en-US", "en-GB", "en-IN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "hi-IN", "ta-IN", "ja-JP", "zh-CN", "ko-KR"], id: \.self) { Text(Self.name($0)).tag($0) }
+        }
+    }
+}
+
+/// The languages on a page of their own on iPhone. The page the system makes for a picker is gray.
+private struct LanguagePage: View {
+    @Binding var language: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        List { LanguagePicker(language: $language).pickerStyle(.inline).labelsHidden().listRowBackground(Color.frost) }
+            .glassForm().backdrop()
+            .navigationTitle("Language you speak").navigationBarTitleDisplayMode(.inline)
+            .onChange(of: language) { dismiss() }
+    }
 }
 
 /// The model that colors black and white photos, with its license and notice.

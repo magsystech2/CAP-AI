@@ -91,7 +91,7 @@ struct BatchStudio: View {
         if !waiting.isEmpty {
             Section {
                 ForEach(waiting) { project in ReviewRow(project: project) { dismiss(); library.wantsReview = project.id }.listRowInsets(EdgeInsets()) }
-            } header: { Text("Review first") } footer: { Text("These are left out until you have looked at what LineCut cut.") }
+            } header: { Text("Review first") } footer: { Text("These are left out until you have looked at what LineCut cut.").foregroundStyle(Color.muted) }
         }
         Section("Split each project") {
             Picker("Split", selection: $mode) {
@@ -143,7 +143,7 @@ struct BatchStudio: View {
                 Text("Export all · \(total) MP4").foregroundStyle(valid ? Color.onWalnut : Color.muted)
             }.mainButton().disabled(!valid)
         } footer: {
-            Text("Keep LineCut open. Preview and save your files after rendering.")
+            Text("Keep LineCut open. Preview and save your files after rendering.").foregroundStyle(Color.muted)
         }
     }
 

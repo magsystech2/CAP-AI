@@ -24,7 +24,7 @@ struct StoryStudio: View {
                 }
                 if !status.isEmpty { Text(status) }
             } footer: {
-                Text("Local suggestions favor questions, numbers and complete sentences. AI can rank the first 12 by opening and payoff. Locked words must fit in the same section.")
+                Text("Local suggestions favor questions, numbers and complete sentences. AI can rank the first 12 by opening and payoff. Locked words must fit in the same section.").foregroundStyle(Color.muted)
             }
             ForEach(candidates) { idea in
                 Section {

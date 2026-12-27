@@ -13,6 +13,8 @@ struct KeelApp: App {
         #if targetEnvironment(macCatalyst)
         UINavigationBar.appearance().preferredBehavioralStyle = .pad // or a page's own buttons go to a window bar that isn't there
         #endif
+        // The filled button of an alert. iOS writes on it in white, so it's the deep brass in dark mode too.
+        UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(red: 0.549, green: 0.439, blue: 0.278, alpha: 1)
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(descriptor: UIFont.systemFont(ofSize: 32, weight: .medium).fontDescriptor.withDesign(.serif) ?? .preferredFontDescriptor(withTextStyle: .largeTitle), size: 32))]
     }
 
