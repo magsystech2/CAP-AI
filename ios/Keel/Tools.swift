@@ -466,6 +466,7 @@ struct MusicList: View {
                 }
             } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.") }
         }.listRowBackground(Color.surface) }
+        .glassForm()
         .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }
         .onDisappear { player.stop() }
@@ -493,6 +494,7 @@ struct EffectList: View {
                 }
             } footer: { Text("\(onMac ? "Click" : "Tap") a name to hear it. Add puts it at the playhead, \(clock(model.time)).") }
         }.listRowBackground(Color.surface) }
+        .glassForm()
         .navigationTitle("Sound effects").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }
     }
