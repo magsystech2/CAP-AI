@@ -825,7 +825,7 @@ struct EditorView: View {
     }
 
     @ViewBuilder private var handHint: some View {
-        if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to edit words, or Scenes to move pictures." : "Slide the film to a spot, then tap Split.")
+        if model.project.template != nil || !knowsFilm { Text(model.project.template != nil ? "Tap Text to edit words, or Tools to move pictures." : "Slide the film to a spot, then tap Split.")
             .font(.footnote).fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 6)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
     }

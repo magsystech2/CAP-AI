@@ -692,7 +692,7 @@ private struct TemplatePage: View {
                     ForEach(Tune.everyday) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
                     Section("South Indian") { ForEach(Tune.southIndian) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) } }
                 } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
-                .pickerStyle(.menu).frame(minHeight: 32)
+                // No size or style of its own: either one leaves only the tune's name to tap, not the whole row.
                 .onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
             } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
