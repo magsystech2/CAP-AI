@@ -679,7 +679,11 @@ private struct TemplatePage: View {
                     Color.stage.aspectRatio(16 / 11, contentMode: .fit)
                         .overlay { if let picture = finished { Image(uiImage: picture).resizable().scaledToFill() } }
                         .clipShape(.rect(cornerRadius: 10)).frame(maxWidth: 460).accessibilityHidden(true)
-                    HStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
+                    // Side by side while both words fit, else one above the other.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
+                        VStack(spacing: 12) { switchPill("Grain", $grain); switchPill("Light", $light) }
+                    }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
             } header: { Text("Finish").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.").foregroundStyle(Color.muted) }
@@ -711,7 +715,8 @@ private struct TemplatePage: View {
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
                 .padding(.horizontal, 20).padding(.vertical, 10)
         }
-        .task(id: [items.first?.id.uuidString ?? "", "\(grain)", "\(light)"]) { await showFinish() }
+        // By file, not by photo: a restored or recolored photo is the same photo with a new file.
+        .task(id: [items.first?.url.path ?? "", "\(grain)", "\(light)"]) { await showFinish() }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
         .onChange(of: items.map(\.id)) { if loading == nil { stamp() } }
         .onChange(of: loading == nil) { _, done in if done { stamp() } }
@@ -728,7 +733,7 @@ private struct TemplatePage: View {
         Button { withAnimation(.snappy) { on.wrappedValue.toggle() } } label: {
             HStack(spacing: 10) {
                 Circle().fill(on.wrappedValue ? Color.onWalnut : Color.gold).frame(width: 22, height: 22)
-                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(on.wrappedValue ? Color.onWalnut : Color.ink)
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1).fixedSize().foregroundStyle(on.wrappedValue ? Color.onWalnut : Color.ink)
             }
             .environment(\.layoutDirection, on.wrappedValue ? .rightToLeft : .leftToRight)
             .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 44)
@@ -797,7 +802,7 @@ private struct TemplatePage: View {
                     } label: {
                         Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
                             .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
-                            .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4) } }
+                            .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4).dynamicTypeSize(...DynamicTypeSize.xLarge) } }
                             .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
                             .opacity(index < spots ? 1 : 0.35)
                     }
