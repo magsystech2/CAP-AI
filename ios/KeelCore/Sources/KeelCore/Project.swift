@@ -549,4 +549,27 @@ extension Project {
             return Span(start, start + overlay.length)
         }
     }
+
+    /// Gives an overlay another time in the cut, in the seconds it plays: a new start, a new end, a new length, or the whole video.
+    /// One that stayed with its clip has a time of its own from then on. After the whole video it gets back the time it had before.
+    /// With the picture's size, it moves clear of words it didn't meet before. Where someone put two on top of each other, they stay.
+    public mutating func time(_ id: UUID, start: Double? = nil, end: Double? = nil, length: Double? = nil, whole: Bool? = nil, in picture: CGSize? = nil) {
+        guard let at = overlays.firstIndex(where: { $0.id == id }) else { return }
+        let plan = plan, now = shown(overlays[at], in: plan), met = Set(company(of: id, in: plan).map(\.id))
+        if overlays[at].hold == .clip, let now { (overlays[at].start, overlays[at].length, overlays[at].delay) = (plan.source(at: now.start), now.length, nil) }
+        overlays[at].hold = whole == true ? .all : nil
+        // A hair after the beginning would leave it out of the very first picture.
+        if let start { overlays[at].start = plan.source(at: start < 0.1 ? 0 : start) }
+        if let end, let now { overlays[at].length = max(0.5, end - now.start) }
+        if let length { overlays[at].length = max(0.5, length) }
+        guard let picture else { return }
+        let there = company(of: id, in: plan)
+        if there.contains(where: { !met.contains($0.id) }) { overlays[at].y = CaptionPainter.place(for: overlays[at], among: there, in: picture) }
+    }
+
+    /// The text, stickers and photos that show at some moment together with this one.
+    private func company(of id: UUID, in plan: CutPlan) -> [Overlay] {
+        guard let own = overlays.first(where: { $0.id == id }).flatMap({ shown($0, in: plan) }) else { return [] }
+        return overlays.filter { other in other.id != id && shown(other, in: plan).map { $0.start < own.end - 0.001 && $0.end > own.start + 0.001 } ?? false }
+    }
 }

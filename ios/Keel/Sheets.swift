@@ -35,7 +35,7 @@ struct CaptionSheet: View {
                         Stepper("Up to \(model.project.look.perLine) words at a time", value: Binding(
                             get: { model.project.look.perLine }, set: { count in model.update("line") { $0.look.perLine = count } }), in: 1...8)
                         Toggle("All capitals", isOn: Binding(get: { model.project.look.capitals }, set: { on in model.update { $0.look.capitals = on } }))
-                    } footer: { Text("Captions stay clear of the buttons TikTok and Reels put on the right. To correct a word, hold it in the transcript.").foregroundStyle(Color.muted) }
+                    } footer: { Text("Captions stay clear of the buttons TikTok and Reels put on the right. To correct a word, \(onMac ? "right-click" : "hold") it in the transcript.").foregroundStyle(Color.muted) }
                 }
             }.listRowBackground(Color.frost) }
             .glassForm()

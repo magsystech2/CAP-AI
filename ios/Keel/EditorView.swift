@@ -40,6 +40,8 @@ struct EditorView: View {
     /// Tools shrink to icons beside a long read.
     @AppStorage("editor.foldedTools") private var folded = false
     @State private var macFilm = 64.0
+    /// How large the picture is, to know what a tap on it met.
+    @State private var pictureSize = CGSize.zero
 
     /// Leaves the editor where it isn't part of a stack of pages.
     private let back: (() -> Void)?
@@ -175,7 +177,7 @@ struct EditorView: View {
         EditorActions(back: { leave() }, words: showWords, tool: { openTool($0) }, cover: { model.pause(); showsCover = true },
                       compare: canCompare ? { model.pause(); comparing = true } : nil, fullScreen: { fullScreen = true }, export: finish,
                       zoom: { timelineScale = min(240, max(8, timelineScale * $0)) }, fit: { fitFilm += 1 }, keys: { model.pause(); showsKeys = true },
-                      find: showsWords ? { away { tool = nil; seeking = true } } : nil, cutLine: wordLine.map { line in { cut(line) } }, picture: showsWords ? { away { tool = nil; resize() } } : nil,
+                      find: showsWords ? { away { tool = nil; seeking = true } } : nil, cutLine: wordLine.map { line in { cut(line) } }, picture: showsWords ? { away { tool = nil; resize() } } : nil, addText: addText,
                       mute: { muted.toggle(); model.player.isMuted = muted }, fold: { fold(!folded) }, shape: { let all = Finish.Shape.allCases; model.update { $0.finish.shape = all[((all.firstIndex(of: $0.finish.shape) ?? 0) + 1) % all.count] } },
                       pauses: canCompare ? { let all = Tightness.allCases; model.change { $0.tightness = all[((all.firstIndex(of: $0.tightness) ?? 0) + 1) % all.count] } } : nil,
                       pass: offersPass && !model.isPreviewing && !model.isReading && !model.needsReview ? { away { tool = nil; withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } } : nil,
@@ -552,7 +554,7 @@ struct EditorView: View {
     private var desktopTools: some View {
         HStack(spacing: 6) {
             filmTool("Split", "square.split.2x1", "Split at the playhead (⌘B)") { model.split() }.keyTag("⌘B", .corner).disabled(!model.canSplit)
-            filmTool("Remove", "trash", "Remove this part (⌘⌫)") { model.removeScene() }.keyTag("⌘⌫", .corner).disabled(model.removableScene == nil)
+            filmTool(model.placed.map { "Remove \($0)" } ?? "Remove", "trash", "Remove this \(model.placed ?? "part") (⌘⌫)") { model.remove() }.keyTag("⌘⌫", .corner).disabled(!model.canRemove)
             if model.project.deferredSpeech != true && model.project.template == nil {
                 tightness { filmLabel("Pauses", "arrow.right.and.line.vertical.and.arrow.left") }.keyTag("⌥⌘P", .corner)
             }
@@ -649,7 +651,7 @@ struct EditorView: View {
     private var filmTools: some View {
         HStack(spacing: 0) {
             tile("Split", "square.split.2x1") { model.split(); knowsFilm = true }.disabled(!model.canSplit)
-            tile("Remove", "trash") { model.removeScene() }.disabled(model.removableScene == nil)
+            tile("Remove", "trash") { model.remove() }.disabled(!model.canRemove)
             tile("Text", Tool.text.icon) { openTool(.text) }
             tile("Sound", Tool.sound.icon) { openTool(.sound) }
         }
@@ -786,10 +788,32 @@ struct EditorView: View {
         .aspectRatio(model.frame.width / model.frame.height, contentMode: .fit)
         .framed(14)
         .contentShape(.rect)
-        .onTapGesture { model.toggle() }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { pictureSize = $0 }
+        .onTapGesture { place in
+            // Words, a sticker or a photo on the picture open for changes. While it plays, a tap anywhere stops it, and the play sign on an iPhone always plays.
+            let onSign = !onMac && model.placing == nil && hypot(place.x - pictureSize.width / 2, place.y - pictureSize.height / 2) < (tiny && !byHand ? 20 : 32)
+            if !model.isPlaying, !onSign, pictureSize.width > 0, let there = model.overlay(at: CGPoint(x: place.x / pictureSize.width, y: place.y / pictureSize.height)) { open(there) }
+            else { model.toggle() }
+        }
         .accessibilityElement()
         .accessibilityLabel("Video preview")
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.toggle() }
+    }
+
+    /// New text at the playhead, open in the text panel and ready for typing.
+    private func addText() {
+        away {
+            if onMac { show(.text) } else { tool = .text }
+            model.addText()
+        }
+    }
+
+    /// The text panel, with this one open in it.
+    private func open(_ overlay: Overlay) {
+        model.pause()
+        if onMac { openTool(.text) } else { tool = .text }
+        model.open(overlay)
     }
 
     /// A handle beside the text or sticker being placed, so it doesn't cover the words. Dragging anywhere on the picture moves it.
@@ -828,14 +852,11 @@ struct EditorView: View {
 
     private var timeline: some View {
         Timeline(model: model, scale: $timelineScale, openOverlay: { id in
-            model.pause()
-            if onMac { openTool(.text) } else { tool = .text }
-            model.placing = id
+            if let overlay = model.project.overlays.first(where: { $0.id == id }) { open(overlay) }
         }, openSound: {
+            model.showsCut = true
             if onMac { openTool(.sound) } else { tool = .sound }
-        }, tall: hasVisibleLanes && (onMac || byHand), roomy: byHand, addText: {
-            if onMac { openTool(.text) } else { model.pause(); tool = .text }
-        }, macFilm: macFilm, fit: fitFilm)
+        }, tall: onMac || hasVisibleLanes && byHand, roomy: byHand, addText: addText, macFilm: macFilm, fit: fitFilm)
     }
 
     @ViewBuilder private var handHint: some View {

@@ -412,6 +412,70 @@ final class EditorModel {
     }
     func removeScene() { if let scene = removableScene { update { $0.keep(scene, false) } } }
 
+    // MARK: Text, stickers and photos
+
+    /// What new text says until something is typed.
+    static let newText = "Your text"
+
+    /// The picture's shape at a small size, enough to measure where words stand.
+    var smallPicture: CGSize { CGSize(width: 360 * frame.width / max(1, frame.height), height: 360) }
+
+    /// Where the playhead is in the cut, also while the original plays.
+    var cutTime: Double { plan.output(at: sourceTime) }
+
+    /// At the playhead, clear of what is there, and ready to be changed.
+    func add(_ kind: Overlay.Kind, _ text: String = "", file: String? = nil, size: Double) {
+        pause()
+        // Right at the beginning is the beginning. At the very end, after playing it all, it gets the last seconds and not just the last picture.
+        let time = cutTime, now = time < 0.1 ? 0 : time > plan.length - 0.5 ? max(0, plan.length - 3) : time
+        showsCut = true
+        var overlay = Overlay(kind: kind, text: text, file: file, size: size, start: plan.source(at: now))
+        let there = project.overlays.filter { other in project.shown(other, in: plan).map { $0.start < now + overlay.length && $0.end > now } ?? false }
+        overlay.y = CaptionPainter.place(for: overlay, among: there, in: smallPicture)
+        update { $0.overlays.append(overlay) }
+        placing = overlay.id
+    }
+    func addText() { add(.text, Self.newText, size: 0.09) }
+
+    /// Opens one for changes, with the playhead where it can be seen. The original has none of them, so it makes room for the cut.
+    func open(_ overlay: Overlay) {
+        pause()
+        placing = overlay.id
+        var to = cutTime
+        if let span = project.shown(overlay, in: plan), to < span.start - 0.001 || to >= span.end {
+            let arrived = switch overlay.motion { case .none: 0.0; case .words: span.length * 0.6; default: min(0.5, span.length / 2) }
+            to = span.start + arrived
+        }
+        if !showsCut {
+            showsCut = true
+            rebuild(from: plan.source(at: to))
+        } else if to != cutTime { seek(to) }
+    }
+
+    /// The one on top at a point of the picture, as shares of its width and height. Words that fill the picture leave the point to playing.
+    func overlay(at point: CGPoint) -> Overlay? {
+        guard showsCut else { return nil }
+        let now = cutTime, size = smallPicture
+        return project.overlays.last { overlay in
+            guard let span = project.shown(overlay, in: plan), now >= span.start - 0.001, now < span.end,
+                  let box = CaptionPainter.frame(of: overlay, in: size, folder: library.folder(project)),
+                  box.width * box.height < size.width * size.height / 2 else { return false }
+            return box.insetBy(dx: -6, dy: -6).contains(CGPoint(x: point.x * size.width, y: point.y * size.height))
+        }
+    }
+
+    /// The text, sticker or photo being changed, by name. While there is one, Remove takes it and not a piece of the video.
+    var placed: String? {
+        guard let placing, let kind = project.overlays.first(where: { $0.id == placing })?.kind else { return nil }
+        return kind.rawValue
+    }
+    var canRemove: Bool { placed != nil || removableScene != nil }
+    func remove() {
+        guard placed != nil, let id = placing else { return removeScene() }
+        placing = nil
+        update { $0.overlays.removeAll { $0.id == id } }
+    }
+
     /// Puts back everything cut between two source moments.
     func restore(_ gap: Span) {
         // Work this out first: the project can't be read while it is being changed.

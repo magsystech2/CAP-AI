@@ -64,7 +64,7 @@ struct SceneSheet: View {
             Section {
                 ForEach(model.project.scenes) { scene in row(scene) }
                     .onMove { from, to in model.update { $0.moveScenes(from, to: to) } }
-            } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, hold a word in the transcript.").foregroundStyle(Color.muted) }
+            } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, \(onMac ? "right-click" : "hold") a word in the transcript.").foregroundStyle(Color.muted) }
             Section {
                 let adding = model.isAdding
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
@@ -294,11 +294,11 @@ struct OverlaySheet: View {
             if let overlay = model.project.overlays.first(where: { $0.id == model.placing }) { editor(overlay) }
             else {
                 Section {
-                    Button("Add text", systemImage: "textformat") { add(Overlay(kind: .text, text: "Your text", size: 0.09, start: model.sourceTime)) }
+                    Button("Add text", systemImage: "textformat") { model.addText() }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 4) {
                             ForEach(stickers, id: \.self) { face in
-                                Button { add(Overlay(kind: .sticker, text: face, size: 0.2, start: model.sourceTime)) } label: { Text(face).font(.title).frame(minWidth: 48, minHeight: 48).contentShape(.rect) }
+                                Button { model.add(.sticker, face, size: 0.2) } label: { Text(face).font(.title).frame(minWidth: 48, minHeight: 48).contentShape(.rect) }
                                     .accessibilityLabel("Add \(face) sticker")
                             }
                         }
@@ -309,8 +309,8 @@ struct OverlaySheet: View {
                 if !model.project.overlays.isEmpty {
                     Section {
                         ForEach(model.project.overlays) { overlay in
-                            Button { show(overlay) } label: {
-                                LabeledContent { Text(model.project.shown(overlay, in: model.plan).map { "at \(clock($0.start))" } ?? "Picture removed").foregroundStyle(Color.muted) } label: {
+                            Button { model.open(overlay) } label: {
+                                LabeledContent { Text(overlay.hold == .all ? "Whole video" : model.project.shown(overlay, in: model.plan).map { "at \(clock($0.start))" } ?? "Picture removed").foregroundStyle(Color.muted) } label: {
                                     // On one line, as several would center themselves and fill the list.
                                     Text(overlay.kind == .photo ? "Photo" : overlay.text.split(whereSeparator: \.isNewline).joined(separator: " ")).lineLimit(3).multilineTextAlignment(.leading)
                                 }.padding(.vertical, onMac ? 4 : 0)
@@ -334,25 +334,9 @@ struct OverlaySheet: View {
                 let small = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
                 let name = "photo-\(UUID().uuidString).png"
                 guard (try? small.write(to: model.file(name))) != nil else { return }
-                add(Overlay(kind: .photo, file: name, size: 0.35, start: model.sourceTime))
+                model.add(.photo, file: name, size: 0.35)
             }
         }
-    }
-
-    private func add(_ overlay: Overlay) {
-        model.pause()
-        var overlay = overlay
-        let (project, plan, now) = (model.project, model.plan, model.time)
-        let there = project.overlays.filter { other in project.shown(other, in: plan).map { $0.start < now + overlay.length && $0.end > now } ?? false }
-        overlay.y = CaptionPainter.place(for: overlay, among: there, in: CGSize(width: 360 * model.frame.width / model.frame.height, height: 360))
-        model.update { $0.overlays.append(overlay) }
-        model.placing = overlay.id
-    }
-
-    private func show(_ overlay: Overlay) {
-        model.pause()
-        model.seek(model.project.shown(overlay, in: model.plan)?.start ?? 0)
-        model.placing = overlay.id
     }
 
     private func set(_ id: UUID, _ key: String, _ edit: @escaping (inout Overlay) -> Void) {
@@ -367,8 +351,13 @@ struct OverlaySheet: View {
     @ViewBuilder private func editor(_ overlay: Overlay) -> some View {
         Section {
             if overlay.kind == .text {
-                LinesField(name: "Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), lines: 1...5)
+                LinesField(name: "Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), lines: 1...5, unwritten: EditorModel.newText)
+                    .id(overlay.id)
             }
+            Toggle("Show for the whole video", isOn: Binding(get: { overlay.hold == .all }, set: { on in endTyping(); model.update { $0.time(overlay.id, whole: on, in: model.smallPicture) } }))
+            if overlay.hold != .all { OverlayTimes(model: model, overlay: overlay) }
+        }
+        Section {
             if overlay.kind == .text {
                 pick("Font", overlay.face) { face in set(overlay.id, "face") { $0.face = face } }
                 pick("Color", overlay.color) { color in set(overlay.id, "tint") { $0.color = color } }
@@ -376,14 +365,46 @@ struct OverlaySheet: View {
             }
             pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion } }
             Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.5 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
-            Dial(title: "Height", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))%") { y in set(overlay.id, "height") { $0.y = 1 - y } }
-            Stepper(String(format: "Shows for %.1f seconds", overlay.length), value: Binding(get: { overlay.length }, set: { length in set(overlay.id, "length") { ($0.length, $0.hold) = (length, nil) } }), in: 0.5...600, step: 0.5)
-            Button("Start at the playhead") { let now = model.sourceTime; set(overlay.id, "start") { ($0.start, $0.hold) = (now, nil) } }
+            Dial(title: "Position", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))% up") { y in set(overlay.id, "height") { $0.y = 1 - y } }
         } footer: { Text("Drag on the preview to move it.").foregroundStyle(Color.muted) }
         Section {
             Button("Back to the list") { model.placing = nil }
-            Button("Remove", role: .destructive) { model.placing = nil; model.update { $0.overlays.removeAll { $0.id == overlay.id } } }
+            Button("Remove \(overlay.kind.rawValue)", role: .destructive) { model.remove() }
         }
+    }
+}
+
+/// How long it shows, and where it starts and ends. Apart from the rest, as it follows the playhead.
+private struct OverlayTimes: View {
+    let model: EditorModel
+    let overlay: Overlay
+
+    var body: some View {
+        let span = model.project.shown(overlay, in: model.plan), start = span?.start ?? 0, length = span?.length ?? overlay.length
+        // Nothing starts later than half a second before the end.
+        let end = min(model.plan.length, start + length), now = model.cutTime, last = max(0, model.plan.length - 0.5)
+        // What really shows: less than its own length when the video ends first.
+        Stepper(String(format: "Shows for %.1f seconds", end - start),
+                value: Binding(get: { end - start }, set: { length in endTyping(); model.update("length") { $0.time(overlay.id, length: length, in: model.smallPicture) } }),
+                in: 0.5...max(0.5, model.plan.length - start), step: 0.5)
+        edge("Start", at: start, now: min(now, last)) { model.update { $0.time(overlay.id, start: now, in: model.smallPicture) } }
+        let tooSoon = span == nil || now < start + 0.45
+        edge("End", at: end, now: now) { model.update { $0.time(overlay.id, end: now, in: model.smallPicture) } }.opacity(tooSoon ? 0.45 : 1).disabled(tooSoon)
+    }
+
+    /// Always says where it is now, so a press that changes nothing doesn't look like one that did nothing.
+    private func edge(_ side: String, at moment: Double, now: Double, _ set: @escaping () -> Void) -> some View {
+        let here = abs(moment - now) < 0.05
+        return Button { endTyping(); set() } label: {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    if here { Image(systemName: "checkmark").font(.footnote.weight(.semibold)) }
+                    Text(tenths(moment)).monospacedDigit()
+                }
+                .foregroundStyle(here ? Color.brass : Color.muted)
+            } label: { Text(here ? "\(side)s at the playhead" : "\(side) at the playhead") }
+        }
+        .accessibilityLabel(here ? "\(side)s at the playhead" : "\(side) at the playhead").accessibilityValue(Spoken.tenths(moment))
     }
 }
 

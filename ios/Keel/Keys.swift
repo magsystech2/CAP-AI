@@ -25,7 +25,7 @@ enum KeyPlace: String, CaseIterable, Identifiable {
         case .surprise: [("⌘S", "Save the video"), ("⌘↩", "Open it in the editor"), ("⌥⌘N", "Surprise me again"), ("⌥⌘K", "Another style"), ("⌥⌘P", "Choose other photos"), ("⌥⌘R", "Tall or wide"), ("Space", "Play or pause")]
         case .playing: [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"),
                         ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⌥⌘F", "Full screen preview"), ("⌥⌘U", "Sound on or off")]
-        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌘⌫", "Remove this part"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌥⌘O", "Original or cut"), ("⌥⌘C", "Compare cuts"),
+        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌥⌘T", "Add text"), ("⌘⌫", "Remove this part or text"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌥⌘O", "Original or cut"), ("⌥⌘C", "Compare cuts"),
                         ("⌥⌘X", "First pass"), ("⌥⌘P", "Next pause length"), ("⌥⌘R", "Next shape"), ("⌥⌘=", "Faster"), ("⌥⌘−", "Slower"),
                         ("⌘=", "Zoom in"), ("⌘−", "Zoom out"), ("⌘0", "Whole video"), ("⌘E", "Review, or export"), ("⌘[", "Close the project")]
         case .words: [("⌘F", "Find a word"), ("⌘D", "Cut or put back this line"), ("⌥↩", "Cut or put back this word"), ("⌥←  ⌥→", "Previous or next word"), ("⌥↑  ⌥↓", "Previous or next line"), ("⌥⌘V", "Show or hide the picture")]

@@ -270,14 +270,16 @@ struct LinesField: View {
     let name: String
     @Binding var text: String
     let lines: ClosedRange<Int>
+    /// What stands there before anything is written. A field that still says it is ready for typing, and the first letter replaces it.
+    var unwritten: String?
     /// The words in the field, and the last ones it passed on. Reading them back while typing lost letters and moved the caret.
     @State private var words: String
     @State private var sent: String
     @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var typing: Bool
 
-    init(name: String, text: Binding<String>, lines: ClosedRange<Int>) {
-        (self.name, _text, self.lines) = (name, text, lines)
+    init(name: String, text: Binding<String>, lines: ClosedRange<Int>, unwritten: String? = nil) {
+        (self.name, _text, self.lines, self.unwritten) = (name, text, lines, unwritten)
         _words = State(initialValue: text.wrappedValue)
         _sent = State(initialValue: text.wrappedValue)
     }
@@ -294,7 +296,18 @@ struct LinesField: View {
             }
             .overlay(alignment: .topLeading) { if words.isEmpty { Text(name).foregroundStyle(Color.muted).allowsHitTesting(false).accessibilityHidden(true) } }
             .padding(.vertical, onMac ? 3 : 0)
+            .padding(.horizontal, onMac ? 10 : 0).padding(.vertical, onMac ? 5 : 0)
             .background { StaysInSight(typing: typing, text: words) }
+            // A form on a Mac draws no box of its own, and bare words don't look like something to type in.
+            .overlay { if onMac { RoundedRectangle(cornerRadius: 9).strokeBorder(typing ? Color.brass : Color.hairline, lineWidth: 1).allowsHitTesting(false) } }
+            .task {
+                guard let unwritten, words == unwritten else { return }
+                try? await Task.sleep(for: .milliseconds(250))
+                typing = true
+                try? await Task.sleep(for: .milliseconds(100))
+                guard typing, words == unwritten else { return }
+                UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+            }
             .onChange(of: words) { _, now in
                 guard now != text else { return }
                 sent = now
@@ -521,6 +534,15 @@ extension Font {
 func clock(_ seconds: Double) -> String {
     let whole = Int(max(0, seconds).rounded())
     return "\(whole / 60):" + String(format: "%02d", whole % 60)
+}
+
+/// Puts the keyboard away, so the video is in sight again and Space plays it.
+@MainActor func endTyping() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+
+/// With tenths, where a small step has to show.
+func tenths(_ seconds: Double) -> String {
+    let all = (max(0, seconds) * 10).rounded() / 10, minutes = Int(all / 60)
+    return "\(minutes):" + String(format: "%04.1f", all - Double(minutes) * 60)
 }
 
 func cutLine(_ before: Double, _ after: Double) -> String {

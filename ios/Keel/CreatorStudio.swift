@@ -99,7 +99,8 @@ enum CreatorDefaults {
         var mark = Overlay(kind: .photo, file: name, size: 0.13, start: project.plan.source(at: 0))
         mark.x = 0.13
         mark.y = 0.14
-        mark.length = project.plan.length
+        // For the whole video, also when it gets longer later.
+        (mark.length, mark.hold) = (project.plan.length, .all)
         project.overlays.append(mark)
     }
 

@@ -65,6 +65,7 @@ struct EditorActions {
     let fit: () -> Void
     let keys: () -> Void
     let find, cutLine, picture: (() -> Void)?
+    let addText: () -> Void
     let mute, fold, shape: () -> Void
     let pauses, pass: (() -> Void)?
     /// Looks right, or cuts what the first pass marked.
@@ -173,7 +174,8 @@ struct MenuCommands: Commands {
             Divider()
             Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
             Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true || typing.isOn)
-            Button(picks == nil ? "Remove Part" : "Delete the Chosen…") { if let picks { picks.delete?() } else { editor?.removeScene() } }.keyboardShortcut(.delete).disabled(picks?.delete == nil && (page == nil || editor?.removableScene == nil) || typing.isOn)
+            Button("Add Text") { page?.addText() }.keyboardShortcut("t", modifiers: [.command, .option]).disabled(page == nil)
+            Button(picks == nil ? "Remove \(editor?.placed?.capitalized ?? "Part")" : "Delete the Chosen…") { if let picks { picks.delete?() } else { editor?.remove() } }.keyboardShortcut(.delete).disabled(picks?.delete == nil && (page == nil || editor?.canRemove != true) || typing.isOn)
             Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil || typing.isOn)
             Divider()
             Group {

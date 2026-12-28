@@ -56,7 +56,8 @@ public final class CaptionPainter: @unchecked Sendable {
     }
 
     /// The original plays bare, so the comparison is honest.
-    public init() { (captions, look, layers, folder) = ([], CaptionLook(), [], URL.temporaryDirectory) }
+    public convenience init() { self.init(folder: URL.temporaryDirectory) }
+    private init(folder: URL) { (captions, look, layers, self.folder) = ([], CaptionLook(), [], folder) }
 
     func paint(_ frame: CIImage, at time: Double, size: CGSize) -> CIImage {
         var out = frame
@@ -138,6 +139,12 @@ public final class CaptionPainter: @unchecked Sendable {
     public static func height(of overlay: Overlay, in size: CGSize) -> Double {
         if overlay.kind == .photo { return overlay.size * min(size.width, size.height) }
         return Double(CaptionPainter().image(overlay, size: size)?.extent.height ?? 0)
+    }
+
+    /// Where text, a sticker or a photo stands in a picture of this size, from the top left, with the room round it.
+    public static func frame(of overlay: Overlay, in size: CGSize, folder: URL) -> CGRect? {
+        guard let box = CaptionPainter(folder: folder).image(overlay, size: size)?.extent else { return nil }
+        return CGRect(x: box.minX, y: size.height - box.maxY, width: box.width, height: box.height)
     }
 
     /// How far down new text or a sticker goes so it doesn't cover what is on screen: below it while there is room, else where it was.

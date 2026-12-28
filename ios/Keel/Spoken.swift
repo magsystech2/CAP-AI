@@ -33,6 +33,9 @@ import KeelCore
         AccessibilityNotification.Announcement(words).post()
     }
 
+    static func tenths(_ seconds: Double) -> String {
+        Duration.seconds(max(0, seconds)).formatted(.units(allowed: [.minutes, .seconds], width: .wide, fractionalPart: .show(length: 1)))
+    }
     static func time(_ seconds: Double) -> String {
         Duration.seconds(Int(max(0, seconds).rounded())).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }

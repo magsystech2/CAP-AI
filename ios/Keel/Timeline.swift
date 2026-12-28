@@ -19,7 +19,9 @@ struct Timeline: View {
     /// Changes when the whole video should come back into view.
     var fit = 0
     private var film: Double { onMac ? macFilm : tall || roomy ? 76 : 56 }
-    private var step: Double { tall ? 42 : 28 }
+    /// A lane each for sound and text. On a Mac the row that adds them comes last and keeps its place on the page.
+    private var lanes: Int { onMac ? (model.project.sounds.isEmpty ? 0 : 1) + (model.project.overlays.isEmpty ? 0 : 1) : 2 }
+    private var step: Double { tall ? (lanes == 2 && onMac ? 34 : 42) : 28 }
     @State private var scaleBefore: Double?
     @State private var dragFrom: Double?
     /// Where the film starts while it is dragged over, so it doesn't slide away under the pointer.
@@ -95,7 +97,8 @@ struct Timeline: View {
     }
 
     private var track: some View {
-        let shots = shots, rows = tall ? 2 : (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
+        let shots = shots, rows = tall ? (onMac ? lanes + 1 : 2) : (model.project.overlays.isEmpty ? 0 : 1) + (model.project.sounds.contains { $0.kind != .music } ? 1 : 0)
+        let down = tall && model.showsCut ? step * Double(lanes) : 0
         return GeometryReader { box in
             let left = left(box.size.width)
             ZStack(alignment: .topLeading) {
@@ -107,8 +110,9 @@ struct Timeline: View {
                     }
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
-                Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: film + 8 + (tall ? step * 2 : 0)).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
-                    .position(x: left + model.time * scale, y: film / 2 + (tall ? step : 0)).allowsHitTesting(false)
+                if onMac, tall { HStack(spacing: 10) { add("Add text", addText); add("Add sound", openSound) }.offset(x: 12, y: film + 10 + step * Double(lanes)) }
+                Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: film + 8 + down).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
+                    .position(x: left + model.time * scale, y: film / 2 + down / 2).allowsHitTesting(false)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
             .contentShape(.rect)
@@ -148,6 +152,7 @@ struct Timeline: View {
                 .accessibilityValue(model.place)
                 .accessibilityAction(named: "Next piece") { model.jump(1); Spoken.say(model.place) }
                 .accessibilityAction(named: "Previous piece") { model.jump(-1); Spoken.say(model.place) }
+                .accessibilityActions { Button("Add text", action: addText); Button("Add sound", action: openSound) }
         }
     }
 
@@ -211,29 +216,38 @@ struct Timeline: View {
     }
 
     private func lane(left: Double, width: Double) -> some View {
-        let texts = tall ? step : 0, sounds = tall ? 0 : model.project.overlays.isEmpty ? 0 : step
+        let texts = tall && (!onMac || lanes == 2) ? step : 0, sounds = tall ? 0 : model.project.overlays.isEmpty ? 0 : step
         return ZStack(alignment: .topLeading) {
+            // What adds something stays in sight when the film has moved on.
             if tall {
-                if model.project.sounds.isEmpty { add("Add sound", openSound).offset(x: left) }
-                else { ForEach(model.project.sounds.filter { $0.kind == .music }) { sound in tag(sound.title, "music.note", at: 0, length: model.length, left: left, action: openSound) } }
-                if model.project.overlays.isEmpty { add("Add text", addText).offset(x: left, y: step) }
+                ForEach(model.project.sounds.filter { $0.kind == .music }) { sound in tag(sound.title, "music.note", at: 0, length: model.length, left: left, action: openSound) }
+                if !onMac, model.project.sounds.isEmpty { add("Add sound", openSound).offset(x: max(0, left)) }
+                if !onMac, model.project.overlays.isEmpty { add("Add text", addText).offset(x: max(0, left), y: step) }
             }
             ForEach(model.project.sounds.filter { $0.kind != .music }) { sound in
                 tag(sound.title, "waveform", at: model.plan.output(at: sound.start), length: 0.8, left: left, action: openSound).offset(y: sounds)
             }
-            ForEach(model.project.overlays) { overlay in
-                if let span = model.project.shown(overlay, in: model.plan) {
-                    tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: span.start, length: span.length, left: left) { openOverlay(overlay.id) }.offset(y: texts)
-                }
+            // The longest lies at the back, so one for the whole video leaves the others in reach.
+            ForEach(spans, id: \.overlay.id) { overlay, span in
+                tag(overlay.kind == .photo ? "Photo" : overlay.text, nil, at: span.start, length: span.length, left: left) { openOverlay(overlay.id) }.offset(y: texts)
             }
         }
-        .frame(width: width, height: step * 2, alignment: .topLeading)
+        .frame(width: width, height: step * 3, alignment: .topLeading)
+    }
+
+    /// Where text, stickers and photos show, none of them past the end of the cut.
+    private var spans: [(overlay: Overlay, span: Span)] {
+        let plan = model.plan
+        return model.project.overlays.compactMap { overlay in
+            model.project.shown(overlay, in: plan).map { (overlay, Span($0.start, max($0.start, min($0.end, plan.length)))) }
+        }
+        .sorted { $0.span.length > $1.span.length }
     }
 
     private func add(_ title: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).padding(.horizontal, 14)
-                .frame(height: 36).background(Color.frost, in: .capsule)
+                .frame(height: step > 40 ? 36 : 30).background(Color.frost, in: .capsule)
                 .overlay { Capsule().strokeBorder(Color.hairline) }.ownFace()
                 .fixedSize().contentShape(.rect)
         }
@@ -241,18 +255,20 @@ struct Timeline: View {
     }
 
     private func tag(_ text: String, _ symbol: String?, at time: Double, length: Double, left: Double, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let wide = max(44, length * scale)
+        return Button(action: action) {
             HStack(spacing: 3) {
                 if let symbol { Image(systemName: symbol) }
                 Text(text).lineLimit(1)
             }
             .font(.caption2).foregroundStyle(Color.ink).padding(.horizontal, 7)
-            .frame(width: max(44, length * scale), height: step - 6, alignment: .leading)
+            .frame(width: wide, height: step - 6, alignment: .leading)
             .background(Color.brassSoft, in: .capsule).overlay { Capsule().stroke(Color.brass.opacity(0.4)) }.ownFace()
             .contentShape(.rect)
         }
         .quietButton()
-        .offset(x: left + time * scale)
+        // A short one at the end finishes with the film instead of sticking out past it.
+        .offset(x: left + max(0, min(time * scale, model.length * scale - wide)))
     }
 }
 
