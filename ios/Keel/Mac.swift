@@ -275,9 +275,9 @@ extension View {
     /// For switches in a menu, and for menus in a menu. The app's gold switches can't be drawn there: the choices came out gray and did nothing. The system draws check marks.
     func menuChoices() -> some View { toggleStyle(.automatic) }
 
-    /// Lets a menu keep its own drawn label instead of a Mac pop-up button.
-    @ViewBuilder func flatMenu() -> some View {
-        if onMac { menuStyle(.button).buttonStyle(.plain).hoverGlow(10).menuIndicator(.hidden) } else { self }
+    /// Lets a menu keep its own drawn label instead of a Mac pop-up button. Without a radius for a label that draws a face.
+    @ViewBuilder func flatMenu(_ radius: Double? = 10) -> some View {
+        if onMac { menuStyle(.button).buttonStyle(.plain).hoverGlow(radius).menuIndicator(.hidden) } else { self }
     }
 
     /// A short sheet that shows everything at once, on a solid page. If it can't get that height, it scrolls instead of losing its top.
@@ -286,8 +286,10 @@ extension View {
     }
 
     /// Keeps a page from stretching across a wide window.
-    @ViewBuilder func readable(_ width: CGFloat) -> some View {
-        if onMac { frame(maxWidth: width).frame(maxWidth: .infinity) } else { self }
+    @ViewBuilder func readable(_ width: CGFloat, along page: CGFloat? = nil) -> some View {
+        // Starts where a wider page's name does.
+        if onMac, let page { frame(maxWidth: width).frame(maxWidth: page, alignment: .leading).frame(maxWidth: .infinity) }
+        else if onMac { frame(maxWidth: width).frame(maxWidth: .infinity) } else { self }
     }
 
     /// The same for a form, which still scrolls with the pointer beside it.

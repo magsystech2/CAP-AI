@@ -194,7 +194,7 @@ struct CameraView: View {
                 if follows && (isReady || state == .recording) {
                     Button { framing = framing.next } label: {
                         Text(framing == .wide ? "Wide" : framing == .medium ? "Medium" : "Close").font(.caption.bold()).foregroundStyle(.white)
-                            .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                            .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).ownFace().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                     }
                     .quietButton().padding(.trailing, 4).offset(y: 14)
                     .accessibilityLabel("Face zoom, \(framing.rawValue)")
@@ -368,7 +368,7 @@ struct CameraView: View {
                 Button { zoom = step; camera.zoom(step, smooth: true) } label: {
                     Text((on ? zoom : step).formatted(.number.precision(.fractionLength(0...1))) + "x")
                         .font(.footnote.bold().monospacedDigit()).foregroundStyle(on ? Color.brass : .white)
-                        .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule)
+                        .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule).ownFace()
                         .padding(.vertical, 5).contentShape(.rect)
                 }
                 .quietButton().accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
@@ -383,7 +383,7 @@ struct CameraView: View {
             ForEach([(60.0, "60s"), (180, "3m"), (900, "15m"), (3595, "60m")], id: \.0) { seconds, name in
                 Button { limit = seconds } label: {
                     Text(name).font(.subheadline.bold()).foregroundStyle(limit == seconds ? .black : .white).shadow(color: .black.opacity(limit == seconds ? 0 : 0.6), radius: 3)
-                        .frame(minWidth: 56, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule)
+                        .frame(minWidth: 56, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule).ownFace()
                         .padding(.vertical, 4).contentShape(.rect)
                 }
                 .quietButton().accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
@@ -427,7 +427,7 @@ struct CameraView: View {
                 } else {
                     Button { finish() } label: {
                         VStack(spacing: 3) {
-                            Image(systemName: "checkmark").font(.title3.bold()).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle)
+                            Image(systemName: "checkmark").font(.title3.bold()).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle).ownFace()
                             Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                         }
                     }.keyTag("Return", .above)
@@ -629,7 +629,7 @@ struct CameraView: View {
 /// The round buttons on the corners of the small picture.
 private struct CornerMark: ViewModifier {
     func body(content: Content) -> some View {
-        content.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(.black.opacity(0.65), in: .circle)
+        content.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(.black.opacity(0.65), in: .circle).ownFace()
             .frame(width: 44, height: 44).contentShape(.rect)
     }
 }

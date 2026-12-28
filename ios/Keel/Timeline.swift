@@ -204,7 +204,7 @@ struct Timeline: View {
         Button { model.restore(gap) } label: {
             Text(String(format: "%.1f", gap.length)).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.onIvory)
                 .padding(.horizontal, 6).padding(.vertical, 3).background(Color.brass, in: .capsule)
-                .overlay { Capsule().stroke(Color.paper, lineWidth: 1.5) }
+                .overlay { Capsule().stroke(Color.paper, lineWidth: 1.5) }.ownFace()
                 .frame(minWidth: onMac ? nil : 36, minHeight: onMac ? 24 : film).contentShape(.rect)
         }
         .quietButton()
@@ -234,7 +234,7 @@ struct Timeline: View {
         Button(action: act) {
             Label(title, systemImage: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).padding(.horizontal, 14)
                 .frame(height: 36).background(Color.frost, in: .capsule)
-                .overlay { Capsule().strokeBorder(Color.hairline) }
+                .overlay { Capsule().strokeBorder(Color.hairline) }.ownFace()
                 .fixedSize().contentShape(.rect)
         }
         .quietButton()
@@ -248,7 +248,7 @@ struct Timeline: View {
             }
             .font(.caption2).foregroundStyle(Color.ink).padding(.horizontal, 7)
             .frame(width: max(44, length * scale), height: step - 6, alignment: .leading)
-            .background(Color.brassSoft, in: .capsule).overlay { Capsule().stroke(Color.brass.opacity(0.4)) }
+            .background(Color.brassSoft, in: .capsule).overlay { Capsule().stroke(Color.brass.opacity(0.4)) }.ownFace()
             .contentShape(.rect)
         }
         .quietButton()
@@ -294,7 +294,9 @@ struct SavingView: View {
         VStack(spacing: 16) {
             Spacer()
             if let now {
-                if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.") }
+                if now.blocked { words("LineCut can't add to Photos", "Allow Photos for LineCut in Settings, then try again. \(now.saved) saved.")
+                    if let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
+                }
                 else if now.finished {
                     if now.saved > 0, now.failed.isEmpty { LivelyBeaver(act: .cheering, height: 130).padding(.bottom, 8) }
                     words(now.count == 0 ? "Review the cuts first" : now.count == 1 && now.saved == 1 ? "Saved to Photos" : "\(now.saved) saved to Photos", now.count == 0 ? "LineCut only saves a video once you have looked at what it cut." : now.failed.isEmpty ? (now.waiting.isEmpty ? "All done." : "The rest need a look at their cuts first.") : "These didn't save: \(now.failed.joined(separator: ", ")). Open them to see why.")

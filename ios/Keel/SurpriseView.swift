@@ -471,7 +471,7 @@ struct SurpriseView: View {
                 .environment(\.colorScheme, .dark)
             } else {
                 VStack(spacing: 0) {
-                    HStack { Spacer(); Button("Close", systemImage: "xmark") { close?() }.labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) }
+                    HStack { Spacer(); Button { close?() } label: { Label("Close", systemImage: "xmark").labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 44).gloss(false, in: .circle).contentShape(.circle) } }
                         .padding(.horizontal, 20)
                     message.frame(maxHeight: .infinity)
                 }
@@ -677,17 +677,23 @@ struct SurpriseView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var fan: some View {
+    private var fan: some View { SampleFan().frame(height: 190) }
+}
+
+/// Three sample photos as prints, where someone's own photos would be.
+struct SampleFan: View {
+    var size = 1.0
+    var body: some View {
         ZStack {
-            print(.slowBurn).rotationEffect(.degrees(-12)).offset(x: -78, y: 8)
-            print(.breathe).rotationEffect(.degrees(12)).offset(x: 78, y: 8)
+            print(.slowBurn).rotationEffect(.degrees(-12)).offset(x: -78 * size, y: 8 * size)
+            print(.breathe).rotationEffect(.degrees(12)).offset(x: 78 * size, y: 8 * size)
             print(.goldenHour)
         }
-        .frame(height: 190).accessibilityHidden(true)
+        .accessibilityHidden(true)
     }
     private func print(_ template: Template) -> some View {
-        Color.stage.frame(width: 112, height: 150).overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
-            .clipShape(.rect(cornerRadius: 8)).padding(5).background(.white, in: .rect(cornerRadius: 12)).shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+        Color.stage.frame(width: 112 * size, height: 150 * size).overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
+            .clipShape(.rect(cornerRadius: 8 * size)).padding(5 * size).background(.white, in: .rect(cornerRadius: 12 * size)).shadow(color: .black.opacity(0.18), radius: 8 * size, y: 4 * size)
     }
 }
 
@@ -734,7 +740,7 @@ private struct StylePicker: View {
                         }
                         .contentShape(.rect)
                     }
-                    .quietButton().accessibilityAddTraits(template == now ? .isSelected : [])
+                    .quietButton(12).accessibilityAddTraits(template == now ? .isSelected : [])
                 }
             }
         }

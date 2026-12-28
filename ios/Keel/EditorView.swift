@@ -315,7 +315,7 @@ struct EditorView: View {
                 .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 11))
                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.brass.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
             }
-            .quietButton().keyTag("⌘J").help("Say what to change, and see it first (⌘J)")
+            .quietButton(11).keyTag("⌘J").help("Say what to change, and see it first (⌘J)")
         }
     }
 
@@ -344,7 +344,7 @@ struct EditorView: View {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.applyPass() } } label: { passLabel("Cut these", "scissors") }.keyTag("⌥⌘↩", .corner).disabled(pass.cuts.isEmpty).opacity(pass.cuts.isEmpty ? 0.5 : 1)
                 }
             }
-            .quietButton()
+            .quietButton(11)
         } else if offersPass {
             Button { withAnimation(reduceMotion ? nil : .default) { model.previewPass() } } label: {
                 if model.isReading { HStack(spacing: 8) { ProgressView().tint(Color.onWalnut); passLabel(model.readingStep, wide: false) }.frame(maxWidth: .infinity).background(Color.walnut, in: .rect(cornerRadius: 11)) }
@@ -360,12 +360,13 @@ struct EditorView: View {
     }
 
     private func passLabel(_ text: String, _ symbol: String? = nil, wide: Bool = true) -> some View {
-        HStack(spacing: 8) {
+        let label = HStack(spacing: 8) {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
             Text(text)
         }
         .fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .frame(maxWidth: wide ? .infinity : nil, minHeight: onMac ? 36 : 48).background(wide ? Color.walnut : .clear, in: .rect(cornerRadius: 11)).contentShape(.rect)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: onMac ? 36 : 48)
+        return Group { if wide { label.solid(.rect(cornerRadius: 11)) } else { label } }.contentShape(.rect)
     }
 
     private func fold(_ small: Bool) { away { withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { folded = small; tool = nil; listing = false } } }
@@ -390,7 +391,7 @@ struct EditorView: View {
                 icon("Back 5 seconds", "gobackward.5") { model.seek(max(0, model.time - 5)) }.keyTag("⇧←", .foot).help("Back 5 seconds (⇧←)")
                 Button { model.toggle() } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundStyle(Color.onWalnut)
-                        .contentTransition(.symbolEffect(.replace)).frame(width: 42, height: 42).background(Color.walnut, in: .circle).contentShape(.circle)
+                        .contentTransition(.symbolEffect(.replace)).frame(width: 42, height: 42).solid(.circle).contentShape(.circle)
                 }
                 .accessibilityLabel(model.isPlaying ? "Pause" : "Play").keyTag("Space", .foot).help("Play or pause (Space)")
                 icon("Forward 5 seconds", "goforward.5") { model.seek(min(model.length, model.time + 5)) }.keyTag("⇧→", .foot).help("Forward 5 seconds (⇧→)")
@@ -447,7 +448,7 @@ struct EditorView: View {
                     }
                     .font(.subheadline.weight(.medium)).fixedSize().padding(.horizontal, 12).frame(height: 36).gloss(false, in: .rect(cornerRadius: 9)).contentShape(.rect)
                 }
-                .flatMenu().keyTag("⌥⌘R", .corner).help("Shape of the video (⌥⌘R)").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
+                .flatMenu(nil).keyTag("⌥⌘R", .corner).help("Shape of the video (⌥⌘R)").accessibilityLabel("Shape, \(model.project.finish.shape.rawValue)")
                 Picker("Version", selection: $model.showsCut) {
                     Text("Original").tag(false)
                     Text("Cut").tag(true)
@@ -553,7 +554,7 @@ struct EditorView: View {
                 tightness { filmLabel("Pauses", "arrow.right.and.line.vertical.and.arrow.left") }.keyTag("⌥⌘P", .corner)
             }
             Spacer(minLength: 0)
-            Button("Fit") { fitFilm += 1 }.fixedSize().padding(.horizontal, 8).frame(height: 32).contentShape(.rect).keyTag("⌘0", .corner).help("Show the whole video (⌘0)")
+            Button { fitFilm += 1 } label: { Text("Fit").fixedSize().padding(.horizontal, 8).frame(height: 32).contentShape(.rect) }.keyTag("⌘0", .corner).help("Show the whole video (⌘0)")
             Image(systemName: "minus.magnifyingglass").foregroundStyle(Color.muted).keyTag("⌘−", .above).accessibilityHidden(true)
             // Even steps along the slider feel even to the eye.
             Slider(value: Binding(get: { log(timelineScale) }, set: { timelineScale = exp($0) }), in: log(8)...log(240))
@@ -632,7 +633,7 @@ struct EditorView: View {
             if !byHand { icon(small ? "Larger picture" : "Smaller picture", small ? "rectangle.expand.vertical" : "rectangle.compress.vertical") { resize() } }
             Button { model.pause(); slide(true) } label: {
                 Label("Tools", systemImage: "slider.horizontal.3").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).fixedSize()
-                    .padding(.horizontal, 12).frame(height: 36).background(Color.chosen, in: .rect(cornerRadius: 10)).frame(minHeight: 48).contentShape(.rect)
+                    .padding(.horizontal, 12).frame(height: 36).background(Color.chosen, in: .rect(cornerRadius: 10)).ownFace().frame(minHeight: 48).contentShape(.rect)
             }
             .padding(.leading, 6)
         }
@@ -767,7 +768,7 @@ struct EditorView: View {
 
     private func badge(_ label: () -> some View) -> some View {
         label().font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 11).frame(height: 32)
-            .background(.black.opacity(0.6), in: .capsule).padding(8).contentShape(.rect).dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .background(.black.opacity(0.6), in: .capsule).ownFace().padding(8).contentShape(.rect).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private var screen: some View {
@@ -863,9 +864,9 @@ struct EditorView: View {
         }
     }
 
-    private func tightness(@ViewBuilder _ label: () -> some View) -> some View {
+    private func tightness(_ radius: Double? = 10, @ViewBuilder _ label: () -> some View) -> some View {
         Menu { tightnessPicker } label: { label() }
-        .flatMenu()
+        .flatMenu(radius)
         .accessibilityLabel("Pauses, \(model.edits.tightness.rawValue)")
     }
 
@@ -973,9 +974,9 @@ struct EditorView: View {
                 HStack(spacing: 0) {
                 Button { if let first = words.first { model.play(from: first) } } label: {
                     Text(shown).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Color.muted)
-                        .frame(minWidth: 44, minHeight: onMac ? 24 : 32, alignment: .leading).contentShape(.rect)
+                        .frame(minWidth: onMac ? 34 : 44, minHeight: onMac ? 24 : 32, alignment: .leading).padding(.horizontal, onMac ? 6 : 0).contentShape(.rect)
                 }
-                .quietButton().accessibilityLabel("Line \(line.number), play from \(shown)").accessibilityAddTraits(.isHeader)
+                .quietButton(6).padding(.leading, onMac ? -6 : 0).accessibilityLabel("Line \(line.number), play from \(shown)").accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if !model.isPreviewing, words.contains(where: { !model.edits.locked.contains($0.id) }) {
                     Button { withAnimation(reduceMotion ? nil : .default) { model.cutLine(line, stays) } } label: {
@@ -1007,7 +1008,7 @@ struct EditorView: View {
                 }
             }
             Spacer(minLength: 0)
-            if model.pass == nil { tightness { Image(systemName: "arrow.right.and.line.vertical.and.arrow.left").font(.subheadline.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle) }.help("How short the pauses get") }
+            if model.pass == nil { tightness(nil) { Image(systemName: "arrow.right.and.line.vertical.and.arrow.left").font(.subheadline.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.ink).frame(width: 44, height: 44).background(Color.brassSoft, in: .circle).ownFace() }.help("How short the pauses get") }
             if !removed.isEmpty {
                 Menu {
                     ForEach(removed, id: \.reason) { item in
@@ -1015,9 +1016,9 @@ struct EditorView: View {
                     }
                 } label: {
                     Text("Put back").font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fixedSize()
-                        .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule).contentShape(.capsule)
+                        .padding(.horizontal, 14).frame(minHeight: 44).background(Color.brassSoft, in: .capsule).ownFace().contentShape(.capsule)
                 }
-                .flatMenu().fixedSize()
+                .flatMenu(nil).fixedSize()
             }
         }
     }
@@ -1148,6 +1149,16 @@ struct CutSignal: View {
     }
 }
 
+/// The small field around a word or a pause.
+private struct Chip: ViewModifier {
+    let color: Color?
+    @Environment(\.lit) private var lit
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: onMac ? 6 : 10)
+        content.background { if let color { shape.fill(color).overlay { if lit { shape.fill(Color.brass.opacity(0.22)) } } } }.hasFace(color != nil)
+    }
+}
+
 struct WordChip: View {
     let word: Word
     let text: String
@@ -1177,13 +1188,13 @@ struct WordChip: View {
             .foregroundStyle(playing ? Color.onIvory : kept || marked || fresh || asked ? Color.ink : Color.muted)
             .padding(.horizontal, onMac ? (word.kind == .word ? 3 : 7) : word.kind == .word ? 4 : 9)
             .padding(.vertical, onMac ? 3 : word.kind == .word ? 4 : 6)
-            .background(playing ? Color.ivory : locked || found || marked || fresh || asked ? Color.brassSoft : word.kind == .word ? .clear : Color.lift, in: .rect(cornerRadius: onMac ? 6 : 10))
+            .modifier(Chip(color: playing ? .ivory : locked || found || marked || fresh || asked ? .brassSoft : word.kind == .word ? nil : .lift))
             .overlay { if asked { RoundedRectangle(cornerRadius: onMac ? 6 : 10).strokeBorder(Color.brass, lineWidth: 1.5).allowsHitTesting(false) } }
             .overlay(alignment: .bottom) { if !onMac && here && kept && !playing && word.kind == .word { Rectangle().fill(Color.brass.opacity(0.75)).frame(height: 1.5).allowsHitTesting(false) } }
             .frame(minWidth: onMac ? nil : 28, minHeight: onMac ? 32 : 44)
             .contentShape(.rect)
         }
-        .quietButton()
+        .quietButton(6)
         .accessibilityLabel(spoken)
         .accessibilityValue([marked ? "Marked to cut" : kept ? nil : "Cut", locked ? "Locked" : nil, playing && stopped ? "Playhead is here" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityHint(marked ? "Leaves it in" : locked ? "Hold to unlock" : kept ? "Cuts it from the video" : "Puts it back in the video")

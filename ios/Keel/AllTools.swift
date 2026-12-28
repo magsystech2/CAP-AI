@@ -23,10 +23,11 @@ enum AppTool: String, CaseIterable, Identifiable {
         case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .music: "Music"; case .voiceover: "Voiceover"; case .check: "Check"
         }
     }
+    /// The one icon it has everywhere in the app.
     var symbol: String {
         switch self {
-        case .teleprompter: "text.viewfinder"; case .camera: "video"; case .templates: "rectangle.on.rectangle.angled"; case .auto: "scissors"; case .manual: "hand.draw"; case .describe: "sparkles"
-        case .bulk: "square.stack.3d.up"; case .captions: "captions.bubble"; case .titles: "textformat"; case .cover: "photo.badge.plus"; case .shorts: "iphone"
+        case .teleprompter: "text.viewfinder"; case .camera: "video"; case .templates: "rectangle.on.rectangle.angled"; case .auto: "scissors"; case .manual: "pencil.line"; case .describe: "sparkles"
+        case .bulk: Workspace.batch.icon; case .captions: "captions.bubble"; case .titles: "textformat"; case .cover: "photo.badge.plus"; case .shorts: "iphone"
         case .length: "timer"; case .speed: "gauge.with.dots.needle.67percent"; case .background: "person.crop.rectangle"; case .zoom: "slider.horizontal.3"
         case .music: "music.note"; case .voiceover: "mic"; case .check: "checkmark.seal"
         }
@@ -188,7 +189,6 @@ struct AllToolsSheet: View {
         let title: String
         let symbol: String
         let act: () -> Void
-        @State private var over = false
         var body: some View {
             Button(action: act) {
                 HStack(spacing: 12) {
@@ -197,11 +197,10 @@ struct AllToolsSheet: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 50)
-                .background(over ? Color.chosen : Color.surface, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(over ? Color.accentSoft : Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .plate(.surface, 10, lit: .chosen)
                 .shadow(color: .black.opacity(0.05), radius: 1, y: 1).contentShape(.rect)
             }
-            .buttonStyle(.plain).onHover { over = $0 }
+            .quietButton()
         }
     }
 

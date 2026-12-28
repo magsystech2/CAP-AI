@@ -76,9 +76,11 @@ private struct Card: ViewModifier {
     let radius: Double
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.lit) private var lit
     func body(content: Content) -> some View {
-        content.background { RoundedRectangle(cornerRadius: radius).fill(solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.35, green: 0.22, blue: 0.08).opacity(scheme == .light ? 0.09 : 0), radius: 5, y: 2) }
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+        content.background { RoundedRectangle(cornerRadius: radius).fill(lit ? Color.warm : solid || contrast == .increased ? Color.surface : Color.frost).shadow(color: Color(red: 0.35, green: 0.22, blue: 0.08).opacity(scheme == .light ? 0.09 : 0), radius: 5, y: 2) }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : lit ? Color.accentSoft : Color.hairline, lineWidth: lit ? 1 : 0.75).allowsHitTesting(false) }
+            .hasFace()
     }
 }
 
@@ -202,7 +204,7 @@ struct AddVideoSheet: View {
                     row("Choose from Files", "folder", files).card(14)
                 }
             }
-            .quietButton().foregroundStyle(Color.ink)
+            .quietButton(14).foregroundStyle(Color.ink)
             .padding(20).padding(.top, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -224,7 +226,7 @@ struct AddVideoSheet: View {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30)
                         .overlay { Circle().strokeBorder(Color.accentSoft, lineWidth: 1) }.contentShape(.circle)
                 }
-                .keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
+                .quietButton(15).keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Esc)")
             }
             Text(tool?.detail ?? intent.detail).font(.system(size: 15)).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 20)
             PhotosPicker(selection: $selection, maxSelectionCount: limit, selectionBehavior: .ordered, matching: .videos, preferredItemEncoding: .current) {
@@ -236,7 +238,7 @@ struct AddVideoSheet: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(Color.onWalnut).padding(.horizontal, 20).frame(height: 80).background(Color.walnut, in: .rect(cornerRadius: 12)).contentShape(.rect).accessibilityElement(children: .combine)
+                .foregroundStyle(Color.onWalnut).padding(.horizontal, 20).frame(height: 80).solid(.rect(cornerRadius: 12)).contentShape(.rect).accessibilityElement(children: .combine)
             }
             VStack(spacing: 12) {
                 wide("Film a take", "video", film)
@@ -244,7 +246,7 @@ struct AddVideoSheet: View {
             }
             .padding(.top, 14)
         }
-        .quietButton().foregroundStyle(Color.ink).padding(28)
+        .quietButton(12).foregroundStyle(Color.ink).padding(28)
         .onChange(of: selection) { _, items in if !items.isEmpty { pick(items) } }
     }
 

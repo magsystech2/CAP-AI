@@ -100,7 +100,7 @@ struct CoverSheet: View {
                                     .padding(4).overlay { if cover.title.color == tint { Circle().strokeBorder(Color.brass, lineWidth: 2.5) } }
                                     .frame(width: 44, height: 44).contentShape(.rect)
                             }
-                            .quietButton().accessibilityLabel(tint.rawValue.capitalized).accessibilityAddTraits(cover.title.color == tint ? .isSelected : [])
+                            .quietButton(22).accessibilityLabel(tint.rawValue.capitalized).accessibilityAddTraits(cover.title.color == tint ? .isSelected : [])
                         }
                     }
                 }

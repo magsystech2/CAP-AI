@@ -277,7 +277,7 @@ struct LengthSheet: View {
     private func row(_ aside: Shortener.Aside, _ title: String, _ act: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(aside.text)
-            Button(title, action: act).buttonStyle(.borderless).frame(minHeight: 44)
+            Button(action: act) { Text(title).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.borderless)
         }
     }
 }
@@ -298,8 +298,8 @@ struct OverlaySheet: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 4) {
                             ForEach(stickers, id: \.self) { face in
-                                Button(face) { add(Overlay(kind: .sticker, text: face, size: 0.2, start: model.sourceTime)) }
-                                    .font(.title).frame(minWidth: 48, minHeight: 48).accessibilityLabel("Add \(face) sticker")
+                                Button { add(Overlay(kind: .sticker, text: face, size: 0.2, start: model.sourceTime)) } label: { Text(face).font(.title).frame(minWidth: 48, minHeight: 48).contentShape(.rect) }
+                                    .accessibilityLabel("Add \(face) sticker")
                             }
                         }
                     }
@@ -496,9 +496,9 @@ private struct SoundRow: View {
         let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
         layout {
             Button(action: hear) {
-                if big { HStack(alignment: .firstTextBaseline, spacing: 12) { icon; words } } else { Label { words } icon: { icon } }
+                Group { if big { HStack(alignment: .firstTextBaseline, spacing: 12) { icon; words } } else { Label { words } icon: { icon } } }
+                    .foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
             }
-            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
             .accessibilityLabel("\(plays ? "Stop" : "Play") \(name)").accessibilityValue(mood ?? "")
             Button(action: act) { Text(action).fontWeight(.medium).frame(minWidth: 72, minHeight: 44, alignment: big ? .leading : .trailing).contentShape(.rect) }
                 .accessibilityLabel("\(action) \(name)")
@@ -615,7 +615,7 @@ struct LayoutSheet: View {
                             .background(on ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
                             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Color.brass : Color.hairline, lineWidth: on ? 1.5 : 1) }.contentShape(.rect)
                         }
-                        .quietButton().accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .quietButton(12).accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                     }
                 }
                 .padding(.vertical, 6)
@@ -744,7 +744,7 @@ struct StudioSheet: View {
             } header: { Text("Add to the picture").foregroundStyle(Color.muted) }
             Section {
                 NavigationLink { StoryStudio(model: model) } label: { Label("Story Studio", systemImage: "film.stack") }
-                page(model.project.clips.count > 1 ? "Shorts and best take" : "Shorts", "scissors") { selections }
+                page(model.project.clips.count > 1 ? "Shorts and best take" : "Shorts", AppTool.shorts.symbol) { selections }
             } header: { Text("Make more videos from this").foregroundStyle(Color.muted) }
             Section {
                 NavigationLink { CreatorProfiles(model: model) } label: { Label("Creator DNA and brands", systemImage: "paintpalette") }

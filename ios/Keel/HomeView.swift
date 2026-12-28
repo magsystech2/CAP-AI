@@ -183,8 +183,8 @@ struct HomeView: View {
         (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))) {
             Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 12) {
-                Button(title, action: act).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44)
-                if let close { Button("Don't open", systemImage: "xmark", action: close).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44) }
+                Button(action: act) { Text(title).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect) }
+                if let close { Button(action: close) { Label("Don't open", systemImage: "xmark").labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect) } }
             }
         }
         .font(.subheadline).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(Color.ink)
@@ -503,10 +503,10 @@ struct HomeView: View {
             Wordmark(size: 22).padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 24)
             sidebarRow("Home", "house", .home) { tab = .home }.keyTag("⌘1")
             sidebarRow("Projects", "folder", .projects) { tab = .projects }.keyTag("⌘2")
-            sidebarRow("Templates", "chart.xyaxis.line") { templates = TemplateChoice() }.keyTag("⌘T")
+            sidebarRow("Templates", AppTool.templates.symbol) { templates = TemplateChoice() }.keyTag("⌘T")
                 .disabled(!canStart)
-            sidebarRow("Multi", "square.3.layers.3d", .batch) { tab = .batch }.keyTag("⌘3")
-            sidebarRow("All tools", "circle.grid.2x2") { showsTools = true }.keyTag("⌘K").disabled(!canStart)
+            sidebarRow("Multi", Workspace.batch.icon, .batch) { tab = .batch }.keyTag("⌘3")
+            sidebarRow("All tools", "square.grid.2x2") { showsTools = true }.keyTag("⌘K").disabled(!canStart)
             sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.keyTag("⌘4")
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.keyTag("⌘,")
@@ -546,7 +546,7 @@ struct HomeView: View {
             .background(active ? Color.chosen : .clear, in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
-        .quietButton().accessibilityAddTraits(active ? .isSelected : [])
+        .quietButton(8).accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var dark: Bool { scheme == .dark }
@@ -578,10 +578,10 @@ struct HomeView: View {
                     } label: {
                         Label("Import video", systemImage: "square.and.arrow.down").font(.system(size: dark ? 14 : 15, weight: .medium)).foregroundStyle(dark ? Color.brass : Color.onWalnut)
                             .padding(.horizontal, dark ? 14 : 16).frame(height: dark ? 36 : 40)
-                            .background(dark ? .clear : Color.walnut, in: .rect(cornerRadius: dark ? 10 : 12))
+                            .background { if !dark { Color.clear.solid(.rect(cornerRadius: 12)) } }
                             .overlay { if dark { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.brass, lineWidth: 1) } }.contentShape(.rect)
                     }
-                    .flatMenu().keyTag("⌘I", .corner).disabled(!canStart).help("Open a video in the editor")
+                    .flatMenu(dark ? 10 : nil).keyTag("⌘I", .corner).disabled(!canStart).help("Open a video in the editor")
                 }
                 if !dark, let latest = library.projects.first {
                     HStack(spacing: 20) { continueCard(latest).keyTag(latest.id == lastProject ? "⌘↩" : nil, .low); quickStart.frame(width: 300) }.frame(height: 312).padding(.top, 28)
@@ -595,8 +595,8 @@ struct HomeView: View {
                     HStack {
                         Text("Recent projects").font(heading(22, dark: 20)).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button { tab = .projects } label: { Text("View all").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).frame(minHeight: 40).contentShape(.rect) }
-                            .quietButton().accessibilityLabel("View all projects")
+                        Button { tab = .projects } label: { Text("View all").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.brass).padding(.horizontal, 10).frame(minHeight: 34).contentShape(.rect) }
+                            .quietButton().padding(.vertical, 3).padding(.trailing, -10).accessibilityLabel("View all projects")
                     }
                     .padding(.top, dark ? 28 : 32).padding(.bottom, 12)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: dark ? 16 : 20, alignment: .top), count: dark ? 4 : 3), spacing: dark ? 16 : 20) {
@@ -628,7 +628,7 @@ struct HomeView: View {
                         }
                         .foregroundStyle(.white).padding(16)
                     }
-                    .clipShape(.rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))
+                    .clipShape(.rect(cornerRadius: 12)).litEdge(.rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))
             }
             .quietButton().contextMenu { actions(project) }
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Continue \(project.title), \(clock(project.plan.length))")
@@ -641,9 +641,9 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Quick start").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
             VStack(spacing: 12) {
-                quick("Auto cut", "scissors", "Pauses, ums and retakes out") { add(.auto) }.keyTag("⌘5", .corner)
-                quick("Manual edit", "pencil", "Cut by words or timeline") { add(.manual) }.keyTag("⌘6", .corner)
-                quick("Templates", "chart.line.uptrend.xyaxis", "For your photos and videos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
+                quick("Auto cut", AppTool.auto.symbol, "Pauses, ums and retakes out") { add(.auto) }.keyTag("⌘5", .corner)
+                quick("Manual edit", AppTool.manual.symbol, "Cut by words or timeline") { add(.manual) }.keyTag("⌘6", .corner)
+                quick("Templates", AppTool.templates.symbol, "For your photos and videos") { templates = TemplateChoice() }.keyTag("⌘T", .corner)
             }
         }
         .padding(18).frame(maxHeight: .infinity, alignment: .top).modifier(HomeCard())
@@ -660,8 +660,7 @@ struct HomeView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.brass).accessibilityHidden(true)
             }
-            .padding(.horizontal, 14).frame(maxHeight: .infinity).background(Color.stage.opacity(0.8), in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+            .padding(.horizontal, 14).frame(maxHeight: .infinity).plate(Color.stage.opacity(0.8), 12, lit: .chosen).contentShape(.rect)
         }
         .quietButton().disabled(!canStart).accessibilityElement(children: .combine)
     }
@@ -678,9 +677,9 @@ struct HomeView: View {
         return (short && words > 0 ? ago : "Edited \(ago)") + (words == 0 ? "" : "  ·  \(words.formatted()) \(words == 1 ? "word" : "words")")
     }
 
-    private var autoCard: some View { startCard("Auto cut", "scissors", "Takes out silences, filler words and retakes for a first draft.", "Start auto cut") { add(.auto) } }
-    private var manualCard: some View { startCard("Manual edit", "pencil", "Cut by the words or on the timeline, with every tool at hand.", "Open editor") { add(.manual) } }
-    private var trendCard: some View { startCard("Templates", "chart.line.uptrend.xyaxis", "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
+    private var autoCard: some View { startCard("Auto cut", AppTool.auto.symbol, "Takes out silences, filler words and retakes for a first draft.", "Start auto cut") { add(.auto) } }
+    private var manualCard: some View { startCard("Manual edit", AppTool.manual.symbol, "Cut by the words or on the timeline, with every tool at hand.", "Open editor") { add(.manual) } }
+    private var trendCard: some View { startCard("Templates", AppTool.templates.symbol, "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
 
     /// One way to begin. The whole card is the button.
     private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
@@ -695,7 +694,7 @@ struct HomeView: View {
                 if dark {
                     Spacer(minLength: 16)
                     Text(action).font(onMac ? .system(size: 14, weight: .medium) : .subheadline.weight(.medium)).foregroundStyle(Color.onWalnut)
-                        .frame(maxWidth: .infinity, minHeight: 36).background(Color.walnut, in: .rect(cornerRadius: 8))
+                        .frame(maxWidth: .infinity, minHeight: 36).solid(.rect(cornerRadius: 8))
                 }
             }
             .foregroundStyle(Color.ink).multilineTextAlignment(.leading)
@@ -709,11 +708,12 @@ struct HomeView: View {
     private struct HomeCard: ViewModifier {
         @Environment(\.colorScheme) private var scheme
         @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.lit) private var lit
         private var radius: Double { scheme == .dark ? 12 : 16 }
         func body(content: Content) -> some View {
-            content.background { RoundedRectangle(cornerRadius: radius).fill(Color.surface).shadow(color: .black.opacity(scheme == .light ? 0.04 : 0), radius: 4, y: 2) }
-                .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : Color.hairline, lineWidth: 1).allowsHitTesting(false) }
-                .contentShape(.rect)
+            content.background { RoundedRectangle(cornerRadius: radius).fill(lit ? Color.warm : .surface).shadow(color: .black.opacity(scheme == .light ? 0.04 : 0), radius: 4, y: 2) }
+                .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(contrast == .increased ? Color.muted : lit ? Color.accentSoft : Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                .hasFace().contentShape(.rect)
         }
     }
 
@@ -760,8 +760,8 @@ struct HomeView: View {
                     autoCard.sealed()
                     let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
-                        choice(.manual, "pencil.line", "Manual edit", Color.gold)
-                        choice(.describe, "sparkles", "Describe", Color.gold)
+                        choice(.manual, AppTool.manual.symbol, "Manual edit", Color.gold)
+                        choice(.describe, AppTool.describe.symbol, "Describe", Color.gold)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -863,8 +863,8 @@ struct HomeView: View {
         HStack {
             Text(title).font(.display(.title3)).lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button(action: all) { Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect) }
-                .quietButton().accessibilityLabel(label)
+            Button(action: all) { Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).padding(.horizontal, onMac ? 10 : 0).frame(minHeight: 44).contentShape(.rect) }
+                .quietButton().padding(.trailing, onMac ? -10 : 0).accessibilityLabel(label)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 20)
@@ -892,9 +892,20 @@ struct HomeView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if !textSize.isAccessibilitySize { progress }
+                if library.queue.isEmpty, library.newCuts == 0 { resting }
             }
-            .padding(20).readable(760)
+            .padding(20).readable(1180)
         }
+    }
+
+    /// What goes in the rest of the page, while there is nothing there yet.
+    private var resting: some View {
+        VStack(spacing: 8) {
+            Beaver(mood: .calm, height: onMac ? 110 : 90).padding(.bottom, 6)
+            Text("Nothing being cut right now").font(.headline).foregroundStyle(Color.ink)
+            Text("The videos you choose line up here, and you see how far each one is.").font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: 380).frame(maxWidth: .infinity).padding(.top, onMac ? 72 : 28).accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var progress: some View {
@@ -979,7 +990,7 @@ struct HomeView: View {
             }
             .font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(height: 44).gloss(false, in: .rect(cornerRadius: 10)).contentShape(.rect)
         }
-        .flatMenu().accessibilityLabel("\(label), \(title)")
+        .flatMenu(nil).accessibilityLabel("\(label), \(title)")
     }
 
     private func layoutButton(_ title: String, _ symbol: String, _ large: Bool) -> some View {
@@ -997,8 +1008,7 @@ struct HomeView: View {
             TextField("Search", text: $search, prompt: Text("Name or words you said").foregroundStyle(Color.muted))
                 .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled().focused($finding)
             if !search.isEmpty {
-                Button("Clear search", systemImage: "xmark.circle.fill") { search = "" }
-                    .labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44)
+                Button { search = "" } label: { Label("Clear search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect) }
             }
         }
         .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)
@@ -1012,6 +1022,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(selecting ? (chosen.isEmpty ? "Choose videos" : "\(chosen.count) chosen") : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
+                if tab == .batch { Text("Several videos in one go.").font(.subheadline).foregroundStyle(Color.muted) }
                 if tab == .surprise { Text("A video made from your own photos. Nothing is saved until you say so.").font(.subheadline).foregroundStyle(Color.muted) }
             }
             Spacer()
@@ -1023,7 +1034,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, tab == .projects ? 6 : 0).frame(maxWidth: tab == .batch || tab == .profile ? 760 : 1180).frame(maxWidth: .infinity)
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, tab == .projects ? 6 : 0).frame(maxWidth: 1180).frame(maxWidth: .infinity)
     }
 
     private var arrangeMenu: some View {
@@ -1052,17 +1063,18 @@ struct HomeView: View {
                         Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.brass : Color.muted).padding(.trailing, 16).accessibilityHidden(true)
                     }.contentShape(.rect)
                 }
-                .quietButton().accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
             } else {
-                projectLink(project) { entryLabel(project) }.quietButton()
+                projectLink(project) { entryLabel(project) }.buttonStyle(.plain)
                 Menu { actions(project) } label: {
-                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: 48, height: 60).contentShape(.rect)
+                    Image(systemName: "ellipsis").font(.body.weight(.bold)).foregroundStyle(Color.ink).frame(width: onMac ? 40 : 48, height: onMac ? 44 : 60).contentShape(.rect)
                 }
-                .flatMenu()
+                .flatMenu().padding(.trailing, onMac ? 12 : 0)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityLabel("Options for \(project.title)")
             }
         }
-        .card()
+        // The whole row lights up, as all of it opens the project.
+        .card().hoverGlow()
         .overlay { if selecting && on { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.brass, lineWidth: 2) } }
     }
 
@@ -1198,7 +1210,7 @@ struct HomeView: View {
                     row {
                         Text(onMac ? "You can use other apps meanwhile." : "Keep LineCut open. If it closes, the rest will wait here.").font(.footnote).foregroundStyle(Color.muted)
                             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Stop all", role: .destructive) { library.stopQueue() }.font(.footnote.weight(.medium)).frame(minHeight: 44)
+                        Button(role: .destructive) { library.stopQueue() } label: { Text("Stop all").font(.footnote.weight(.medium)).frame(minHeight: 44).contentShape(.rect) }
                     }
                 }
             }
@@ -1273,9 +1285,9 @@ struct HomeView: View {
             }
             .font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                if job.problem != nil { Button("Retry") { library.retry(job) }.frame(minHeight: 44) }
+                if job.problem != nil { Button { library.retry(job) } label: { Text("Retry").frame(minHeight: 44).contentShape(.rect) } }
                 if textSize.isAccessibilitySize { Spacer() }
-                Button("Remove", systemImage: "xmark") { library.dismiss(job) }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                Button { library.dismiss(job) } label: { Label("Remove", systemImage: "xmark").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
             }
         }
         .buttonStyle(.borderless)

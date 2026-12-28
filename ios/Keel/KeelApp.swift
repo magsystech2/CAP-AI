@@ -46,6 +46,8 @@ private struct ReviewRequest: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Coming and going both count as being here, so the week starts over.
+            .onChange(of: phase, initial: true) { Notices.remind(of: library.projects.first { $0.exported == nil }) }
             .overlay(alignment: .bottom) {
                 if waves {
                     FlagBeaver().padding(.bottom, onMac ? 24 : 96).allowsHitTesting(false)
@@ -135,7 +137,7 @@ struct LookPicker: View {
             .background { if look == one { RoundedRectangle(cornerRadius: 8).fill(Color.walnut) } }
             .contentShape(.rect(cornerRadius: 8))
         }
-        .quietButton().keyTag(named ? (one == .system ? "⌃⌘1" : one == .light ? "⌃⌘2" : "⌃⌘3") : nil).accessibilityLabel(one.title).accessibilityAddTraits(look == one ? .isSelected : []).help(one.title)
+        .quietButton(8).keyTag(named ? (one == .system ? "⌃⌘1" : one == .light ? "⌃⌘2" : "⌃⌘3") : nil).accessibilityLabel(one.title).accessibilityAddTraits(look == one ? .isSelected : []).help(one.title)
     }
 }
 
@@ -176,6 +178,12 @@ extension Color {
     static let accentSoft = pair(light: rgb(0.788, 0.710, 0.557), dark: rgb(0.784, 0.667, 0.478))
     /// The brass of every main button.
     static let walnut = pair(light: rgb(0.549, 0.439, 0.278), dark: rgb(0.784, 0.667, 0.478))
+    /// The same under the pointer.
+    static let walnutLit = pair(light: rgb(0.478, 0.373, 0.220), dark: rgb(0.867, 0.757, 0.573))
+    /// The field behind a plain label under the pointer.
+    static let under = pair(light: rgb(0.788, 0.710, 0.557, 0.24), dark: rgb(0.784, 0.667, 0.478, 0.16))
+    /// A card under the pointer.
+    static let warm = pair(light: rgb(0.965, 0.945, 0.898), dark: rgb(0.150, 0.150, 0.150))
     /// Words on a main button: white on the deep brass of light, near black on the pale brass of dark.
     static let onWalnut = pair(light: .white, dark: rgb(0.102, 0.102, 0.102))
 }
@@ -185,10 +193,10 @@ extension View {
     func mainButton() -> some View { buttonStyle(GlossButton(strong: true)) }
     /// Any other large button.
     func plainButton() -> some View { buttonStyle(GlossButton(strong: false)) }
-    /// A button that is only its label. On a Mac it lights up under the pointer.
-    func quietButton() -> some View {
+    /// A button that is only its label. On a Mac it lights up under the pointer, in a field with the same corners as the label.
+    func quietButton(_ radius: Double = 10) -> some View {
         #if targetEnvironment(macCatalyst)
-        buttonStyle(QuietButton())
+        buttonStyle(QuietButton(radius: radius))
         #else
         buttonStyle(.plain)
         #endif
@@ -201,8 +209,18 @@ extension View {
     }
     /// For a form or list whose buttons are rows of their own.
     @ViewBuilder func rowButtons() -> some View { if onMac { buttonStyle(RowButton()).disclosureGroupStyle(RowDisclosure()) } else { self } }
-    /// Lights up under the pointer. Without a shape, only what is drawn does.
+    /// Lights up under the pointer. Without a radius, only a face the label draws itself does.
     func hoverGlow(_ radius: Double? = nil) -> some View { modifier(HoverGlow(radius: radius)) }
+    /// Says that a label draws a face of its own, which answers the pointer. No field is put behind it then.
+    func hasFace(_ has: Bool = true) -> some View { preference(key: HasFace.self, value: has) }
+    /// A face in one color that turns a little warmer under the pointer.
+    @ViewBuilder func ownFace() -> some View { if onMac { modifier(OwnFace()) } else { self } }
+    /// The color of a main button, a little deeper under the pointer.
+    func solid(_ shape: some Shape) -> some View { modifier(Solid(shape: shape)) }
+    /// A picture keeps its colors and gets a gold edge under the pointer.
+    func litEdge(_ shape: some InsettableShape) -> some View { modifier(LitEdge(shape: shape)) }
+    /// A flat card that is a button.
+    func plate(_ color: Color, _ radius: Double, lit: Color = .warm) -> some View { modifier(Plate(color: color, under: lit, radius: radius)) }
 }
 
 /// Very large text needs the room the icon takes.
@@ -334,18 +352,60 @@ extension View {
     func fewLines(_ most: Int, reserve: Bool = false) -> some View { modifier(FewLines(most: most, reserve: reserve)) }
 }
 
+/// What a button does under the pointer. A label with a face of its own changes that face, so nothing sticks out from under it.
+/// Any other label gets a soft gold field.
 private struct HoverGlow: ViewModifier {
     let radius: Double?
+    /// How far the field reaches past the label.
+    var past = 0.0
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     func body(content: Content) -> some View {
         let lit = over && enabled
-        content.brightness(lit ? (scheme == .dark ? 0.09 : -0.07) : 0)
-            .background { if lit, let radius { RoundedRectangle(cornerRadius: radius).fill(Color.brass.opacity(0.16)) } }
+        content.environment(\.lit, lit)
+            .backgroundPreferenceValue(HasFace.self) { face in
+                if lit, !face, let radius { RoundedRectangle(cornerRadius: radius).fill(Color.under).padding(.horizontal, -past).padding(.vertical, -past / 2) }
+            }
+            .transformPreference(HasFace.self) { $0 = false }
             .animation(still ? nil : .easeOut(duration: 0.12), value: lit)
             .onHover { over = $0 }
+    }
+}
+
+private struct HasFace: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() || value }
+}
+
+private struct OwnFace: ViewModifier {
+    @Environment(\.lit) private var lit
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.colorMultiply(lit && scheme == .light ? Color(red: 0.94, green: 0.90, blue: 0.83) : .white).brightness(lit && scheme == .dark ? 0.09 : 0).hasFace()
+    }
+}
+
+private struct Solid<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.lit) private var lit
+    func body(content: Content) -> some View { content.background(lit ? Color.walnutLit : .walnut, in: shape).hasFace() }
+}
+
+private struct LitEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.lit) private var lit
+    func body(content: Content) -> some View {
+        content.overlay { if lit { shape.strokeBorder(Color.gold, lineWidth: 2.5).allowsHitTesting(false) } }.hasFace()
+    }
+}
+
+private struct Plate: ViewModifier {
+    let color: Color, under: Color, radius: Double
+    @Environment(\.lit) private var lit
+    func body(content: Content) -> some View {
+        content.background(lit ? under : color, in: .rect(cornerRadius: radius))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(lit ? Color.accentSoft : Color.hairline, lineWidth: 1).allowsHitTesting(false) }.hasFace()
     }
 }
 
@@ -353,7 +413,7 @@ private struct HoverGlow: ViewModifier {
 private struct RowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Group { if configuration.role == .destructive { configuration.label.foregroundStyle(.red) } else { configuration.label } }
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1).hoverGlow()
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1).modifier(HoverGlow(radius: 8, past: 8))
     }
 }
 
@@ -372,7 +432,8 @@ private struct RowDisclosure: DisclosureGroupStyle {
 }
 
 struct QuietButton: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(.plain).hoverGlow(10) }
+    let radius: Double
+    func makeBody(configuration: Configuration) -> some View { Button(configuration).buttonStyle(.plain).hoverGlow(radius) }
 }
 
 /// A flat button with softly rounded corners.
@@ -407,20 +468,26 @@ private struct Gloss<S: InsettableShape>: ViewModifier {
     let shape: S
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sunk) private var sunk
+    @Environment(\.lit) private var lit
     @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
-        if contrast == .increased {
-            content.background(strong ? Color.walnut : Color.surface, in: shape)
-                .overlay { shape.strokeBorder(Color.ink, lineWidth: sunk ? 3 : 1).allowsHitTesting(false) }
-        } else {
-            content.background { face }.scaleEffect(sunk ? 0.98 : 1)
+        Group {
+            if contrast == .increased {
+                content.background(color, in: shape)
+                    .overlay { shape.strokeBorder(Color.ink, lineWidth: sunk ? 3 : 1).allowsHitTesting(false) }
+            } else {
+                content.background { face }.scaleEffect(sunk ? 0.98 : 1)
+            }
         }
+        .hasFace()
     }
 
+    private var color: Color { strong ? (lit ? .walnutLit : .walnut) : lit ? .chosen : .surface }
+
     private var face: some View {
-        shape.fill(strong ? Color.walnut : Color.surface)
+        shape.fill(color)
             .shadow(color: .black.opacity(scheme == .light ? (strong ? 0.16 : 0.05) : 0), radius: sunk ? 1 : 3, y: sunk ? 0 : 1.5)
-            .overlay { if !strong { shape.strokeBorder(Color.hairline, lineWidth: 1) } }
+            .overlay { if !strong { shape.strokeBorder(lit ? Color.accentSoft : Color.hairline, lineWidth: 1) } }
     }
 }
 
@@ -434,6 +501,8 @@ extension View {
 extension EnvironmentValues {
     /// Whether the button around this is held down.
     @Entry var sunk = false
+    /// Whether the pointer is on the button around this.
+    @Entry var lit = false
 }
 
 /// For buttons that draw their own face: it gives a little while held.

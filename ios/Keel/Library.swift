@@ -248,7 +248,7 @@ final class Library {
         defer { try? FileManager.default.removeItem(at: url) }
         let info = try await Media.info(Self.asset(url))
         let read = plain ? await glance(url, info: info) : try await analyze(url, info: info)
-        let title = "Take, " + Date.now.formatted(.dateTime.month().day().hour().minute())
+        let title = Project.plainName + Date.now.formatted(.dateTime.month().day().hour().minute())
         var clip = read.clip
         clip.file = "clip-\(UUID().uuidString).\(url.pathExtension)"
         var project = Project(title: title, clip: clip, take: read.take, hasTranscript: read.heard != nil, hearsFillers: read.heard ?? false)

@@ -224,12 +224,26 @@ struct PreferencesView: View {
     @AppStorage(HeldKeys.listKey) private var showsKeyList = true
     @AppStorage(Usual.onKey) private var usual = true
     @AppStorage(Notices.key) private var notices = true
-    @State private var refused = false
+    @AppStorage(Notices.waitingKey) private var waiting = false
+    /// The setting the system said no to.
+    @State private var refused = ""
     @State private var breathing = false
     @State private var storage: [UUID: Int64] = [:]
     @State private var removing: Project?
 
     var body: some View { ScrollViewReader { page($0) } }
+
+    /// A setting that needs the system's yes. Without it, the switch goes back and says why.
+    private func notice(_ isOn: Binding<Bool>, _ key: String, _ name: String, _ detail: String) -> some View {
+        Toggle(isOn: isOn) {
+            Text(name)
+            Text(refused == key ? "Turn on notifications for LineCut in your \(thisDevice)'s Settings first." : detail).font(.footnote).foregroundStyle(Color.muted)
+        }
+        .onChange(of: isOn.wrappedValue) { _, on in
+            guard on else { return }
+            Task { if await Notices.allowed() { refused = "" } else { (refused, isOn.wrappedValue) = (key, false) } }
+        }
+    }
 
     private func page(_ list: ScrollViewProxy) -> some View {
         List {
@@ -248,14 +262,8 @@ struct PreferencesView: View {
                         Text("Hold ⌘, ⌥ or ⌃ to list shortcuts that have no button in sight. Buttons always show their own.").font(.footnote).foregroundStyle(Color.muted)
                     }
                 }
-                Toggle(isOn: $notices) {
-                    Text("Tell me when it's done")
-                    Text(refused ? "Turn on notifications for LineCut in your \(thisDevice)'s Settings first." : "A notification when long work finishes while you're in another app.").font(.footnote).foregroundStyle(Color.muted)
-                }
-                .onChange(of: notices) { _, on in
-                    guard on else { refused = false; return }
-                    Task { if await Notices.allowed() { refused = false } else { refused = true; notices = false } }
-                }
+                notice($notices, Notices.key, "Tell me when it's done", "A notification when long work finishes while you're in another app.")
+                notice($waiting, Notices.waitingKey, "Remind me of an unfinished video", "One notification, a week after you last opened LineCut.")
                 Toggle("Camera grid", isOn: $grid)
                 if onMac { LanguagePicker(language: $language).pickerStyle(.menu) } else {
                     NavigationLink { LanguagePage(language: $language) } label: { LabeledContent("Language you speak") { Text(LanguagePicker.name(language)).foregroundStyle(Color.muted) } }
@@ -313,7 +321,7 @@ struct PreferencesView: View {
             withAnimation(still ? nil : .easeOut(duration: 0.5)) { lit = false }
             toStorage = false
         }
-        .rowButtons().contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
+        .rowButtons().contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760, along: 1180).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }

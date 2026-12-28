@@ -378,7 +378,8 @@ final class EditorModel {
         project = next
         project.carryReview(from: before)
         lastChange = nil
-        changed()
+        // Back at the very cut that was exported, it is exported again.
+        changed(exported: next.exported)
         if !tell(before, had, long, first: "\(name). ") { Spoken.say(name) }
     }
 
@@ -461,7 +462,7 @@ final class EditorModel {
         }
     }
 
-    private func changed() {
+    private func changed(exported: Date? = nil) {
         // Undoing an append can replace a clip at the same index. Invalidate
         // only the changed tail, including any generator still working on it.
         let sources = project.clips.map(\.file)
@@ -477,7 +478,7 @@ final class EditorModel {
             thumbnailSources = sources
         }
         if case .working = export {} else { export = .idle }
-        project.exported = nil
+        project.exported = exported
         loadThumbs()
         let at = sourceTime
         refresh()

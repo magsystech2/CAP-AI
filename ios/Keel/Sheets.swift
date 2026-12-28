@@ -58,7 +58,7 @@ struct CaptionSheet: View {
                         .padding(4).overlay { if on { Circle().strokeBorder(Color.brass, lineWidth: 2) } }
                         .frame(width: onMac ? 34 : 44, height: onMac ? 34 : 44).contentShape(.circle)
                 }
-                .quietButton().accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
+                .quietButton(17).accessibilityLabel(accent.rawValue.capitalized).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -144,7 +144,7 @@ struct ExportSheet: View {
                         }
                     }
                 }
-                .card(20)
+                .clipShape(.rect(cornerRadius: 20)).card(20)
                 Button { dismiss() } label: { Text("Cancel").frame(minWidth: 88, minHeight: 44).contentShape(.rect) }
             case .working(let done):
                 Beaver(mood: .cutting, height: 96).padding(.top, 16)
@@ -162,7 +162,7 @@ struct ExportSheet: View {
                 }
                 if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
                 next
-                Button("Done") { dismiss() }.frame(minHeight: 44)
+                Button { dismiss() } label: { Text("Done").frame(minWidth: 88, minHeight: 44).contentShape(.rect) }
             case .done(let url, let inPhotos):
                 let saved = inPhotos == .saved
                 Beaver(mood: .happy, height: 96).padding(.top, 6)
@@ -176,11 +176,11 @@ struct ExportSheet: View {
                     Button { retrying = true; Task { await model.addExportToPhotos(url); retrying = false } } label: { Text("Try Photos again").frame(minHeight: 44).contentShape(.rect) }.dims().disabled(retrying)
                 } else if !saved, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 next
-                Button("Done") { dismiss() }.frame(minHeight: 44)
+                Button { dismiss() } label: { Text("Done").frame(minWidth: 88, minHeight: 44).contentShape(.rect) }
             case .failed(let why):
                 title("That didn't save", why)
                 Button { start() } label: { Text("Try again").foregroundStyle(Color.onWalnut) }.mainButton().controlSize(.large)
-                Button("Close") { dismiss() }.frame(minHeight: 44)
+                Button { dismiss() } label: { Text("Close").frame(minWidth: 88, minHeight: 44).contentShape(.rect) }
             }
         }
         .padding(24)
@@ -215,7 +215,7 @@ struct ExportSheet: View {
             }
             row("Edit another video", "plus.rectangle.on.rectangle") { open(.another) }
         }
-        .card(20)
+        .clipShape(.rect(cornerRadius: 20)).card(20)
     }
 
     private func row(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {

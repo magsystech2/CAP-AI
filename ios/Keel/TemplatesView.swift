@@ -194,12 +194,11 @@ struct TemplatesSheet: View {
                         }
                     }
                     .accessibilityHidden(true)
-                }
+                } else if wide { SampleFan(size: 0.56).frame(width: 190, height: 100) }
                 HStack(spacing: 8) { Text("Make it"); Image(systemName: "arrow.right") }.font(.headline).foregroundStyle(Color.onWalnut)
-                    .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: wide ? nil : .infinity, minHeight: 46).background(Color.walnut, in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, 20).padding(.vertical, 8).frame(maxWidth: wide ? nil : .infinity, minHeight: 46).solid(.rect(cornerRadius: 12))
             }
-            .padding(16).background(Color.surface, in: .rect(cornerRadius: 18))
-            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
+            .padding(16).plate(.surface, 18).contentShape(.rect)
         }
         .quietButton().accessibilityElement(children: .combine)
     }
@@ -212,7 +211,7 @@ struct TemplatesSheet: View {
                 Text(template.title).font(.display(.largeTitle))
                 Text(template.detail).font(.subheadline).opacity(0.85).frame(maxWidth: 300, alignment: .leading)
                 HStack(spacing: 10) { Image(systemName: "sparkles"); Text("Try it"); Image(systemName: "arrow.right") }.font(.headline).padding(.horizontal, 22).padding(.vertical, 12)
-                    .foregroundStyle(Color.onWalnut).background(Color.walnut, in: .rect(cornerRadius: 16)).padding(.top, 12)
+                    .foregroundStyle(Color.onWalnut).solid(.rect(cornerRadius: 16)).padding(.top, 12)
             }
             .multilineTextAlignment(.leading).padding(onMac ? 32 : 20)
             .frame(maxWidth: .infinity, minHeight: onMac ? 340 : 300, alignment: onMac ? .leading : .bottomLeading)
@@ -253,7 +252,7 @@ struct TemplatesSheet: View {
     private var masthead: some View {
         HStack(spacing: 28) {
             HStack(spacing: 12) {
-                Image(systemName: "photo").font(.title).foregroundStyle(Color.gold).accessibilityHidden(true)
+                Image(systemName: AppTool.templates.symbol).font(.title).foregroundStyle(Color.gold).accessibilityHidden(true)
                 Text("Templates").font(.display(.largeTitle)).foregroundStyle(Color.ink)
             }
             .accessibilityElement(children: .ignore).accessibilityLabel("Templates").accessibilityAddTraits(.isHeader)
@@ -309,8 +308,7 @@ struct TemplatesSheet: View {
                             if onMac { Spacer(minLength: 0); Image(systemName: "arrow.right").font(.subheadline).foregroundStyle(Color.ink) }
                         }
                     }
-                    .padding(10).background(Color.surface, in: .rect(cornerRadius: 16))
-                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+                    .padding(10).plate(.surface, 16)
                     .contentShape(.rect).accessibilityElement(children: .combine)
                 }
             }
@@ -378,7 +376,7 @@ private struct TemplateViewer: View {
         let ends = !all.indices.contains(place - 1 + step)
         return Button { go(step) } label: {
             Image(systemName: symbol).font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(.white).frame(width: 52, height: 52)
-                .glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle).litEdge(.circle).contentShape(.circle)
         }
         .quietButton().keyTag(step < 0 ? "←" : "→", .foot).disabled(ends).opacity(ends ? 0.3 : 1).accessibilityLabel(label).help(label)
     }
@@ -476,7 +474,7 @@ private struct TemplateViewer: View {
                 Spacer(minLength: 0)
                 Button { saved.toggle(now) } label: {
                     Image(systemName: saved.has(now) ? "heart.fill" : "heart").font(.title3.weight(.semibold)).contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
+                        .foregroundStyle(.white).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle).litEdge(.circle).contentShape(.circle)
                 }
                 .quietButton().keyTag("S", .foot).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .accessibilityLabel(saved.has(now) ? "Remove from favorites" : "Add to favorites")
@@ -559,7 +557,7 @@ private extension View {
                 }
                 .background(Color.umber)
             }
-            .clipShape(.rect(cornerRadius: 18)).contentShape(.rect(cornerRadius: 18)).accessibilityElement(children: .combine)
+            .clipShape(.rect(cornerRadius: 18)).litEdge(.rect(cornerRadius: 18)).contentShape(.rect(cornerRadius: 18)).accessibilityElement(children: .combine)
     }
 }
 
@@ -785,7 +783,7 @@ private struct TemplatePage: View {
             .environment(\.layoutDirection, on.wrappedValue ? .rightToLeft : .leftToRight)
             .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 44)
             .background(on.wrappedValue ? Color.walnut : Color.chosen, in: .capsule)
-            .overlay { Capsule().strokeBorder(Color.gold.opacity(0.5), lineWidth: 1) }.contentShape(.capsule)
+            .overlay { Capsule().strokeBorder(Color.gold.opacity(0.5), lineWidth: 1) }.ownFace().contentShape(.capsule)
         }
         .quietButton().sensoryFeedback(.selection, trigger: on.wrappedValue)
         .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(on.wrappedValue ? "On" : "Off").accessibilityAddTraits(.isToggle)
@@ -854,9 +852,9 @@ private struct TemplatePage: View {
                     .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
                     .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4).dynamicTypeSize(...DynamicTypeSize.xLarge) } }
                     .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
-                    .opacity(index < spots ? 1 : 0.35)
+                    .opacity(index < spots ? 1 : 0.35).litEdge(.rect(cornerRadius: 10))
             }
-            .flatMenu()
+            .flatMenu(nil)
             .disabled(fixing != nil || loading != nil)
             .accessibilityValue(fixing == item.id ? "Working" : item.fixes.map(\.title).sorted().joined(separator: ", "))
             .accessibilityLabel("\(item.isPhoto ? "Photo" : "Video") \(index + 1) of \(items.count)")

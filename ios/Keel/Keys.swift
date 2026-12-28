@@ -79,18 +79,36 @@ enum KeyPlace: String, CaseIterable, Identifiable {
             if pressed, !down.isEmpty { used = true; show([]) }
             return
         }
-        down[code] = pressed ? key : nil
+        let real = Self.real
+        down = down.filter { $0.key != code && real.contains($0.value) }
         if down.isEmpty { used = false }
+        if pressed { down[code] = key }
         let held = Set(down.values)
+        // That is how the Mac takes a screenshot, and the list would be in the picture. ⌘ alone lists those keys too.
+        if held.isSuperset(of: ["⇧", "⌘"]) { used = true }
         // VoiceOver has ⌃⌥ for itself, and ⌥ types accents.
         guard !used, !held.subtracting(["⇧"]).isEmpty, !UIAccessibility.isVoiceOverRunning, !Typing.shared.isOn || held.contains("⌘") else { return show([]) }
         if !shown.isEmpty { return show(held) }
         wait?.cancel()
-        wait = Task { try? await Task.sleep(for: .seconds(0.2)); if !Task.isCancelled { shown = held } }
+        wait = Task { try? await Task.sleep(for: .seconds(0.2)); if !Task.isCancelled { show(held) } }
+    }
+
+    /// What is down right now. A screenshot, for one, takes a key's release for itself, so it never gets here.
+    private static var real: Set<Character> {
+        #if targetEnvironment(macCatalyst)
+        let now = CGEventSource.flagsState(.combinedSessionState), all: [(Character, CGEventFlags)] = [("⌘", .maskCommand), ("⌥", .maskAlternate), ("⌃", .maskControl), ("⇧", .maskShift)]
+        return Set(all.filter { now.contains($0.1) }.map(\.0))
+        #else
+        return []
+        #endif
     }
 
     private func clear() { (down, used) = ([:], false); show([]) }
-    private func show(_ held: Set<Character>) { wait?.cancel(); wait = nil; if shown != held { shown = held } }
+    private func show(_ held: Set<Character>) {
+        wait?.cancel(); wait = nil
+        if shown != held { shown = held }
+        if !held.isEmpty { wait = Task { repeat { try? await Task.sleep(for: .seconds(0.3)); if !Task.isCancelled, !held.isSubset(of: Self.real) { return clear() } } while !Task.isCancelled } }
+    }
 }
 
 /// The shortcuts for the page in front that have no button in sight. A button shows its own.
@@ -153,9 +171,9 @@ private struct KeyHints: View {
                         Spacer()
                         Button { wanted = false } label: {
                             Text("Don't show this again").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.brass)
-                                .padding(.horizontal, 10).frame(height: 26).background(Color.surface, in: .capsule).contentShape(.capsule)
+                                .padding(.horizontal, 10).frame(height: 26).background(Color.surface, in: .capsule).ownFace().contentShape(.capsule)
                         }
-                        .buttonStyle(.plain).hoverGlow(13).help("Turn it back on in Settings")
+                        .buttonStyle(.plain).hoverGlow().help("Turn it back on in Settings")
                     }
                 }
                 .foregroundStyle(Color.ink).padding(18).frame(maxWidth: 860)

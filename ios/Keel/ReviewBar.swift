@@ -63,13 +63,13 @@ struct CutReviewBar: View {
                     quiet("Not now") { move { model.leaveReview() } }.accessibilityHint("Closes the review. You can't export until it's done")
                     Button { move { model.confirmReview() } } label: {
                         Text(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip \(left)").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48).background(Color.walnut, in: .rect(cornerRadius: 11)).contentShape(.rect)
+                            .frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48).solid(.rect(cornerRadius: 11)).contentShape(.rect)
                     }
                     .keyTag("⌥⌘↩", .corner).accessibilityLabel(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
                     .accessibilityHint("Confirms the cuts so you can export")
                 }
             }
-            .quietButton()
+            .quietButton(11)
             // Any larger, and no words would be left in sight above it.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .accessibilityElement(children: .contain).accessibilityLabel("Review the cuts")
