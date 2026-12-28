@@ -313,7 +313,7 @@ struct AllToolsSheet: View {
                                     .overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
                                     .clipShape(.rect(cornerRadius: 9)).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(project.title).font(.body.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2)
+                                    Text(project.title).font(.body.weight(.medium)).foregroundStyle(Color.ink).fewLines(2).multilineTextAlignment(.leading)
                                     Text(clock(project.plan.length)).font(.subheadline).foregroundStyle(Color.muted)
                                 }
                             }

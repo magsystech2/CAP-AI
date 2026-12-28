@@ -214,7 +214,7 @@ struct TemplatesSheet: View {
             .multilineTextAlignment(.leading).padding(onMac ? 32 : 20)
             .frame(maxWidth: .infinity, minHeight: onMac ? 340 : 300, alignment: onMac ? .leading : .bottomLeading)
             .overlay(alignment: .bottomTrailing) { if onMac { Image(systemName: "play.fill").font(.title3).frame(width: 52, height: 52).background(.black.opacity(0.25), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1) }.padding(24).accessibilityHidden(true) } }
-            .film(template, wide: true)
+            .film(template, wide: true, dim: textSize.isAccessibilitySize)
         }
         .quietButton()
     }
@@ -302,7 +302,7 @@ struct TemplatesSheet: View {
                         .lineLimit(1).minimumScaleFactor(0.8).padding(.top, 4)
                         Text(template.title).font(.display(.title3)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7)
                         HStack(alignment: .bottom, spacing: 6) {
-                            Text(template.detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.leading).lineLimit(onMac ? 2 : 3, reservesSpace: true)
+                            Text(template.detail).font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.leading).fewLines(onMac ? 2 : 3, reserve: true)
                             if onMac { Spacer(minLength: 0); Image(systemName: "arrow.right").font(.subheadline).foregroundStyle(Color.ink) }
                         }
                     }
@@ -330,6 +330,7 @@ struct TemplatesSheet: View {
 
 /// One template at a time, as large as the screen allows. Swipe any way for the next, and one button to put your own photos in.
 private struct TemplateViewer: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let all: [Template]
     let fill: (Template, [PhotosPickerItem]) -> Void
     @State private var now: Template
@@ -458,7 +459,9 @@ private struct TemplateViewer: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(now.title).font(.display(.title))
                 // Which one it is stays down here: in the top corner it covered the titles in some pictures.
-                Text("\(now.count), \(now.seconds) seconds\(all.count > 1 ? " · \(place)\u{00A0}of\u{00A0}\(all.count)" : "")").font(.subheadline).monospacedDigit().opacity(0.9)
+                // Very large text keeps to one line, or the name lands on the picture's own words.
+                let roomy = textSize.isAccessibilitySize, about = "\(now.count), \(now.seconds) seconds", spot = all.count > 1 ? " · \(place)\u{00A0}of\u{00A0}\(all.count)" : ""
+                Text(roomy ? about : about + spot).font(.subheadline).monospacedDigit().opacity(0.9).lineLimit(roomy ? 1 : nil).minimumScaleFactor(roomy ? 0.7 : 1).accessibilityLabel(about + spot)
             }
             .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 4)
             .accessibilityElement(children: .combine)
@@ -525,12 +528,13 @@ private extension Template {
 private extension View {
     /// Puts a template's sample behind white words, dark where they stand.
     /// The wide one has a sample of its own, and on a Mac it stays whole beside the words.
-    func film(_ template: Template, wide: Bool = false) -> some View {
+    /// `dim` is for very large text, which reaches the bright part of the picture.
+    func film(_ template: Template, wide: Bool = false, dim: Bool = false) -> some View {
         let beside = wide && onMac, shape = wide ? 16.0 / 9 : 9.0 / 16
         return foregroundStyle(.white).environment(\.colorScheme, .dark)
             .background {
                 GeometryReader { card in
-                    let size = card.size, width = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.3 : 1)), edge = 1 - width / max(1, size.width)
+                    let size = card.size, width: CGFloat = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.3 : 1)), edge = 1 - width / max(1, size.width)
                     TemplatePreview(template: template, corner: 0, wide: wide).frame(width: width, height: width / shape)
                         // One day has a title of its own at the very top. Three words sit between the name and the line about it.
                         .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? size.height - width / shape / 2 : template == .threeWords ? width / shape / 2 : size.height / 2)
@@ -540,6 +544,7 @@ private extension View {
                         LinearGradient(stops: [.init(color: .umber.opacity(0.88), location: 0), .init(color: .umber.opacity(0.55), location: 0.32), .init(color: .umber.opacity(0.12), location: 0.5), .init(color: .umber.opacity(0.6), location: 0.68), .init(color: .umber.opacity(0.92), location: 1)], startPoint: .top, endPoint: .bottom)
                     } else {
                         LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0), .init(color: .black.opacity(0.72), location: 0.5), .init(color: .black.opacity(0.2), location: 0.85), .init(color: .black.opacity(0.1), location: 1)], startPoint: .bottom, endPoint: .top)
+                        if dim { Color.black.opacity(0.55) }
                     }
                 }
                 .background(Color.umber)
@@ -669,7 +674,7 @@ private struct TemplatePage: View {
                 ForEach(template.lines.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(template.lines[index].prompt).font(.caption).foregroundStyle(Color.muted)
-                        TextField(template.lines[index].prompt, text: $texts[index]).submitLabel(.done)
+                        LineField(name: template.lines[index].prompt, text: $texts[index])
                     }
                     .accessibilityElement(children: .contain)
                 }

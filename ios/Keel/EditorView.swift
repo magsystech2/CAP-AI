@@ -936,7 +936,7 @@ struct EditorView: View {
 
     private func pick(_ title: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).lineLimit(1).padding(.horizontal, 12).frame(minHeight: onMac ? 30 : 44)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.brass).fewLines(1).padding(.horizontal, 12).frame(minHeight: onMac ? 30 : 44)
                 .background(Color.surface, in: .rect(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
         }
         .quietButton()

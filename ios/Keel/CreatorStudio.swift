@@ -117,6 +117,7 @@ struct CreatorProfiles: View {
     @Environment(\.docked) private var docked
     @AppStorage(CreatorDefaults.kits) private var data = Data()
     @AppStorage(CreatorDefaults.chosen) private var active = ""
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var name = ""
     @State private var handle = ""
     @State private var logoItem: PhotosPickerItem?
@@ -127,7 +128,7 @@ struct CreatorProfiles: View {
         Form { Group {
             Section {
                 TextField("Profile name", text: $name)
-                TextField("Optional opening handle", text: $handle)
+                TextField("Optional opening handle", text: $handle, prompt: textSize.hint("Optional opening handle", "Your handle"))
                 PhotosPicker(selection: $logoItem, matching: .images) {
                     Label(png == nil ? "Optional logo" : "Replace logo", systemImage: "photo")
                 }

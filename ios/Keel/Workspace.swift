@@ -217,6 +217,7 @@ struct PreferencesView: View {
     @Binding var toStorage: Bool
     @State private var lit = false
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(Library.self) private var library
     @AppStorage("speechLanguage") private var language = "en-US"
     @AppStorage("cameraGrid") private var grid = false
@@ -281,10 +282,13 @@ struct PreferencesView: View {
             Section {
                 ForEach(library.projects.sorted { storage[$0.id, default: 0] > storage[$1.id, default: 0] }) { project in
                     HStack {
-                        Text(project.title).lineLimit(2)
-                        Spacer()
-                        if let bytes = storage[project.id] {
-                            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).foregroundStyle(.secondary)
+                        // Very large text needs the width for the name.
+                        let line = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+                        line {
+                            Text(project.title).fewLines(2).frame(maxWidth: .infinity, alignment: .leading)
+                            if let bytes = storage[project.id] {
+                                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).foregroundStyle(.secondary)
+                            }
                         }
                         Button { removing = project } label: { Image(systemName: "trash").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
                             .buttonStyle(.borderless).foregroundStyle(Color.muted).accessibilityLabel("Delete \(project.title)")

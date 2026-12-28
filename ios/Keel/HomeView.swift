@@ -723,12 +723,13 @@ struct HomeView: View {
                     }
                     .clipShape(.rect(topLeadingRadius: dark ? 8 : 12, topTrailingRadius: dark ? 8 : 12))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(project.title).font(onMac ? heading(16, dark: 15) : dark ? .headline.weight(.medium) : .display(.headline)).lineLimit(1)
-                    Text(when(project)).font(onMac ? .system(size: dark ? 12 : 13) : .footnote).foregroundStyle(Color.muted).lineLimit(1)
+                    Text(project.title).font(onMac ? heading(16, dark: 15) : dark ? .headline.weight(.medium) : .display(.headline)).fewLines(2).multilineTextAlignment(.leading)
+                    Text(when(project)).font(onMac ? .system(size: dark ? 12 : 13) : .footnote).foregroundStyle(Color.muted).fewLines(1).multilineTextAlignment(.leading)
                 }
-                .padding(16).padding(.trailing, 28)
+                // The cards beside each other are as tall as the tallest. Without this, a stack squeezes its words before it uses the room.
+                .fixedSize(horizontal: false, vertical: true).padding(16).padding(.trailing, 28)
             }
-            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).modifier(HomeCard())
+            .foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).modifier(HomeCard())
         }
         .quietButton().contextMenu { actions(project) }
         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
@@ -761,7 +762,7 @@ struct HomeView: View {
                     VStack(spacing: 8) {
                         heading("Recent", "See all projects") { tab = .projects }
                         ScrollView(.horizontal) {
-                            HStack(spacing: 12) { ForEach(library.projects.prefix(6)) { recentCard($0).frame(width: textSize.isAccessibilitySize ? 300 : 210) } }.scrollTargetLayout()
+                            HStack(alignment: .top, spacing: 12) { ForEach(library.projects.prefix(6)) { recentCard($0).frame(width: textSize.isAccessibilitySize ? 300 : 210) } }.fixedSize(horizontal: false, vertical: true).scrollTargetLayout()
                         }
                         .contentMargins(.horizontal, 20, for: .scrollContent).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }
@@ -1062,7 +1063,7 @@ struct HomeView: View {
                 .overlay { if let image = UIImage(contentsOfFile: library.poster(project).path) { Image(uiImage: image).resizable().scaledToFill() } }
                 .clipShape(.rect(cornerRadius: 14)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(project.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+                Text(project.title).font(.headline).fewLines(2).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
                 Text(project.created.formatted(.relative(presentation: .named))).font(.footnote).foregroundStyle(Color.muted)
                 HStack(spacing: 10) {
                     Text(cutLine(project))
@@ -1151,7 +1152,7 @@ struct HomeView: View {
                     }
                 }
                 .framed(10)
-            Text(project.title).font(.display(onMac ? .title3 : .headline)).lineLimit(onMac ? 1 : 2, reservesSpace: true).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
+            Text(project.title).font(.display(onMac ? .title3 : .headline)).fewLines(onMac ? 1 : 2, reserve: true).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
                 .padding(.horizontal, 4).padding(.top, 10).padding(.bottom, 8)
             Rectangle().fill(Color.hairline).frame(height: 0.75)
             // On a narrow card the length matters more than the number of words.

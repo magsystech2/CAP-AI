@@ -154,7 +154,7 @@ struct BatchStudio: View {
             if task != nil {
                 if let current = jobs.first(where: { $0.project.id == active }) {
                     ProgressView(value: progress) {
-                        Text(current.project.title).lineLimit(1)
+                        Text(current.project.title).fewLines(1)
                     } currentValueLabel: {
                         Text(progress, format: .percent.precision(.fractionLength(0)))
                     }

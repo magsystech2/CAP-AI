@@ -224,12 +224,13 @@ struct ExportSheet: View {
 
     private func rowLabel(_ title: String, _ symbol: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true)
+            // Very large text needs the room.
+            if !textSize.isAccessibilitySize { Image(systemName: symbol).foregroundStyle(Color.brass).frame(width: 24).accessibilityHidden(true) }
             Text(title).multilineTextAlignment(.leading).foregroundStyle(Color.ink)
             Spacer()
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
         }
-        .padding(.horizontal, 14).frame(minHeight: 48).contentShape(.rect)
+        .padding(.horizontal, 14).padding(.vertical, textSize.isAccessibilitySize ? 10 : 0).frame(minHeight: 48).contentShape(.rect)
     }
 
     private func makeSubtitles() {

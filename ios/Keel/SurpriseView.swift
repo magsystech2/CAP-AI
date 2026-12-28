@@ -651,7 +651,7 @@ struct SurpriseView: View {
 
     private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(spacing: 16) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Color.brass).frame(width: 30).accessibilityHidden(true)
+            Image(systemName: symbol).font(.title3).foregroundStyle(Color.brass).frame(minWidth: 30).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text(title).font(.headline).foregroundStyle(Color.ink); Text(text).font(.subheadline).foregroundStyle(Color.muted) }
         }
         .accessibilityElement(children: .combine)
@@ -677,6 +677,7 @@ private struct StylePicker: View {
     let wide: Bool
     let choose: (Template) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
@@ -695,17 +696,21 @@ private struct StylePicker: View {
     }
 
     private func section(_ title: String, _ holds: (Template) -> Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Three to a row leaves very large text room for four letters, so there each name stands beside its picture.
+        let roomy = textSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.display(.title3)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 14) {
+            LazyVGrid(columns: [roomy ? GridItem(.flexible()) : GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 14) {
                 ForEach(Template.allCases.filter(holds)) { template in
                     Button { dismiss(); if template != now { choose(template) } } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Color.stage.aspectRatio(9 / 14, contentMode: .fit)
+                        let card = roomy ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        card {
+                            Color.stage.aspectRatio(9 / 14, contentMode: .fit).frame(maxWidth: roomy ? 84 : nil)
                                 .overlay { if let image = TemplatePreview.picture(template) { Image(uiImage: image).resizable().scaledToFill() } }
                                 .clipShape(.rect(cornerRadius: 12))
                                 .overlay { if template == now { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.brass, lineWidth: 3) } }
-                            Text(template.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.8)
+                            Text(template.title).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.leading).fewLines(1).minimumScaleFactor(0.8)
+                            if roomy { Spacer(minLength: 0) }
                         }
                         .contentShape(.rect)
                     }

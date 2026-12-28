@@ -203,6 +203,42 @@ struct RoomyLabel: LabelStyle {
     }
 }
 
+/// Names and short descriptions stay on a few lines. Very large text gets three times as many, so they can still be read whole.
+private struct FewLines: ViewModifier {
+    let most: Int, reserve: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+    func body(content: Content) -> some View {
+        let roomy = textSize.isAccessibilitySize
+        content.lineLimit(roomy ? most * 3 : most, reservesSpace: reserve && !roomy)
+    }
+}
+
+/// One line of words to type. Very large text goes on below, so the words can still be read whole, and Return still ends typing.
+struct LineField: View {
+    let name: String
+    @Binding var text: String
+    @Environment(\.dynamicTypeSize) private var textSize
+    @FocusState private var typing: Bool
+    var body: some View {
+        let roomy = textSize.isAccessibilitySize
+        TextField(name, text: $text, axis: roomy ? .vertical : .horizontal).lineLimit(roomy ? 5 : 1).focused($typing).submitLabel(.done)
+            .onChange(of: text) { _, now in
+                guard now.contains(where: \.isNewline) else { return }
+                text = now.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+                typing = false
+            }
+    }
+}
+
+extension DynamicTypeSize {
+    /// What stands in an empty field keeps to one line, so very large text gets the short words.
+    func hint(_ words: String, _ short: String) -> Text { Text(isAccessibilitySize ? short : words).foregroundStyle(Color.muted) }
+}
+
+extension View {
+    func fewLines(_ most: Int, reserve: Bool = false) -> some View { modifier(FewLines(most: most, reserve: reserve)) }
+}
+
 private struct HoverGlow: ViewModifier {
     let radius: Double?
     @State private var over = false

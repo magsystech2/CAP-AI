@@ -699,6 +699,7 @@ struct LookSheet: View {
 
 
 struct StudioSheet: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let model: EditorModel
     /// Shows this right away, for someone who came to make shorts.
     var focus: EditorStart?
@@ -785,7 +786,7 @@ struct StudioSheet: View {
 
     private var assistant: some View {
         Section {
-            TextField(proposal.isEmpty ? "Try “Make a vertical reel with captions”" : "What else should change?", text: $prompt, axis: .vertical)
+            TextField("What should change?", text: $prompt, prompt: textSize.hint(proposal.isEmpty ? "Try “Vertical with captions”" : "What else should change?", "Your change"), axis: .vertical)
                 .disabled(busy)
             Button(busy ? "Working…" : (proposal.isEmpty ? "Suggest edits" : "Update suggestions")) {
                 busy = true

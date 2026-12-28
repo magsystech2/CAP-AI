@@ -14,6 +14,7 @@ struct AskSheet: View {
     @State private var message = ""
     @State private var applied = false
     @FocusState private var typing: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private static let examples = ["Start with the strongest line", "Make it 30 seconds", "Cut the last sentence", "Make it vertical with captions"]
     private var chosen: [Assistant.Change] { (answer?.changes ?? []).filter { !off.contains($0.id) } }
@@ -26,7 +27,7 @@ struct AskSheet: View {
                 Section { Label(problem, systemImage: "sparkles").foregroundStyle(Color.ink) } footer: { Text("Creator studio still has quick edits to choose from.").foregroundStyle(Color.muted) }
             } else {
                 Section {
-                    TextField("What should change?", text: $request, prompt: Text("What should change?").foregroundStyle(Color.muted), axis: .vertical)
+                    TextField("What should change?", text: $request, prompt: textSize.hint("What should change?", "Your change"), axis: .vertical)
                         .lineLimit(1...5).focused($typing).submitLabel(.go)
                         .onChange(of: request) { _, now in
                             // Return asks, where a field with many lines would only add another.
