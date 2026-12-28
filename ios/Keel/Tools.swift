@@ -615,7 +615,7 @@ struct LayoutSheet: View {
                             .background(on ? Color.chosen : .clear, in: .rect(cornerRadius: 12))
                             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Color.brass : Color.hairline, lineWidth: on ? 1.5 : 1) }.contentShape(.rect)
                         }
-                        .quietButton(12).accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .quietButton(12).accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(.vertical, 6)

@@ -200,7 +200,7 @@ struct TemplatesSheet: View {
             }
             .padding(16).plate(.surface, 18).contentShape(.rect)
         }
-        .quietButton().accessibilityElement(children: .combine)
+        .quietButton()
     }
 
     /// The one to try first, large and playing.
@@ -786,7 +786,7 @@ private struct TemplatePage: View {
             .overlay { Capsule().strokeBorder(Color.gold.opacity(0.5), lineWidth: 1) }.ownFace().contentShape(.capsule)
         }
         .quietButton().sensoryFeedback(.selection, trigger: on.wrappedValue)
-        .accessibilityElement(children: .ignore).accessibilityLabel(title).accessibilityValue(on.wrappedValue ? "On" : "Off").accessibilityAddTraits(.isToggle)
+        .accessibilityLabel(title).accessibilityValue(on.wrappedValue ? "On" : "Off").accessibilityAddTraits(.isToggle)
     }
 
     /// What the finish does to the first photo, or to the sample until there is one.

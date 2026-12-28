@@ -632,8 +632,7 @@ struct HomeView: View {
                     }
                     .clipShape(.rect(cornerRadius: 12)).litEdge(.rect(cornerRadius: 12)).contentShape(.rect(cornerRadius: 12))
             }
-            .quietButton().contextMenu { actions(project) }
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("Continue \(project.title), \(clock(project.plan.length))")
+            .quietButton().accessibilityLabel("Continue \(project.title), \(clock(project.plan.length))").contextMenu { actions(project) }
         }
         .padding(18).frame(maxWidth: .infinity).modifier(HomeCard())
     }
@@ -664,7 +663,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 14).frame(maxHeight: .infinity).plate(Color.stage.opacity(0.8), 12, lit: .chosen).contentShape(.rect)
         }
-        .quietButton().disabled(!canStart).accessibilityElement(children: .combine)
+        .quietButton().disabled(!canStart)
     }
 
     private func badge(_ project: Project) -> some View {
@@ -704,7 +703,6 @@ struct HomeView: View {
             .modifier(HomeCard())
         }
         .buttonStyle(SinkButton()).disabled(!canStart).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
     }
 
     private struct HomeCard: ViewModifier {
@@ -742,9 +740,8 @@ struct HomeView: View {
             }
             .foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).modifier(HomeCard())
         }
-        .quietButton().contextMenu { actions(project) }
-        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Open \(project.title), \(clock(project.plan.length)), \(project.exported == nil ? "draft" : "exported")")
+        .quietButton().accessibilityLabel("Open \(project.title), \(clock(project.plan.length)), \(project.exported == nil ? "draft" : "exported")")
+        .contextMenu { actions(project) }
         .overlay(alignment: .bottomTrailing) {
             Menu { actions(project) } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect)
@@ -816,7 +813,7 @@ struct HomeView: View {
             .gloss(false, in: .rect(cornerRadius: 16)).contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(SinkButton()).disabled(library.isWorking).opacity(library.isWorking ? 0.6 : 1)
-        .accessibilityElement(children: .combine).accessibilityHint(kind.detail)
+        .accessibilityHint(kind.detail)
     }
 
     private var surpriseCard: some View {
@@ -834,7 +831,7 @@ struct HomeView: View {
             }
             .padding(14).modifier(HomeCard()).contentShape(.rect)
         }
-        .quietButton().disabled(!canStart).accessibilityElement(children: .combine)
+        .quietButton().disabled(!canStart)
     }
 
     private var templateRow: some View {
