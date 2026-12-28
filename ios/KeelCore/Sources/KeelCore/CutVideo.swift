@@ -85,6 +85,7 @@ public struct CutVideo: @unchecked Sendable {
             withExtendedLifetime(asset) {}
         }
         let windows = finish.duckMusic == true || finish.quietPauses == true ? project.speechWindows(plan, voices: spoken) : []
+        let aims = project.aims(plan.pieces)
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
         var zoomed = false, lastLength = 0.0
@@ -117,11 +118,11 @@ public struct CutVideo: @unchecked Sendable {
                 let at = cursor + time((audible.start - range.start).seconds / plan.speed)
                 try source.audioOut.insertTimeRange(audible, of: original, at: at)
                 if target != range.duration {
-                    source.audioOut.scaleTimeRange(CMTimeRange(start: at, duration: audible.duration), toDuration: time(audible.duration.seconds / plan.speed))
+                    source.audioOut.scaleTimeRange(CMTimeRange(start: at, duration: audible.duration), toDuration: min(time(audible.duration.seconds / plan.speed), end - at))
                 }
             }
             if target != range.duration, filled > .zero {
-                source.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: filled), toDuration: filled == range.duration ? target : time(filled.seconds / plan.speed))
+                source.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: filled), toDuration: filled == range.duration ? target : min(time(filled.seconds / plan.speed), target))
             }
 
             // Two short dips at a join hide clicks without changing any length.
@@ -146,7 +147,7 @@ public struct CutVideo: @unchecked Sendable {
             if index > 0, lastLength >= 1 { zoomed.toggle() }
             lastLength = piece.span.length
             let near = zoomed, began = cursor.seconds, shot = end.seconds - cursor.seconds
-            let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
+            let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: aims[index], finish: finish)
             let interval = CMTimeRange(start: cursor, end: end)
             let visibleLayers = layers.filter { !interval.intersection($0.range).isEmpty }
             // While one shot gives way to the next, the first holds its last frame on its own track.
@@ -240,6 +241,8 @@ public struct CutVideo: @unchecked Sendable {
             }
             volumes.append(volume)
         }
+        // Anything a rounding hair past the last picture has nothing to show, and then the system refuses to save the whole video.
+        if composition.duration > cursor { composition.removeTimeRange(CMTimeRange(start: cursor, end: composition.duration)) }
         let mix = AVMutableAudioMix()
         mix.inputParameters = volumes
 

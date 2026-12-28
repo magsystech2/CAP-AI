@@ -243,6 +243,23 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var original: CutPlan { CutPlan(pieces: clips.enumerated().map { Piece(clip: $0, span: Span($1.start, $1.end)) }) }
     public var scenes: [Scene] { take.scenes(edits, clips: clips) }
 
+    /// Every name a video gets before anyone has read its words starts like this.
+    public static let plainName = "Take, "
+
+    /// Where each piece keeps its crop. It only moves for a face that sits somewhere else, never for a small shift,
+    /// and a piece without a face stays where the one before it was.
+    public func aims(_ pieces: [Piece]) -> [CGPoint] {
+        var last: [Int: CGPoint] = [:]
+        return pieces.map { piece in
+            guard clips.indices.contains(piece.clip) else { return CGPoint(x: 0.5, y: 0.4) }
+            let now = last[piece.clip] ?? clips[piece.clip].focus
+            let seen = clips[piece.clip].focus(in: piece.span) ?? now
+            let aim = max(abs(seen.x - now.x), abs(seen.y - now.y)) > 0.08 ? seen : now
+            last[piece.clip] = aim
+            return aim
+        }
+    }
+
     /// The first words that play, as a name.
     public var openingWords: String? {
         let kept = take.kept(edits)
@@ -303,6 +320,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         (edits, deferredSpeech) = (fresh.edits, nil)
         // The numbers belong to other words now.
         review = SeenCuts()
+        if title.hasPrefix(Self.plainName), let name = openingWords { title = name }
         return true
     }
 

@@ -4,8 +4,8 @@ import Foundation
 import Testing
 @testable import KeelCore
 
-/// Writes a short one-color video, with no sound track at all.
-func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double) async throws {
+/// Writes a short one-color video, with no sound track at all. The right half can have those colors the other way around.
+func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double, halves: Bool = false) async throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240])
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -20,7 +20,7 @@ func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double) as
         let buffer = made!
         CVPixelBufferLockBaseAddress(buffer, [])
         let bytes = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(buffer)
-        for y in 0..<240 { for x in 0..<320 { let at = y * row + x * 4; (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (blue, green, red, 255) } }
+        for y in 0..<240 { for x in 0..<320 { let at = y * row + x * 4, turned = halves && x >= 160; (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (turned ? red : blue, green, turned ? blue : red, 255) } }
         CVPixelBufferUnlockBaseAddress(buffer, [])
         adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
     }
