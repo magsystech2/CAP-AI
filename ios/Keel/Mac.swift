@@ -284,6 +284,11 @@ extension View {
         if onMac { frame(maxWidth: width).frame(maxWidth: .infinity) } else { self }
     }
 
+    /// The same for a form, which still scrolls with the pointer beside it.
+    @ViewBuilder func readableForm(_ width: CGFloat) -> some View {
+        if onMac { GeometryReader { page in contentMargins(.horizontal, max(0, (page.size.width - width) / 2), for: .scrollContent) } } else { self }
+    }
+
     /// Takes videos dragged in from Finder.
     @ViewBuilder func takesVideos(_ over: Binding<Bool>, _ act: @escaping ([PickedVideo]) -> Bool) -> some View {
         if onMac {

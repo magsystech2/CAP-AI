@@ -691,16 +691,10 @@ private struct TemplatePage: View {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) }
             }
             Section {
-                Picker(selection: $tune) {
-                    Text("None").tag(Tune?.none)
-                    ForEach(Tune.everyday) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
-                    Section("South Indian") { ForEach(Tune.southIndian) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) } }
-                } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
-                // No size or style of its own: either one leaves only the tune's name to tap, not the whole row.
-                .onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
+                music.onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
             } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop()
+        .scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
@@ -713,7 +707,7 @@ private struct TemplatePage: View {
                 make(order)
             } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                 .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
-                .padding(.horizontal, 20).padding(.vertical, 10)
+                .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
         }
         // By file, not by photo: a restored or recolored photo is the same photo with a new file.
         .task(id: [items.first?.url.path ?? "", "\(grain)", "\(light)"]) { await showFinish() }
@@ -728,6 +722,38 @@ private struct TemplatePage: View {
             Task { await PhotoFix.finish() }
         }
     }
+
+    /// The whole row opens the tunes. On a Mac a picker would open them only from the tune's name.
+    @ViewBuilder private var music: some View {
+        if onMac {
+            Menu {
+                Group {
+                    Toggle("None", isOn: isChosen(nil))
+                    ForEach(Tune.everyday) { Toggle($0.name, systemImage: $0.symbol, isOn: isChosen($0)) }
+                    Section { ForEach(Tune.southIndian) { Toggle($0.name, systemImage: $0.symbol, isOn: isChosen($0)) } } header: { Text("South Indian").foregroundStyle(Color.muted) }
+                }
+                .menuChoices()
+            } label: {
+                HStack {
+                    Label { Text("Music").foregroundStyle(Color.ink) } icon: { Image(systemName: "music.note") }
+                    Spacer()
+                    if let tune { Label(tune.name, systemImage: tune.symbol) } else { Text("None") }
+                    Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(Color.brass).padding(.horizontal, 20).frame(minHeight: 46).contentShape(.rect)
+            }
+            .flatMenu().listRowInsets(EdgeInsets()).accessibilityLabel("Music, \(tune?.name ?? "None")")
+        } else {
+            // No size or style of its own: either one leaves only the tune's name to tap, not the whole row.
+            Picker(selection: $tune) {
+                Text("None").tag(Tune?.none)
+                ForEach(Tune.everyday) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) }
+                Section("South Indian") { ForEach(Tune.southIndian) { Label($0.name, systemImage: $0.symbol).tag(Tune?.some($0)) } }
+            } label: { Label("Music", systemImage: "music.note") } currentValueLabel: { Text(tune?.name ?? "None") }
+        }
+    }
+
+    private func isChosen(_ one: Tune?) -> Binding<Bool> { Binding { tune == one } set: { _ in tune = one } }
 
     private func switchPill(_ title: String, _ on: Binding<Bool>) -> some View {
         Button { withAnimation(.snappy) { on.wrappedValue.toggle() } } label: {
@@ -782,37 +808,38 @@ private struct TemplatePage: View {
         return text
     }
 
-    private var strip: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    Menu {
-                        if item.isPhoto {
-                            Section {
-                                ForEach(PhotoFix.allCases.filter { $0 != .colorize || item.canColorize }, id: \.self) { fix in
-                                    Toggle(fix.title, systemImage: fix.symbol, isOn: Binding { item.fixes.contains(fix) } set: { change(item, fix, $0) })
-                                }
-                            } header: { Text("Photo").foregroundStyle(Color.muted) }
-                            .menuChoices()
+    /// On a Mac they wrap, because a mouse can't scroll them sideways.
+    @ViewBuilder private var strip: some View {
+        if onMac { FlowLayout(gap: 10) { pictures.padding(.vertical, 5) }.padding(.vertical, 5) }
+        else { ScrollView(.horizontal) { HStack(spacing: 10) { pictures } }.scrollIndicators(.hidden) }
+    }
+
+    private var pictures: some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            Menu {
+                if item.isPhoto {
+                    Section {
+                        ForEach(PhotoFix.allCases.filter { $0 != .colorize || item.canColorize }, id: \.self) { fix in
+                            Toggle(fix.title, systemImage: fix.symbol, isOn: Binding { item.fixes.contains(fix) } set: { change(item, fix, $0) })
                         }
-                        if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
-                        if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }
-                        Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }
-                    } label: {
-                        Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
-                            .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
-                            .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4).dynamicTypeSize(...DynamicTypeSize.xLarge) } }
-                            .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
-                            .opacity(index < spots ? 1 : 0.35)
-                    }
-                    .flatMenu()
-                    .disabled(fixing != nil || loading != nil)
-                    .accessibilityValue(fixing == item.id ? "Working" : item.fixes.map(\.title).sorted().joined(separator: ", "))
-                    .accessibilityLabel("\(item.isPhoto ? "Photo" : "Video") \(index + 1) of \(items.count)")
+                    } header: { Text("Photo").foregroundStyle(Color.muted) }
+                    .menuChoices()
                 }
+                if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
+                if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }
+                Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }
+            } label: {
+                Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
+                    .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
+                    .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4).dynamicTypeSize(...DynamicTypeSize.xLarge) } }
+                    .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
+                    .opacity(index < spots ? 1 : 0.35)
             }
+            .flatMenu()
+            .disabled(fixing != nil || loading != nil)
+            .accessibilityValue(fixing == item.id ? "Working" : item.fixes.map(\.title).sorted().joined(separator: ", "))
+            .accessibilityLabel("\(item.isPhoto ? "Photo" : "Video") \(index + 1) of \(items.count)")
         }
-        .scrollIndicators(.hidden)
     }
 
     private func change(_ item: TemplateItem, _ fix: PhotoFix, _ on: Bool) {
