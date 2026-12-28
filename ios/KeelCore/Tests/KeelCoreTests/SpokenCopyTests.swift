@@ -7,10 +7,11 @@ import Testing
     let text = "We walked down to the water with a cup of coffee".split(separator: " ").map(String.init)
     // Read by the same voice, so where each word starts is known. The recogniser's times are off by up to a tenth of a second.
     guard AVSpeechSynthesisVoice(language: "en-US") != nil else { return } // no voice on this machine
-    // The voice loses its word marks while every core is busy, as they are when all tests run at once. So this waits for a quieter moment.
-    var made: SpokenCopy?
-    for turn in 0..<30 where made?.starts.contains(nil) ?? true {
-        if turn > 0 { try await Task.sleep(for: .seconds(0.5)) }
+    // The voice loses its word marks while every core is busy, as they are when all tests run at once. So this waits up to 30 seconds for a quieter moment.
+    let began = ContinuousClock.now
+    var made = await SpokenCopy.make(text, language: "en-US")
+    while made?.starts.contains(nil) ?? true, began.duration(to: .now) < .seconds(30) {
+        try await Task.sleep(for: .seconds(0.5))
         made = await SpokenCopy.make(text, language: "en-US")
     }
     let copy = try #require(made)
