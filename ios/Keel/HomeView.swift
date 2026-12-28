@@ -33,6 +33,8 @@ struct HomeView: View {
     @State private var deleting: Project?
     @State private var afterFilming: (() -> Void)?
     @State private var search = ""
+    /// What was typed on Home, for the search in Projects. Going to another page clears the search.
+    @State private var sought = ""
     @State private var chosen: Set<UUID> = []
     @State private var selecting = false
     @Environment(\.dynamicTypeSize) private var textSize
@@ -283,7 +285,7 @@ struct HomeView: View {
             let kept = current.filter { ids.contains($0.key) }
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
-        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab == .projects { library.newCuts = 0 } else { selecting = false } }
+        .onChange(of: tab) { _, _ in (search, sought) = (sought, ""); folder = ""; chosen = []; if tab == .projects { library.newCuts = 0 } else { selecting = false } }
         // Coming back from a project shouldn’t bring the search keyboard up again.
         .onChange(of: path) { _, now in if now.isEmpty { opening = nil } else { finding = false } }
         .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
@@ -566,7 +568,7 @@ struct HomeView: View {
                     if !dark && !library.projects.isEmpty {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
-                            TextField("Search projects", text: $search, prompt: Text("Search projects").foregroundStyle(Color.muted)).autocorrectionDisabled().onSubmit { if !search.isEmpty { tab = .projects } }
+                            TextField("Search projects", text: $search, prompt: Text("Search projects").foregroundStyle(Color.muted)).autocorrectionDisabled().onSubmit { if !search.isEmpty { sought = search; tab = .projects } }
                         }
                         .font(.system(size: 14)).padding(.horizontal, 14).frame(height: 40).frame(maxWidth: 260)
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }.keyTag("⌘F")
@@ -1145,7 +1147,7 @@ struct HomeView: View {
         Button("Rename", systemImage: "pencil") { newName = project.title; renaming = project }
         Button("Duplicate", systemImage: "plus.square.on.square") { library.duplicate(project) }
         Button("Move to folder", systemImage: "folder") { folderName = labels[project.id] ?? ""; moving = project }
-        Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }
+        Button("Delete", systemImage: "trash", role: .destructive) { deleting = project }.tint(.red) // or the trash can is brass beside red words
     }
 
     /// `picked` is nil outside selection.

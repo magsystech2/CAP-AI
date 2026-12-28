@@ -9,6 +9,8 @@ struct EditorView: View {
     @State private var fixing: Word?
     @State private var fixedText = ""
     @State private var tool: Tool?
+    /// How often Ask LineCut was asked for, so its field gets the cursor each time.
+    @State private var asked = 0
     @State private var advanced = false
     @State private var comparing = false
     @State private var reviewCut = false
@@ -220,7 +222,7 @@ struct EditorView: View {
 
     @ViewBuilder private func page(_ tool: Tool) -> some View {
         switch tool {
-        case .ask: AskSheet(model: model)
+        case .ask: AskSheet(model: model, called: asked)
         case .studio: StudioSheet(model: model, focus: start)
         case .scenes: SceneSheet(model: model)
         case .brief: BriefSheet(model: model)
@@ -536,6 +538,7 @@ struct EditorView: View {
     }
 
     private func openTool(_ item: Tool) {
+        if item == .ask { asked += 1 }
         if tool == item { return }
         away { show(item) }
     }

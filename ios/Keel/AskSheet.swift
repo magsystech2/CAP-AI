@@ -4,6 +4,8 @@ import SwiftUI
 /// Ask for an edit in your own words. Nothing changes until the person has seen it and says so.
 struct AskSheet: View {
     let model: EditorModel
+    /// Goes up each time someone asks for this page, also when it is already open.
+    var called = 0
     @State private var request = ""
     @State private var asking: Task<Void, Never>?
     @State private var answer: Assistant.Answer?
@@ -46,6 +48,12 @@ struct AskSheet: View {
             }
         }
         .onAppear { model.pause(); model.showsCut = true }
+        // On a Mac the bar beside the words looks like a field, so the next letters have to land in this one. On an iPhone the keyboard would hide the examples.
+        .task(id: called) {
+            guard onMac, Assistant.problem == nil else { return }
+            try? await Task.sleep(for: .seconds(0.15))
+            if !Task.isCancelled { typing = true }
+        }
         .onDisappear { asking?.cancel() }
         .onChange(of: model.project) { _, now in
             if answer != nil, now != basis { answer = nil; message = "The video changed, so ask again." }

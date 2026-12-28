@@ -846,7 +846,7 @@ private struct TemplatePage: View {
                 }
                 if index > 0 { Button("Move earlier", systemImage: "arrow.left") { withAnimation { items.swapAt(index, index - 1) } } }
                 if index + 1 < items.count { Button("Move later", systemImage: "arrow.right") { withAnimation { items.swapAt(index, index + 1) } } }
-                Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }
+                Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }.tint(.red)
             } label: {
                 Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
                     .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }

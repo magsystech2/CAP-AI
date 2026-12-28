@@ -226,26 +226,27 @@ enum KeySpot {
     }
 }
 
-/// A button's own keys, shown on it while ⌘, ⌥ or ⌃ is held.
+/// A button's own keys, shown on it while ⌘, ⌥ or ⌃ is held. No keys, no tag, but it stays around the view either way:
+/// a search field that lost its tag with the first letter was a new field, without the cursor.
 private struct KeyTag: ViewModifier {
-    let keys: String, spot: KeySpot
+    let keys: String?, spot: KeySpot
     private let held = HeldKeys.shared
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.appearsActive) private var isFront
     @Environment(\.keysAway) private var away
     @State private var id = UUID()
-    init(keys: String, spot: KeySpot) { (self.keys, self.spot) = (keys, spot) }
+    init(keys: String?, spot: KeySpot) { (self.keys, self.spot) = (keys, spot) }
 
     /// Keys that need none of the three show with any of them.
     private var shows: Bool {
-        guard !held.shown.isEmpty, isEnabled, isFront, !away else { return false }
+        guard let keys, !held.shown.isEmpty, isEnabled, isFront, !away else { return false }
         let own = Shortcut(keys, "").held
         return own.isSubset(of: ["⇧"]) || held.shown.isSubset(of: own)
     }
 
     func body(content: Content) -> some View {
         content.overlay(alignment: spot.alignment) {
-            if shows { KeyCap(keys, small: spot != .end && spot != .top && spot != .low).padding(spot.inset).offset(spot.offset).allowsHitTesting(false).accessibilityHidden(true) }
+            if shows, let keys { KeyCap(keys, small: spot != .end && spot != .top && spot != .low).padding(spot.inset).offset(spot.offset).allowsHitTesting(false).accessibilityHidden(true) }
         }
         .onAppear { held.put(keys, id) }.onDisappear { held.put(nil, id) }
         .onChange(of: keys) { _, keys in held.put(keys, id) }
@@ -258,6 +259,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-    @ViewBuilder func keyTag(_ keys: String?, _ spot: KeySpot = .end) -> some View { if onMac, let keys { modifier(KeyTag(keys: keys, spot: spot)) } else { self } }
+    @ViewBuilder func keyTag(_ keys: String?, _ spot: KeySpot = .end) -> some View { if onMac { modifier(KeyTag(keys: keys, spot: spot)) } else { self } }
     @ViewBuilder func keyHints(leading: CGFloat) -> some View { if onMac { overlay(alignment: .bottom) { KeyHints(leading: leading) } } else { self } }
 }
