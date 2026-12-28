@@ -753,4 +753,3 @@ private struct SurpriseScreen: UIViewRepresentable {
     func updateUIView(_ screen: Screen, context: Context) {}
 }
 
-private extension String { var lowercasedFirst: String { hasPrefix("Your") || hasPrefix("This") || hasPrefix("A ") || hasPrefix("Today") ? prefix(1).lowercased() + dropFirst() : self } }
