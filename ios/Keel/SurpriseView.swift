@@ -415,7 +415,7 @@ struct SurpriseView: View {
             .onAppear { maker.open() }
             .focusedSceneValue(\.surprise, onMac && maker.step == .ready && !choosing && !styling && !hiding && !library.isWorking ? SurpriseActions(
                 save: { finish(maker.order(), true) }, edit: { finish(maker.order(), false) }, style: { styling = true }, photos: { choosing = true }, turn: { maker.turn(!maker.wide) },
-                play: { if maker.player.rate == 0 { maker.player.play() } else { maker.player.pause() } }, again: maker.fromLibrary && !maker.week ? { maker.surprise() } : nil) : nil)
+                play: { playOrPause() }, again: maker.fromLibrary && !maker.week ? { maker.surprise() } : nil) : nil)
             .onDisappear { maker.close() }
             .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
             .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
@@ -445,10 +445,13 @@ struct SurpriseView: View {
                 .environment(\.colorScheme, .dark)
             } else if showsVideo {
                 Color.black.ignoresSafeArea()
-                if maker.wide { video.frame(maxHeight: .infinity).padding(.bottom, 210) }
-                // Its title and times sit at the edges, where the buttons would cover them.
-                else if maker.template == .oneDay || maker.template == .photoDump { video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
-                else { video.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
+                Group {
+                    if maker.wide { picture.frame(maxHeight: .infinity).padding(.bottom, 210) }
+                    // Its title and times sit at the edges, where the buttons would cover them.
+                    else if maker.template == .oneDay || maker.template == .photoDump { picture.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
+                    else { picture.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
+                }
+                .accessibilityHidden(true)
                 // Keeps the title clear of a bright sky.
                 LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom).frame(height: 170).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea().allowsHitTesting(false)
                 VStack(spacing: 0) {
@@ -459,7 +462,8 @@ struct SurpriseView: View {
                         Spacer()
                         Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More")
                     }
-                    Spacer()
+                    // The video for VoiceOver. In its full size it would lie over the choices, and a finger there would only find the video.
+                    spoken(Color.clear.allowsHitTesting(false))
                     controls
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)
@@ -573,14 +577,24 @@ struct SurpriseView: View {
 
     private var facts: String { maker.facts + ", \(maker.seconds) seconds, \(maker.template.title) style" + (maker.week && maker.fromLibrary ? ", \(maker.mood.rawValue) mood" : "") }
 
-    private var video: some View {
+    private var video: some View { spoken(picture) }
+
+    private func spoken(_ view: some View) -> some View {
+        view.accessibilityElement(children: .ignore).accessibilityLabel(busy ? maker.note : "Your video, \(maker.title)").accessibilityAddTraits(.startsMediaSession).accessibilityAction { playOrPause() }
+    }
+
+    private func playOrPause() {
+        guard maker.step == .ready else { return }
+        if maker.player.rate == 0 { maker.player.play() } else { maker.player.pause() }
+    }
+
+    private var picture: some View {
         Color.black.aspectRatio(maker.wide ? 16 / 9 : 9 / 16, contentMode: .fit)
             .overlay { if let first = maker.items.first { Image(uiImage: first.picture).resizable().scaledToFill().blur(radius: 18).opacity(0.7) } }
             .overlay { if maker.step == .ready { SurpriseScreen(player: maker.player) } }
             .overlay { if busy { VStack(spacing: 14) { ProgressView().controlSize(.large); Text(maker.note).font(.subheadline.weight(.medium)) }.tint(.white).foregroundStyle(.white).padding(20).background(.black.opacity(0.5), in: .rect(cornerRadius: 16)) } }
             .clipped().contentShape(.rect)
-            .onTapGesture { if maker.step == .ready { if maker.player.rate == 0 { maker.player.play() } else { maker.player.pause() } } }
-            .accessibilityElement(children: .ignore).accessibilityLabel(busy ? maker.note : "Your video, \(maker.title)").accessibilityAddTraits(.startsMediaSession)
+            .onTapGesture { playOrPause() }
     }
 
     private var saveButton: some View {
