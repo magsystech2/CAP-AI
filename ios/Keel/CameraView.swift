@@ -121,12 +121,14 @@ struct CameraView: View {
             case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, framing: $framing, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
             }
         }
-        .confirmationDialog("Throw away this take?", isPresented: $leaving, titleVisibility: .visible) {
+        .popup { $0.alert("Throw away this take?", isPresented: $leaving) {
             Button("Throw away", role: .destructive) { discard(); dismiss() }
-        } message: { Text("What you filmed isn't saved yet.") }
-        .confirmationDialog("Delete the last part?", isPresented: $redoing, titleVisibility: .visible) {
-            Button("Delete last part", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
-        } message: { Text("You can film it again right after.") }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("What you filmed isn't saved yet.") } }
+        .popup { $0.alert("Delete the last part?", isPresented: $redoing) {
+            Button("Delete", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You can film it again right after.") } }
         .popup { $0.alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {}.keyboardShortcut(.defaultAction) } message: { Text(notice ?? "") } }
     }
 

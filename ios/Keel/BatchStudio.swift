@@ -69,13 +69,10 @@ struct BatchStudio: View {
                 }.disabled(task != nil)
             }
             .interactiveDismissDisabled(task != nil || !results.isEmpty)
-            .confirmationDialog("Remove temporary exports? Save any files you want to keep first.",
-                                isPresented: $confirmClose, titleVisibility: .visible) {
-                Button("Close and remove temporary files", role: .destructive) {
-                    cleanUp()
-                    dismiss()
-                }
-            }
+            .popup { $0.alert("Close without these files?", isPresented: $confirmClose) {
+                Button("Close", role: .destructive) { cleanUp(); dismiss() }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("The videos listed here are removed. Save the ones you want to keep first.") } }
             .quickLookPreview($preview, in: files)
             .onDisappear {
                 if preview == nil && task != nil { cleanUp() }

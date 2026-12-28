@@ -572,8 +572,9 @@ final class EditorModel {
         } catch { if isOpen, !Task.isCancelled { readingNote = failed } }
     }
 
-    func answer(useNewWords: Bool) {
-        if useNewWords, let newWords { use(newWords) }
+    /// Without words the cuts stay.
+    func answer(with words: [Library.Read]?) {
+        if let words { use(words) }
         newWords = nil
     }
 

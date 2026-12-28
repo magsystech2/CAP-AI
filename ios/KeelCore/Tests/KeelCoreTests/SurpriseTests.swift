@@ -32,6 +32,15 @@ private let now = at(2026, 12, 23)
     #expect(Surprise.moments(photos, hidden: ["a0"], now: now, calendar: gregorian).first?.photos.map(\.id) == ["a1", "a2", "a3"])
 }
 
+@Test func hidingADayHidesItsNearCopiesToo() {
+    // Two shots of each, as people take them.
+    let photos = day("a", 2026, 12, 21, 4).flatMap { [$0, Surprise.Photo(id: $0.id + "-twin", date: $0.date.addingTimeInterval(2), favorite: $0.id == "a2")] }
+    let shown = Surprise.moments(photos, now: now, calendar: gregorian)[0].photos.map(\.id)
+    #expect(shown == ["a0", "a1", "a2-twin", "a3"])
+    #expect(Surprise.moments(photos, hidden: Set(shown), now: now, calendar: gregorian).isEmpty)
+    #expect(Surprise.week(photos, hidden: Set(shown), now: now, calendar: gregorian) == nil)
+}
+
 @Test func surpriseNamesAndOrdersDays() {
     let photos = day("old", 2026, 3, 11, 6) + day("year", 2025, 12, 23, 6) + day("new", 2026, 12, 22, 6) + day("past", 2024, 7, 3, 4)
     #expect(Surprise.moments(photos, now: now, calendar: gregorian).map(\.title) == ["A year ago today", "Your Tuesday", "March 11", "July 3, 2024"])

@@ -77,6 +77,11 @@ enum Appearance: String, CaseIterable {
     var scheme: ColorScheme? { switch self { case .light: .light; case .dark: .dark; case .system: nil } }
 }
 
+extension EnvironmentValues {
+    /// How the window behind a page looks now. A page that was dark for its video doesn't find back by itself when the look matches the iPhone.
+    @Entry var around: ColorScheme? = nil
+}
+
 /// Switches between the light and the dark look.
 struct LookButton: View {
     /// In a bar, which draws the button's shape itself.

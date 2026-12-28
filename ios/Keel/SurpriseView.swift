@@ -12,11 +12,12 @@ import Vision
     private(set) var note = ""
     private(set) var title = ""
     /// Where the photos come from, after how many there are.
-    private var detail = ""
+    private(set) var detail = ""
     /// How many the style really shows.
     var facts: String { let count = min(items.count, template.room(Surprise.texts(template, title: title))); return "\(count) \(count == 1 ? "photo" : "photos") \(detail)" }
     private(set) var template = Template.recap
     private(set) var items: [TemplateItem] = []
+    var showsVideo: Bool { step == .ready || (step == .working && !items.isEmpty) }
     let player = AVQueuePlayer()
     /// Always this week's photos, for Templates. Otherwise a day of its own choosing.
     let week: Bool
@@ -402,9 +403,11 @@ struct SurpriseView: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var styling = false
     @State private var hiding = false
+    @AppStorage(Appearance.key) private var look = Appearance.light
+    @Environment(\.around) private var around
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var showsVideo: Bool { maker.step == .ready || (maker.step == .working && !maker.items.isEmpty) }
+    private var showsVideo: Bool { maker.showsVideo }
     private var busy: Bool { maker.step == .working }
 
     var body: some View {
@@ -417,9 +420,10 @@ struct SurpriseView: View {
             .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
             .onChange(of: picks) { _, now in if !now.isEmpty { maker.use(now); picks = [] } }
             .sheet(isPresented: $styling) { StylePicker(now: maker.template, wide: maker.wide) { maker.change(to: $0) } }
-            .confirmationDialog("Don't show these photos again?", isPresented: $hiding, titleVisibility: .visible) {
-                Button("Don't show again", role: .destructive) { maker.hide() }
-            } message: { Text("Surprise skips every photo from \(maker.title.lowercasedFirst). They stay in Photos.") }
+            .popup { $0.alert("Don't show these photos again?", isPresented: $hiding) {
+                Button("Don't show", role: .destructive) { maker.hide() }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Surprise skips every photo \(maker.detail). They stay in Photos.") } }
     }
 
     // MARK: iPhone
@@ -470,6 +474,8 @@ struct SurpriseView: View {
                 .backdrop()
             }
         }
+        // The clock and a question show on the video too.
+        .preferredColorScheme(showsVideo ? .dark : look.scheme ?? around)
     }
 
     private func round(_ symbol: String, _ label: String, _ act: @escaping () -> Void) -> some View {

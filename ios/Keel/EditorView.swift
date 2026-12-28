@@ -108,10 +108,10 @@ struct EditorView: View {
         }
         .saysOnReturn { model.isReading ? "Still reading the words" : nil }
         .onChange(of: model.project.deferredSpeech) { _, now in if now != true, !model.project.take.isQuiet { byHand = false } }
-        .confirmationDialog("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(useNewWords: false) } }), titleVisibility: .visible) {
-            Button("Use the words") { model.answer(useNewWords: true) }
-            Button("Keep my cuts", role: .cancel) { model.answer(useNewWords: false) }
-        } message: { Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") }
+        .popup { $0.alert("The words are ready", isPresented: Binding(get: { model.newWords != nil }, set: { if !$0 { model.answer(with: nil) } }), presenting: model.newWords) { words in
+            Button("Use the words") { model.answer(with: words) }.keyboardShortcut(.defaultAction)
+            Button("Keep my cuts", role: .cancel) {}
+        } message: { _ in Text("Your cuts were made without them, so they start over. Text, sound and style stay. You can undo this.") } }
         .popup { $0.alert(model.library.unfinished == .recording ? "Stop recording?" : "Stop adding the video?", isPresented: Binding(get: { model.library.leaving != nil }, set: { if !$0 { model.library.leaving = nil } }), presenting: model.library.leaving) { next in
             if model.library.unfinished == .recording {
                 Button("Stop and keep it") { next() }.keyboardShortcut(.defaultAction)

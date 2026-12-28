@@ -109,6 +109,7 @@ struct TemplatesSheet: View {
     private var saved = SavedTemplates()
     private var found: [Template] { Template.allCases.filter { search.isEmpty ? (group == .saved ? saved.has($0) : group.holds($0)) : $0.matches(search) } }
     @AppStorage(Appearance.key) private var look = Appearance.light
+    @Environment(\.around) private var around
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -157,7 +158,7 @@ struct TemplatesSheet: View {
             }
         }
         // An open page doesn't follow the window when the look changes.
-        .preferredColorScheme(look.scheme)
+        .preferredColorScheme(!onMac && path.last == .week && maker.showsVideo ? .dark : look.scheme ?? around)
         // Nothing over a template but its own controls.
         .statusBarHidden(isLooking)
         .task { await maker.peek() }

@@ -104,10 +104,14 @@ struct HomeView: View {
 
     /// What the keys do to the projects being chosen.
     private var picks: PickActions? {
-        guard selecting, path.isEmpty, !exportingBatch, !deletingMany, library.saving == nil else { return nil }
+        guard selecting, path.isEmpty, !exportingBatch, !deletingMany, deleting == nil, library.saving == nil else { return nil }
         let some = !chosen.isEmpty, shown = Set(found.map(\.id))
         return PickActions(all: { chosen = chosen == shown ? [] : shown }, export: some ? { exportingBatch = true } : nil, save: some ? saveChosen : nil,
-                           delete: some ? { deletingMany = true } : nil, done: { (selecting, chosen) = (false, []) })
+                           delete: some ? deleteChosen : nil, done: { (selecting, chosen) = (false, []) })
+    }
+    /// One is asked about by name.
+    private func deleteChosen() {
+        if chosen.count == 1, let one = library.projects.first(where: { chosen.contains($0.id) }) { deleting = one } else { deletingMany = true }
     }
     private func saveChosen() { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) }
 
@@ -317,11 +321,12 @@ struct HomeView: View {
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
             TemplatesSheet(first: choice.template, filling: $fillingTemplate) { order, save in afterTools = { make(order, save: save) }; templates = nil }
-            .environment(\.popped, false)
+            .environment(\.popped, false).environment(\.around, scheme)
             .sharing(library)
         }
         .fullScreenCover(isPresented: $surprising, onDismiss: { afterTools?(); afterTools = nil }) {
             SurpriseView(maker: maker, close: { surprising = false }) { order, save in afterTools = { make(order, save: save) }; surprising = false }
+            .environment(\.around, scheme)
             .sharing(library)
         }
         .sheet(item: onMac ? .constant(nil) : $adding, onDismiss: { afterAdding?(); afterAdding = nil }) { [pending] kind in
@@ -347,11 +352,12 @@ struct HomeView: View {
             SavingView()
             .sharing(library)
         }
-        .confirmationDialog("The take you filmed", isPresented: Binding(get: { waiting != nil }, set: { if !$0 { waiting = nil } }), titleVisibility: .visible, presenting: waiting) { take in
+        .popup { $0.alert("The take you filmed", isPresented: Binding(get: { waiting != nil }, set: { if !$0 { waiting = nil } }), presenting: waiting) { take in
             Button("Make a project") { (intent, pending) = (.auto, nil); finish(take) }
             Button("Save to Photos") { Task { await library.saveToPhotos(take) } }
             Button("Delete the take", role: .destructive) { library.remove(take) }
-        } message: { take in Text("Filmed \(take.created.formatted(date: .abbreviated, time: .shortened)). Deleting it can't be undone.") }
+            Button("Cancel", role: .cancel) {}
+        } message: { take in Text("Filmed \(take.created.formatted(date: .abbreviated, time: .shortened)). Deleting it can't be undone.") } }
         .popup { $0.alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { project in
             TextField("Name", text: $newName)
             Button("Save") { library.rename(project, newName) }.keyboardShortcut(.defaultAction)
@@ -364,7 +370,7 @@ struct HomeView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Your edits are removed too. Videos from Photos stay there, but ones filmed in LineCut may have no other copy.") } }
-        .asksToDelete($deleting, library.delete)
+        .asksToDelete($deleting) { library.delete($0); (chosen, selecting) = ([], false) }
     }
 
     private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }
@@ -1246,7 +1252,7 @@ struct HomeView: View {
                 Label(chosen.isEmpty ? onMac ? "Click the videos you want" : "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").labelStyle(RoomyLabel()).lineLimit(textSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
             }
             .mainButton().keyTag("⌘E")
-            Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
+            Button("Delete", systemImage: "trash", role: .destructive, action: deleteChosen)
                 .labelStyle(.iconOnly).plainButton().keyTag("⌘⌫", .corner)
         }
         .controlSize(.large).dynamicTypeSize(...DynamicTypeSize.accessibility1)
