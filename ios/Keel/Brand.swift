@@ -207,7 +207,7 @@ struct AddVideoSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .dimSheet()
-        .presentationDetents([.medium, .large])
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .fitsMac(height: 390)
         .presentationDragIndicator(.visible)
         .onChange(of: selection) { _, items in

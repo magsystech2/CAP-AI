@@ -123,7 +123,10 @@ final class Library {
     init() {
         // A single export stays available for ShareLink until the next export or launch.
         ProjectStore.removeAllExports()
+        let leftovers = Leftovers()
+        Task.detached(priority: .background) { leftovers.removeCopies() }
         findRecordings()
+        Task { if await leftovers.rescueFilms(to: shelf) { findRecordings() } }
         findQueue()
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -607,6 +610,8 @@ final class Library {
     private let waitingShelf = QueueShelf()
     private var shelving: [UUID: Task<Void, Never>] = [:]
     private var finishedJobs = 0
+    /// Cuts Multi made that nobody has looked at yet.
+    var newCuts = 0
 
     func enqueue(_ items: [(String, Load)], combine: Bool, manual: Bool = false, plain: Bool = false) {
         guard !items.isEmpty else { return }
@@ -666,7 +671,12 @@ final class Library {
     private func advance() {
         guard working == nil, !isPaused else { return }
         guard let next = queue.first(where: { $0.problem == nil })?.id else {
-            if finishedJobs > 0 { Notices.post(finishedJobs == 1 ? "Your video is cut" : "Your \(finishedJobs) videos are cut", "Open LineCut to look at the cuts.") }
+            if finishedJobs > 0 {
+                let news = finishedJobs == 1 ? "Your video is cut" : "Your \(finishedJobs) videos are cut"
+                Notices.post(news, "Open LineCut to look at the cuts.")
+                Spoken.say(news)
+                newCuts += finishedJobs
+            }
             finishedJobs = 0
             return
         }

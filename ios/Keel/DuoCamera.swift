@@ -198,7 +198,7 @@ final class DuoCamera: CameraBase, AVCaptureVideoDataOutputSampleBufferDelegate,
     override func record(upTo seconds: Double, _ done: @escaping @Sendable (URL?) -> Void) {
         flow.async { [self] in
             let free = (try? URL.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? .max
-            guard free > 500 * 1024 * 1024, let film = try? FilmWriter(url: .temporaryDirectory.appending(path: "\(UUID().uuidString).mov"), size: Self.size, early: heard) else { done(nil); return }
+            guard free > 500 * 1024 * 1024, let film = try? FilmWriter(url: Leftovers.newFilm(), size: Self.size, early: heard) else { done(nil); return }
             (self.film, limit, finished) = (film, seconds, done)
         }
     }

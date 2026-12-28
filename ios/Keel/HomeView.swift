@@ -279,7 +279,7 @@ struct HomeView: View {
             let kept = current.filter { ids.contains($0.key) }
             if kept.count != current.count, let data = try? JSONEncoder().encode(kept) { tags = data }
         }
-        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab != .projects { selecting = false } }
+        .onChange(of: tab) { _, _ in search = ""; folder = ""; chosen = []; if tab == .projects { library.newCuts = 0 } else { selecting = false } }
         // Coming back from a project shouldn’t bring the search keyboard up again.
         .onChange(of: path) { _, now in if now.isEmpty { opening = nil } else { finding = false } }
         .task(id: library.projects.map(\.id)) { sizes = await library.sizes() }
@@ -872,6 +872,8 @@ struct HomeView: View {
     private var batchTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // Very large text makes the two cards taller than the screen, so what is going on comes first.
+                if textSize.isAccessibilitySize { progress }
                 let layout = onMac ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(spacing: 14))
                 layout {
                     startCard("Cut several videos", "scissors", "Pick up to 10. LineCut cuts them one after another.", "Choose videos") { add(.auto) }
@@ -879,10 +881,30 @@ struct HomeView: View {
                         .disabled(library.projects.isEmpty)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                jobs
+                if !textSize.isAccessibilitySize { progress }
             }
             .padding(20).readable(760)
         }
+    }
+
+    @ViewBuilder private var progress: some View {
+        if library.newCuts > 0, !library.isWorking { cutsReady }
+        jobs
+    }
+
+    /// Side by side, or one below the other when the text is very large.
+    private var row: AnyLayout { textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout()) }
+
+    /// Says where the cuts went once Multi is done.
+    private var cutsReady: some View {
+        let one = library.newCuts == 1
+        return row {
+            Text(one ? "Your cut is ready" : "Your \(library.newCuts) cuts are ready").font(.display(.headline)).foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Button { tab = .projects } label: { Text(one ? "See it" : "See them").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect) }
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).card(18)
     }
 
     // MARK: Projects
@@ -1156,16 +1178,16 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 12) {
                 if library.isPaused {
                     Text(library.queue.count == 1 ? "1 video is still waiting" : "\(library.queue.count) videos are still waiting").font(.display(.headline)).foregroundStyle(Color.ink)
-                    Text("LineCut closed before it got to them.").font(.footnote).foregroundStyle(Color.muted)
+                    Text("LineCut closed before it got to \(library.queue.count == 1 ? "it" : "them").").font(.footnote).foregroundStyle(Color.muted)
                 }
                 ForEach(library.queue) { job in jobRow(job) }
                 if library.isPaused {
                     Button { library.carryOn() } label: { Text("Carry on").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity) }.mainButton()
                 }
                 if library.isWorking {
-                    HStack {
+                    row {
                         Text(onMac ? "You can use other apps meanwhile." : "Keep LineCut open. If it closes, the rest will wait here.").font(.footnote).foregroundStyle(Color.muted)
-                        Spacer()
+                            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                         Button("Stop all", role: .destructive) { library.stopQueue() }.font(.footnote.weight(.medium)).frame(minHeight: 44)
                     }
                 }
@@ -1217,18 +1239,18 @@ struct HomeView: View {
                     Label("Save whole cuts to Photos", systemImage: "photo")
                 }
             } label: {
-                Label(chosen.isEmpty ? onMac ? "Click the videos you want" : "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").lineLimit(1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
+                Label(chosen.isEmpty ? onMac ? "Click the videos you want" : "Tap the videos you want" : "Export \(chosen.count)", systemImage: chosen.isEmpty ? "hand.tap" : "square.and.arrow.up").labelStyle(RoomyLabel()).lineLimit(textSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.7).font(.headline).frame(maxWidth: .infinity, minHeight: 34).foregroundStyle(chosen.isEmpty ? Color.muted : Color.onWalnut)
             }
             .mainButton().keyTag("⌘E")
             Button("Delete", systemImage: "trash", role: .destructive) { deletingMany = true }
                 .labelStyle(.iconOnly).plainButton().keyTag("⌘⌫", .corner)
         }
-        .controlSize(.large)
+        .controlSize(.large).dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .disabled(chosen.isEmpty)
     }
 
     private func jobRow(_ job: Library.Job) -> some View {
-        HStack {
+        row {
             VStack(alignment: .leading) {
                 Text(job.name).bold()
                 if let problem = job.problem {
@@ -1238,10 +1260,13 @@ struct HomeView: View {
                     if case .downloading(let value) = library.stage { ProgressView(value: value) }
                     else { ProgressView() }
                 } else { Text("Waiting") }
-            }.font(.subheadline)
-            Spacer()
-            if job.problem != nil { Button("Retry") { library.retry(job) } }
-            Button("Remove", systemImage: "xmark") { library.dismiss(job) }.labelStyle(.iconOnly).frame(width: 44, height: 44)
+            }
+            .font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                if job.problem != nil { Button("Retry") { library.retry(job) }.frame(minHeight: 44) }
+                if textSize.isAccessibilitySize { Spacer() }
+                Button("Remove", systemImage: "xmark") { library.dismiss(job) }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }
         }
         .buttonStyle(.borderless)
         .foregroundStyle(Color.ink)

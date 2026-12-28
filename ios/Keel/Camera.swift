@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import KeelCore
 import SwiftUI
 
 /// What the chosen camera can do, for the buttons on screen.
@@ -257,7 +258,7 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
             stopsEarly = false
             output.maxRecordedDuration = CMTime(seconds: seconds, preferredTimescale: 600)
             output.minFreeDiskSpaceLimit = 500 * 1024 * 1024 // stop while the film can still be saved
-            output.startRecording(to: .temporaryDirectory.appending(path: "\(UUID().uuidString).mov"), recordingDelegate: self)
+            output.startRecording(to: Leftovers.newFilm(), recordingDelegate: self)
         }
     }
 

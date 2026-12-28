@@ -155,16 +155,14 @@ public final class CaptionPainter: @unchecked Sendable {
         }
     }
 
+    /// Every typeface is looked up once and then copied to size. On the Mac each lookup waits for a system service, which once left one unanswered.
+    private nonisolated(unsafe) static let faces: [Face: CTFont] = [
+        .rounded: "ArialRoundedMTBold", .serif: "Georgia-Bold", .poster: "AvenirNextCondensed-Heavy", .script: "SnellRoundhand-Black", .typed: "Courier-Bold",
+    ].mapValues { CTFontCreateWithName($0 as CFString, 12, nil) }
+
     static func font(_ points: Double, _ face: Face) -> CTFont {
-        switch face {
-        case .clean: break
-        case .rounded: return CTFontCreateWithName("ArialRoundedMTBold" as CFString, points, nil)
-        case .serif: return CTFontCreateWithName("Georgia-Bold" as CFString, points, nil)
-        case .poster: return CTFontCreateWithName("AvenirNextCondensed-Heavy" as CFString, points * 1.1, nil)
-        case .script: return CTFontCreateWithName("SnellRoundhand-Black" as CFString, points * 1.15, nil)
-        case .typed: return CTFontCreateWithName("Courier-Bold" as CFString, points, nil)
-        }
-        return CTFontCreateUIFontForLanguage(.emphasizedSystem, points, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, points, nil)
+        guard let found = faces[face] else { return CTFontCreateUIFontForLanguage(.emphasizedSystem, points, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, points, nil) }
+        return CTFontCreateCopyWithAttributes(found, points * (face == .poster ? 1.1 : face == .script ? 1.15 : 1), nil, nil)
     }
 
     private func draw(_ caption: Caption, word: Int, size: CGSize) -> CIImage? {

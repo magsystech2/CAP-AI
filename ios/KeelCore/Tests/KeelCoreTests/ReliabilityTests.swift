@@ -179,3 +179,24 @@ private func same(_ a: CutPlan, _ b: CutPlan) -> Bool {
         #expect(same(it.plan, before), "\(edges) \(before.pieces) \(it.plan.pieces)")
     }
 }
+
+@Test func onlyCopiesFromEarlierLaunchesAreCleared() throws {
+    let folder = try workspace(), files = FileManager.default
+    defer { try? files.removeItem(at: folder) }
+    func make(_ name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        return url
+    }
+    let copies = try [make("\(UUID().uuidString).jpg"), make("\(UUID().uuidString).mp4"), make("\(UUID().uuidString)/preview.mp4")]
+    let others = try [make("whoosh.wav"), make("TemporaryItems/a"), make("Exports/LineCut video.mp4"), Leftovers.newFilm(in: folder)]
+    try Data("film".utf8).write(to: others[3])
+    let leftovers = Leftovers(in: folder)
+    // A photo picked after opening LineCut keeps its own, older date.
+    let picked = try make("\(UUID().uuidString).jpg")
+    try files.setAttributes([.modificationDate: Date.distantPast, .creationDate: Date.distantPast], ofItemAtPath: picked.path)
+    leftovers.removeCopies()
+    #expect(copies.allSatisfy { !files.fileExists(atPath: $0.path) })
+    #expect((others + [picked]).allSatisfy { files.fileExists(atPath: $0.path) })
+}

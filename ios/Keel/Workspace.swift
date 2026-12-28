@@ -132,7 +132,7 @@ struct ArrangeView: View {
                 HStack(spacing: 12) {
                     Button { dismiss() } label: { Text("Cancel").padding(.horizontal, 6) }.plainButton().fixedSize().keyboardShortcut(.cancelAction)
                     Button { start(together) } label: {
-                        Label(together ? "Import as one" : clips.count == 1 ? "Import 1 clip" : "Import \(clips.count) clips", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                        Label(together ? "Import as one" : clips.count == 1 ? "Import 1 clip" : "Import \(clips.count) clips", systemImage: "square.and.arrow.down").labelStyle(RoomyLabel()).frame(maxWidth: .infinity)
                     }
                     .mainButton().keyboardShortcut(.defaultAction).disabled(clips.isEmpty)
                 }

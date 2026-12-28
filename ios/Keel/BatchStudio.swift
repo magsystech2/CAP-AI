@@ -111,9 +111,9 @@ struct BatchStudio: View {
             Picker("Frame", selection: $format) {
                 ForEach(OutputView.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            Picker("Short side", selection: $resolution) {
-                Text("Up to 720p").tag(720)
-                Text("Up to 1080p").tag(1080)
+            Picker("Short side up to", selection: $resolution) {
+                Text("720p").tag(720)
+                Text("1080p").tag(1080)
             }
             if let first = projects.first(where: { !$0.needsReview }), outputs.count > 1 {
                 Toggle("Match captions and color to “\(first.title)”", isOn: $matchStyle)

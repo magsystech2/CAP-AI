@@ -76,9 +76,9 @@ struct OutputView: View {
                 ForEach(Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if format != .current { Text("Centers the crop around the clip’s focus. Your project stays unchanged.") }
-            Picker("Short side", selection: $resolution) {
-                Text("Up to 720p").tag(720)
-                Text("Up to 1080p").tag(1080)
+            Picker("Short side up to", selection: $resolution) {
+                Text("720p").tag(720)
+                Text("1080p").tag(1080)
             }
             Text("About " + estimate + ". The real size can differ.").font(.footnote).foregroundStyle(Color.muted)
         } header: { Text("Edited cut · " + clock(model.cutLength)).foregroundStyle(Color.muted) }

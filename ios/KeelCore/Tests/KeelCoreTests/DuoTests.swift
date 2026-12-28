@@ -69,33 +69,36 @@ import Testing
 }
 
 /// One white flash and one beep at the same moment have to stay together, also when sound comes in ahead of the picture.
+private let origin = 5000.0, rate = 48000.0
+
+private func sound(_ index: Int) throws -> CMSampleBuffer { // 1024 samples each, a beep from 1.0 to 1.2 s
+    let at = Double(index * 1024) / rate
+    var data = (0..<1024).map { n -> Int16 in let t = at + Double(n) / rate; return t >= 1 && t < 1.2 ? Int16(20000 * sin(2 * .pi * 1000 * t)) : 0 }
+    var stream = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+                                             mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+    var format: CMAudioFormatDescription?
+    CMAudioFormatDescriptionCreate(allocator: nil, asbd: &stream, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+    var block: CMBlockBuffer?
+    CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: 2048, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 2048, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+    CMBlockBufferReplaceDataBytes(with: &data, blockBuffer: block!, offsetIntoDestination: 0, dataLength: 2048)
+    var sample: CMSampleBuffer?
+    CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block!, formatDescription: format!, sampleCount: 1024,
+                                                         presentationTimeStamp: CMTime(seconds: origin + at, preferredTimescale: 48000), packetDescriptions: nil, sampleBufferOut: &sample)
+    return sample!
+}
+
+private func frame(_ white: Bool) -> CVPixelBuffer {
+    var made: CVPixelBuffer?
+    CVPixelBufferCreate(nil, 270, 480, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &made)
+    CVPixelBufferLockBaseAddress(made!, [])
+    memset(CVPixelBufferGetBaseAddress(made!)!, white ? 255 : 0, CVPixelBufferGetDataSize(made!))
+    CVPixelBufferUnlockBaseAddress(made!, [])
+    return made!
+}
+
 @Test func writtenFilmKeepsSoundAndPictureTogether() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
     defer { try? FileManager.default.removeItem(at: url) }
-    let origin = 5000.0, rate = 48000.0
-    func sound(_ index: Int) throws -> CMSampleBuffer { // 1024 samples each, a beep from 1.0 to 1.2 s
-        let at = Double(index * 1024) / rate
-        var data = (0..<1024).map { n -> Int16 in let t = at + Double(n) / rate; return t >= 1 && t < 1.2 ? Int16(20000 * sin(2 * .pi * 1000 * t)) : 0 }
-        var stream = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-                                                 mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
-        var format: CMAudioFormatDescription?
-        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &stream, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
-        var block: CMBlockBuffer?
-        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: 2048, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 2048, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
-        CMBlockBufferReplaceDataBytes(with: &data, blockBuffer: block!, offsetIntoDestination: 0, dataLength: 2048)
-        var sample: CMSampleBuffer?
-        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block!, formatDescription: format!, sampleCount: 1024,
-                                                             presentationTimeStamp: CMTime(seconds: origin + at, preferredTimescale: 48000), packetDescriptions: nil, sampleBufferOut: &sample)
-        return sample!
-    }
-    func frame(_ white: Bool) -> CVPixelBuffer {
-        var made: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 270, 480, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &made)
-        CVPixelBufferLockBaseAddress(made!, [])
-        memset(CVPixelBufferGetBaseAddress(made!)!, white ? 255 : 0, CVPixelBufferGetDataSize(made!))
-        CVPixelBufferUnlockBaseAddress(made!, [])
-        return made!
-    }
     // Filming starts at 0.5 s. Sound from before is already here, and stays 0.2 s ahead of the picture.
     let writer = try FilmWriter(url: url, size: CGSize(width: 270, height: 480), early: try (15..<33).map(sound))
     var heard = 33
@@ -121,4 +124,50 @@ import Testing
     let writer = try FilmWriter(url: url, size: CGSize(width: 270, height: 480))
     let film = await withCheckedContinuation { next in writer.finish { next.resume(returning: $0) } }
     #expect(film == nil && !FileManager.default.fileExists(atPath: url.path))
+}
+
+@Test func aFilmCutShortIsFoundAgain() async throws {
+    let folder = try workspace(), files = FileManager.default
+    defer { try? files.removeItem(at: folder) }
+    let filming = Leftovers.newFilm(in: folder), left = Leftovers.newFilm(in: folder), torn = Leftovers.newFilm(in: folder)
+    let broken = Leftovers.newFilm(in: folder), empty = Leftovers.newFilm(in: folder)
+    let writer = try FilmWriter(url: filming, size: CGSize(width: 270, height: 480))
+    var heard = 0
+    for n in 0..<330 {
+        while !writer.isReady { try await Task.sleep(for: .milliseconds(5)) }
+        writer.add(frame(false), at: CMTime(seconds: origin + Double(n) / 30, preferredTimescale: 600))
+        while Double(heard * 1024) / rate < Double(n) / 30 + 0.2 { writer.add(try sound(heard)); heard += 1 }
+    }
+    // LineCut closes in the middle of filming. What is on disk by then is all there is.
+    try await Task.sleep(for: .milliseconds(300))
+    try files.copyItem(at: filming, to: left)
+    // The phone went off while the last piece was being written. The film ends before that piece.
+    let picture = try #require(try await AVURLAsset(url: left).loadTracks(withMediaType: .video).first)
+    let missing = try #require(picture.makeSampleCursor(presentationTimeStamp: CMTime(seconds: 9, preferredTimescale: 600))).currentSampleStorageRange.offset
+    try Data(contentsOf: left).prefix(Int(missing)).write(to: torn)
+    let yesterday = Date(timeIntervalSinceNow: -86_400)
+    for film in [left, torn] { try files.setAttributes([.creationDate: yesterday], ofItemAtPath: film.path) }
+    _ = await withCheckedContinuation { next in writer.finish { next.resume(returning: $0) } }
+    try files.removeItem(at: filming)
+    try Data("not a film".utf8).write(to: broken)
+    try Data().write(to: empty)
+
+    let shelf = RecordingShelf(root: folder.appending(path: "Recordings"))
+    #expect(await Leftovers(in: folder).rescueFilms(to: shelf))
+    let found = shelf.waiting()
+    #expect(found.count == 2)
+    var lengths: [Double] = []
+    for take in found {
+        #expect(take.files.count == 1 && abs(take.created.timeIntervalSince(yesterday)) < 2)
+        // A project can be made of it: the sound and the picture can be read to the end.
+        let film = AVURLAsset(url: try #require(take.urls.first)), info = try await Media.info(film)
+        #expect(try await Media.pcm(film, duration: info.duration).count > Int(4 * Media.rate))
+        #expect(try await color(film, at: info.duration - 0.2)[0] < 60)
+        lengths.append(info.duration)
+    }
+    #expect(lengths.max()! > 9.9 && lengths.min()! > 4.9, "\(lengths)")
+    #expect(try files.contentsOfDirectory(atPath: folder.path) == ["Recordings"])
+    // The next launch finds nothing new.
+    #expect(await !Leftovers(in: folder).rescueFilms(to: shelf))
+    #expect(shelf.waiting().count == 2)
 }

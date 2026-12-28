@@ -586,7 +586,8 @@ struct CameraView: View {
             Spoken.say("Filming stopped. \(Spoken.time(length)) saved")
         }
         else {
-            if let url { try? FileManager.default.removeItem(at: url) }
+            // A good film that couldn't be put away stays, and is found again when LineCut opens the next time.
+            if let url, length <= 0.2 { try? FileManager.default.removeItem(at: url) }
             notice = parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
         }
         state = .ready

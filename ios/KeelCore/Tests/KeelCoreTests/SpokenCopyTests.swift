@@ -6,7 +6,14 @@ import Testing
 @Test func wordStartsComeFromTheSpokenCopy() async throws {
     let text = "We walked down to the water with a cup of coffee".split(separator: " ").map(String.init)
     // Read by the same voice, so where each word starts is known. The recogniser's times are off by up to a tenth of a second.
-    guard let copy = await SpokenCopy.make(text, language: "en-US") else { return } // no voice on this machine
+    guard AVSpeechSynthesisVoice(language: "en-US") != nil else { return } // no voice on this machine
+    // The voice loses its word marks while every core is busy, as they are when all tests run at once. So this waits for a quieter moment.
+    var made: SpokenCopy?
+    for turn in 0..<30 where made?.starts.contains(nil) ?? true {
+        if turn > 0 { try await Task.sleep(for: .seconds(0.5)) }
+        made = await SpokenCopy.make(text, language: "en-US")
+    }
+    let copy = try #require(made)
     let truth = copy.starts.compactMap { $0 }
     try #require(truth.count == text.count)
     let end = Double(copy.pcm.count) / 16000

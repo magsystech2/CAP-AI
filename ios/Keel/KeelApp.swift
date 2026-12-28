@@ -195,6 +195,14 @@ extension View {
     func hoverGlow(_ radius: Double? = nil) -> some View { modifier(HoverGlow(radius: radius)) }
 }
 
+/// Very large text needs the room the icon takes.
+struct RoomyLabel: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var textSize
+    func makeBody(configuration: Configuration) -> some View {
+        if textSize.isAccessibilitySize { configuration.title.multilineTextAlignment(.center) } else { Label(configuration) }
+    }
+}
+
 private struct HoverGlow: ViewModifier {
     let radius: Double?
     @State private var over = false
