@@ -61,7 +61,7 @@ struct BatchStudio: View {
             Form { Group {
                 if jobs.isEmpty { options } else { queue }
             }.listRowBackground(Color.surface) }
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
+            .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Done") {
@@ -118,7 +118,7 @@ struct BatchStudio: View {
             if let first = projects.first(where: { !$0.needsReview }), outputs.count > 1 {
                 Toggle("Match captions and color to “\(first.title)”", isOn: $matchStyle)
             }
-            Text("Applies to exported copies only. Each project keeps its own cuts and audio.").font(.footnote)
+            Text("Applies to exported copies only. Each project keeps its own cuts and audio.").font(.footnote).foregroundStyle(Color.muted)
         } header: { Text("Apply to all").foregroundStyle(Color.muted) }
         Section {
             ForEach(outputs, id: \.project.id) { item in
@@ -162,7 +162,7 @@ struct BatchStudio: View {
                 Button(stopping ? "Stopping…" : "Stop and keep finished projects", role: .cancel) {
                     stopping = true
                     task?.cancel()
-                }.disabled(stopping)
+                }.dims().disabled(stopping)
             } else {
                 if !remaining.isEmpty {
                     Button("Retry unfinished projects (\(remaining.count))") { start(remaining) }
@@ -171,7 +171,7 @@ struct BatchStudio: View {
                     ShareLink(items: ready, preview: { url in
                         SharePreview(url.lastPathComponent, image: Image(systemName: "film"))
                     }) { Label(ready.count == 1 ? "Share or save 1 file" : "Share or save \(ready.count) files", systemImage: "square.and.arrow.up") }
-                    Text(onMac ? "Click a file to preview it. Save your files before closing." : "Tap a file to preview it. Save to Files before closing.").font(.footnote)
+                    Text(onMac ? "Click a file to preview it. Save your files before closing." : "Tap a file to preview it. Save to Files before closing.").font(.footnote).foregroundStyle(Color.muted)
                 } else {
                     Button("Change settings") { jobs = []; errors = [:] }
                 }
@@ -184,13 +184,13 @@ struct BatchStudio: View {
                     ForEach(urls, id: \.self) { url in
                         Button { preview = url } label: {
                             Label(url.lastPathComponent, systemImage: "play.circle")
-                        }.disabled(task != nil)
+                        }.dims().disabled(task != nil)
                     }
                 } else if active == id {
                     Text("Rendering · \(job.names.count) MP4")
                 } else if let error = errors[id] {
                     Text(error).foregroundStyle(.red)
-                    Button("Retry project") { start([job]) }.disabled(task != nil)
+                    Button("Retry project") { start([job]) }.dims().disabled(task != nil)
                 } else {
                     Text(task == nil ? "Stopped" : "Queued").foregroundStyle(.secondary)
                 }

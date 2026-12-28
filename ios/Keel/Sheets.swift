@@ -173,7 +173,7 @@ struct ExportSheet: View {
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
                 if inPhotos == .failed {
-                    Button { retrying = true; Task { await model.addExportToPhotos(url); retrying = false } } label: { Text("Try Photos again").frame(minHeight: 44).contentShape(.rect) }.disabled(retrying)
+                    Button { retrying = true; Task { await model.addExportToPhotos(url); retrying = false } } label: { Text("Try Photos again").frame(minHeight: 44).contentShape(.rect) }.dims().disabled(retrying)
                 } else if !saved, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 next
                 Button("Done") { dismiss() }.frame(minHeight: 44)

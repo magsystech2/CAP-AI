@@ -194,6 +194,8 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color.hairline, lineWidth: 0.75).allowsHitTesting(false) }
             .frame(maxWidth: 520).padding(.horizontal, 16).padding(.bottom, 8)
     }
+    /// For a form or list whose buttons are rows of their own.
+    @ViewBuilder func rowButtons() -> some View { if onMac { buttonStyle(RowButton()).disclosureGroupStyle(RowDisclosure()) } else { self } }
     /// Lights up under the pointer. Without a shape, only what is drawn does.
     func hoverGlow(_ radius: Double? = nil) -> some View { modifier(HoverGlow(radius: radius)) }
 }
@@ -236,7 +238,86 @@ struct LineField: View {
                 text = now.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
                 typing = false
             }
+            .background { StaysInSight(typing: typing && roomy, text: text) }
     }
+}
+
+/// Several lines of words to type. Return adds one on a Mac too, where it ends typing in a text field.
+struct LinesField: View {
+    let name: String
+    @Binding var text: String
+    let lines: ClosedRange<Int>
+    /// The words in the field, and the last ones it passed on. Reading them back while typing lost letters and moved the caret.
+    @State private var words: String
+    @State private var sent: String
+    @Environment(\.dynamicTypeSize) private var textSize
+    @FocusState private var typing: Bool
+
+    init(name: String, text: Binding<String>, lines: ClosedRange<Int>) {
+        (self.name, _text, self.lines) = (name, text, lines)
+        _words = State(initialValue: text.wrappedValue)
+        _sent = State(initialValue: text.wrappedValue)
+    }
+
+    var body: some View {
+        // Very large, more than five lines wouldn't fit above the keyboard.
+        let most = textSize.isAccessibilitySize ? min(5, lines.upperBound) : lines.upperBound
+        // The same words, unseen, give it its height. An editor's lines are a little taller on a Mac.
+        Text(words.isEmpty || words.hasSuffix("\n") ? words + " " : words).lineSpacing(1).lineLimit(min(lines.lowerBound, most)...most)
+            .frame(maxWidth: .infinity, alignment: .topLeading).padding(.bottom, 1).hidden()
+            .overlay {
+                TextEditor(text: $words).scrollContentBackground(.hidden).scrollBounceBehavior(.basedOnSize).focused($typing)
+                    .padding(.horizontal, -5).padding(.vertical, -8).accessibilityLabel(name)
+            }
+            .overlay(alignment: .topLeading) { if words.isEmpty { Text(name).foregroundStyle(Color.muted).allowsHitTesting(false).accessibilityHidden(true) } }
+            .padding(.vertical, onMac ? 3 : 0)
+            .background { StaysInSight(typing: typing, text: words) }
+            .onChange(of: words) { _, now in
+                guard now != text else { return }
+                sent = now
+                text = now
+            }
+            // Undo, or another project's words.
+            .onChange(of: text) { _, now in if now != sent { (sent, words) = (now, now) } }
+    }
+}
+
+/// Keeps the field being typed in above the keyboard, also while its words make it grow.
+private struct StaysInSight: UIViewRepresentable {
+    let typing: Bool
+    let text: String
+    func makeUIView(context: Context) -> UIView { let view = UIView(); view.isUserInteractionEnabled = false; return view }
+    func updateUIView(_ view: UIView, context: Context) {
+        guard typing else { return }
+        // Once it has its new height, and again once the keyboard is up.
+        for wait in [0.05, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak view] in if let view { Self.show(view) } } }
+    }
+    private static func show(_ view: UIView) {
+        var above = view.superview
+        while let next = above, !(next is UIScrollView) { above = next.superview }
+        guard let page = above as? UIScrollView else { return }
+        var place = view.convert(view.bounds, to: page).insetBy(dx: 0, dy: -12)
+        let room = page.bounds.inset(by: page.adjustedContentInset).height
+        if place.height > room { place = CGRect(x: place.minX, y: place.maxY - room, width: place.width, height: room) }
+        page.scrollRectToVisible(place, animated: true)
+    }
+}
+
+extension View {
+    /// Return asks, where a field with many lines would only add another. A Mac adds none, and says so instead.
+    func asksOnReturn(_ words: Binding<String>, _ ask: @escaping () -> Void) -> some View {
+        onSubmit(ask).onChange(of: words.wrappedValue) { _, now in
+            if now.hasSuffix("\n") { words.wrappedValue = String(now.dropLast()); ask() }
+        }
+    }
+
+    /// A Mac draws a button in a form the same whether it can be pressed or not, so this shows it. Goes before `disabled`.
+    func dims() -> some View { modifier(Dims()) }
+}
+
+private struct Dims: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View { content.opacity(onMac && !enabled ? 0.45 : 1) }
 }
 
 extension DynamicTypeSize {
@@ -260,6 +341,28 @@ private struct HoverGlow: ViewModifier {
             .background { if lit, let radius { RoundedRectangle(cornerRadius: radius).fill(Color.brass.opacity(0.16)) } }
             .animation(still ? nil : .easeOut(duration: 0.12), value: lit)
             .onHover { over = $0 }
+    }
+}
+
+/// Fills its row of a form. On a Mac only its words could be clicked otherwise.
+private struct RowButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Group { if configuration.role == .destructive { configuration.label.foregroundStyle(.red) } else { configuration.label } }
+            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(.rect).opacity(configuration.isPressed ? 0.6 : 1).hoverGlow()
+    }
+}
+
+/// Opens from anywhere in its row. On a Mac the arrow touched the words otherwise.
+private struct RowDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { withAnimation(.snappy) { configuration.isExpanded.toggle() } } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(configuration.isExpanded ? 90 : 0)).accessibilityHidden(true)
+                configuration.label
+            }
+        }
+        .accessibilityValue(configuration.isExpanded ? "Open" : "Closed")
+        if configuration.isExpanded { configuration.content }
     }
 }
 

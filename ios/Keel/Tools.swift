@@ -73,7 +73,7 @@ struct SceneSheet: View {
                         if adding { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(adding)
+                .dims().disabled(adding)
                 if model.project.edits.scenes != nil {
                     Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
                 }
@@ -100,7 +100,7 @@ struct SceneSheet: View {
                 trim("Start", scene.trimStart) { step in model.update("trim") { $0.trim(scene.id, start: step) } }
                 trim("End", scene.trimEnd) { step in model.update("trim") { $0.trim(scene.id, end: step) } }
                 HStack {
-                    Button("Play") { if let first = kept.first { model.play(from: first) } }.disabled(kept.isEmpty)
+                    Button("Play") { if let first = kept.first { model.play(from: first) } }.dims().disabled(kept.isEmpty)
                     Spacer()
                     Button(kept.isEmpty ? "Put back" : "Remove scene", role: kept.isEmpty ? nil : .destructive) { model.update { $0.keep(scene, kept.isEmpty) } }
                 }
@@ -151,9 +151,9 @@ struct BriefSheet: View {
                 footer: { if more > 0 { Text("Only the first \(BriefLine.limit) are checked. \(more) more \(more == 1 ? "isn't" : "aren't").").foregroundStyle(Color.muted) } }
             }
             Section {
-                TextField("Points you must keep, one per line", text: $draft, axis: .vertical).lineLimit(3...10)
+                LinesField(name: "Points you must keep, one per line", text: $draft, lines: 3...10)
                 Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
+                    .dims().disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
             } footer: { Text("LineCut looks for each point in your cut. It asks you to check one when a number, a day or a “not” is different, and can put a missing one back.").foregroundStyle(Color.muted) }
         }
         .task(id: model.project) {
@@ -244,14 +244,14 @@ struct LengthSheet: View {
                             working = false
                         }
                     }
-                    .disabled(working || model.cutLength <= target)
+                    .dims().disabled(working || model.cutLength <= target)
                 }
                 Button("Find lines you could drop") {
                     working = true
                     Task { found = await Shortener.asides(model.project); result = nil; working = false }
                 }
-                .disabled(working)
-            } footer: { Text((model.cutLength <= 60 ? "Gray lengths are longer than your cut already is. " : "") + "LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can tap them back.").foregroundStyle(Color.muted) }
+                .dims().disabled(working)
+            } footer: { Text((model.cutLength <= 60 ? "Gray lengths are longer than your cut already is. " : "") + "LineCut drops whole sentences, least important first. Dropped lines stay crossed out in the transcript, so you can \(onMac ? "click" : "tap") them back.").foregroundStyle(Color.muted) }
             if working { HStack { ProgressView(); Text("Choosing lines") } }
             if let result, !working { Section { Text(result); Button("Undo") { model.undo(); self.result = nil } } }
             if let found, !working { asides(found.asides, smart: found.smart) }
@@ -310,7 +310,10 @@ struct OverlaySheet: View {
                     Section {
                         ForEach(model.project.overlays) { overlay in
                             Button { show(overlay) } label: {
-                                LabeledContent(overlay.kind == .photo ? "Photo" : overlay.text) { Text(model.project.shown(overlay, in: model.plan).map { "at \(clock($0.start))" } ?? "Picture removed").foregroundStyle(Color.muted) }
+                                LabeledContent { Text(model.project.shown(overlay, in: model.plan).map { "at \(clock($0.start))" } ?? "Picture removed").foregroundStyle(Color.muted) } label: {
+                                    // On one line, as several would center themselves and fill the list.
+                                    Text(overlay.kind == .photo ? "Photo" : overlay.text.split(whereSeparator: \.isNewline).joined(separator: " ")).lineLimit(3).multilineTextAlignment(.leading)
+                                }.padding(.vertical, onMac ? 4 : 0)
                             }
                             .tint(Color.ink)
                         }
@@ -338,6 +341,10 @@ struct OverlaySheet: View {
 
     private func add(_ overlay: Overlay) {
         model.pause()
+        var overlay = overlay
+        let (project, plan, now) = (model.project, model.plan, model.time)
+        let there = project.overlays.filter { other in project.shown(other, in: plan).map { $0.start < now + overlay.length && $0.end > now } ?? false }
+        overlay.y = CaptionPainter.place(for: overlay, among: there, in: CGSize(width: 360 * model.frame.width / model.frame.height, height: 360))
         model.update { $0.overlays.append(overlay) }
         model.placing = overlay.id
     }
@@ -360,7 +367,7 @@ struct OverlaySheet: View {
     @ViewBuilder private func editor(_ overlay: Overlay) -> some View {
         Section {
             if overlay.kind == .text {
-                TextField("Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), axis: .vertical)
+                LinesField(name: "Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), lines: 1...5)
             }
             if overlay.kind == .text {
                 pick("Font", overlay.face) { face in set(overlay.id, "face") { $0.face = face } }
@@ -392,9 +399,9 @@ struct SoundSheet: View {
     var body: some View {
         ToolSheet(title: "Sound") {
             Section {
-                NavigationLink { MusicList(model: model) } label: { Label("Music", systemImage: "music.note") }.disabled(recorder != nil)
-                NavigationLink { EffectList(model: model) } label: { Label("Sound effects", systemImage: "waveform") }.disabled(recorder != nil)
-                Button("Add music from Files", systemImage: "folder") { choosing = true }.disabled(recorder != nil)
+                NavigationLink { MusicList(model: model) } label: { Label("Music", systemImage: "music.note") }.dims().disabled(recorder != nil)
+                NavigationLink { EffectList(model: model) } label: { Label("Sound effects", systemImage: "waveform") }.dims().disabled(recorder != nil)
+                Button("Add music from Files", systemImage: "folder") { choosing = true }.dims().disabled(recorder != nil)
                 Button(recorder == nil ? "Record a voiceover" : "Stop recording", systemImage: recorder == nil ? "mic" : "stop.circle.fill") {
                     if recorder == nil { Task { await record() } } else { finish() }
                 }
@@ -665,7 +672,7 @@ struct LookSheet: View {
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
                 Dial(title: "Color strength", value: finish.saturation, range: 0...2, shown: "\(Int(((finish.saturation - 1) * 100).rounded()))") { value in model.update("color") { $0.finish.saturation = value } }
                 Button("Reset color") { model.update { ($0.finish.brightness, $0.finish.contrast, $0.finish.saturation) = (0, 1, 1) } }
-                    .disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
+                    .dims().disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
             } header: { Text("Color").foregroundStyle(Color.muted) }
         }
     }
@@ -787,24 +794,9 @@ struct StudioSheet: View {
     private var assistant: some View {
         Section {
             TextField("What should change?", text: $prompt, prompt: textSize.hint(proposal.isEmpty ? "Try “Vertical with captions”" : "What else should change?", "Your change"), axis: .vertical)
-                .disabled(busy)
-            Button(busy ? "Working…" : (proposal.isEmpty ? "Suggest edits" : "Update suggestions")) {
-                busy = true
-                let request = prompt
-                message = ""
-                suggesting = Task {
-                    defer { busy = false }
-                    do {
-                        let edits = try await StudioAction.suggest(request)
-                        guard !Task.isCancelled else { return }
-                        guard !edits.isEmpty else { message = "No matching edit. Try a quick choice."; return }
-                        proposal = StudioAction.refining(proposal, with: edits)
-                        prompt = ""
-                    } catch {
-                        if !Task.isCancelled { message = "Suggestions unavailable. Use the quick choices below." }
-                    }
-                }
-            }.disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .submitLabel(.go).asksOnReturn($prompt) { suggest() }.disabled(busy)
+            Button(busy ? "Working…" : (proposal.isEmpty ? "Suggest edits" : "Update suggestions")) { suggest() }
+                .dims().disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Menu("Quick choices", systemImage: "plus.circle") {
                 ForEach(StudioAction.allCases, id: \.rawValue) { action in
                     Button(action.rawValue) {
@@ -813,24 +805,43 @@ struct StudioSheet: View {
                         message = ""
                     }
                 }
-            }.disabled(busy)
+            }.dims().disabled(busy)
             if !proposal.isEmpty {
                 ForEach(proposal, id: \.rawValue) { action in
                     Button { proposal.removeAll { $0 == action } } label: {
                         HStack { Text(action.rawValue); Spacer(); Image(systemName: "minus.circle") }
-                    }.accessibilityLabel("Remove " + action.rawValue).disabled(busy)
+                    }.accessibilityLabel("Remove " + action.rawValue).dims().disabled(busy)
                 }
-                Button("Apply listed edits here") { apply(proposal); proposal = [] }.disabled(busy || !prompt.isEmpty)
+                Button("Apply listed edits here") { apply(proposal); proposal = [] }.dims().disabled(busy || !prompt.isEmpty)
             }
             Picker("Draft length", selection: $durationGoal) {
                 Text("Keep length").tag(0)
                 ForEach([15, 30, 60], id: \.self) { Text("About \($0)s").tag($0) }
             }.disabled(busy)
             if !style.isEmpty { Toggle("Start with my saved style", isOn: $useStyle).disabled(busy) }
-            Text("A draft uses only the listed suggestions and these settings. Review the copy in Projects.").font(.caption)
+            Text("A draft uses only the listed suggestions and these settings. Review the copy in Projects.").font(.caption).foregroundStyle(Color.muted)
             Button("Create editable draft") { makeDraft() }
-                .disabled(busy || !prompt.isEmpty || (proposal.isEmpty && !useStyle && durationGoal == 0))
-        } header: { Text("Quick choices and drafts").foregroundStyle(Color.muted) }
+                .dims().disabled(busy || !prompt.isEmpty || (proposal.isEmpty && !useStyle && durationGoal == 0))
+        }
+    }
+
+    private func suggest() {
+        guard !busy, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        busy = true
+        let request = prompt
+        message = ""
+        suggesting = Task {
+            defer { busy = false }
+            do {
+                let edits = try await StudioAction.suggest(request)
+                guard !Task.isCancelled else { return }
+                guard !edits.isEmpty else { message = "No matching edit. Try a quick choice."; return }
+                proposal = StudioAction.refining(proposal, with: edits)
+                prompt = ""
+            } catch {
+                if !Task.isCancelled { message = "Suggestions unavailable. Use the quick choices below." }
+            }
+        }
     }
 
     private func makeDraft() {
@@ -880,7 +891,7 @@ struct StudioSheet: View {
                     if asCopy { saveShort(i) } else { select(groups[i], vertical: true) }
                 }
             }
-        } header: { Text("Shorts").foregroundStyle(Color.muted) } footer: {
+        } header: { if model.project.clips.count > 1 { Text("Shorts").foregroundStyle(Color.muted) } } footer: {
             Text(asCopy ? "Each section you choose is saved on the home screen as its own vertical cut. Lengths are approximate."
                         : "The section you choose replaces this cut. Lengths are approximate. Check your brief afterwards.").foregroundStyle(Color.muted)
         }

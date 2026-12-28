@@ -20,7 +20,7 @@ struct StoryStudio: View {
                 }.pickerStyle(.segmented).disabled(ranking)
                 if !candidates.isEmpty {
                     Button(ranking ? "Ranking…" : "Choose up to three with on-device AI") { ranking = true }
-                        .disabled(ranking || candidates.count < 2)
+                        .dims().disabled(ranking || candidates.count < 2)
                 }
                 if !status.isEmpty { Text(status) }
             } footer: {
@@ -28,7 +28,7 @@ struct StoryStudio: View {
             }
             ForEach(candidates) { idea in
                 Section {
-                    Text(idea.text).lineLimit(8)
+                    Text(idea.text).lineLimit(8).padding(.vertical, onMac ? 6 : 0)
                     Button(saved.contains(idea.id) ? "Saved in Projects" : "Save vertical draft") {
                         guard snapshot == model.project, let edits = model.project.isolate(Set(idea.words.map(\.id))) else {
                             status = "The edit changed. Reopen Story Studio."
@@ -46,12 +46,12 @@ struct StoryStudio: View {
                         }
                         if ok { saved.insert(idea.id) }
                         else { status = "Couldn’t save the draft. Check storage." }
-                    }.disabled(saved.contains(idea.id) || ranking)
+                    }.dims().disabled(saved.contains(idea.id) || ranking)
                 }
             }
-            Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption)
+            Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption).foregroundStyle(Color.muted)
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Story Studio")
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Story Studio")
         .task(id: seconds) {
             let p = model.project, duration = Double(seconds)
             candidates = []
@@ -123,6 +123,7 @@ struct CreatorProfiles: View {
     @State private var logoItem: PhotosPickerItem?
     @State private var png: Data?
     @State private var status = ""
+    @State private var deleting: BrandPreset?
     private var kits: [BrandPreset] { CreatorDefaults.read(data) }
     var body: some View {
         Form { Group {
@@ -146,8 +147,8 @@ struct CreatorProfiles: View {
                         name = ""; handle = ""; png = nil; logoItem = nil
                         status = "Saved on this device."
                     } else { try? FileManager.default.removeItem(at: url) }
-                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (logoItem != nil && png == nil))
-                Text("Stores captions, framing, color, speed, audio settings and pacing. No clips or transcript are stored.").font(.caption)
+                }.dims().disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (logoItem != nil && png == nil))
+                Text("Stores captions, framing, color, speed, audio settings and pacing. No clips or transcript are stored.").font(.caption).foregroundStyle(Color.muted)
             } header: { Text("Save this edit as a profile").foregroundStyle(Color.muted) }
             if !status.isEmpty { Text(status) }
             ForEach(kits) { kit in
@@ -169,19 +170,17 @@ struct CreatorProfiles: View {
                     }
                     Toggle("Use for new imports", isOn: Binding(get: { active == kit.id.uuidString },
                         set: { active = $0 ? kit.id.uuidString : "" }))
-                    Button("Delete profile", role: .destructive) {
-                        if write(kits.filter { $0.id != kit.id }) {
-                            if active == kit.id.uuidString { active = "" }
-                            try? FileManager.default.removeItem(at: CreatorDefaults.logo(kit.id))
-                            status = "Deleted " + kit.name
-                        }
-                    }
+                    Button("Delete profile", role: .destructive) { deleting = kit }
                 }
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.frost) }
-        .scrollContentBackground(.hidden).tint(Color.brass).background { (docked ? Color.surface : Color.paper).ignoresSafeArea() }
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).background { (docked ? Color.surface : Color.paper).ignoresSafeArea() }
         .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar).navigationTitle("Brand")
+        .popup { $0.alert("Delete this profile?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { kit in
+            Button("Delete", role: .destructive) { delete(kit) }
+            Button("Cancel", role: .cancel) {}
+        } message: { kit in Text("“\(kit.name)” is removed. Videos you styled with it stay as they are.") } }
         .task(id: logoItem) {
             guard let item = logoItem else { return }
             png = nil
@@ -198,6 +197,13 @@ struct CreatorProfiles: View {
                 image.draw(in: CGRect(origin: .zero, size: size))
             }
         }
+    }
+
+    private func delete(_ kit: BrandPreset) {
+        guard write(kits.filter { $0.id != kit.id }) else { return }
+        if active == kit.id.uuidString { active = "" }
+        try? FileManager.default.removeItem(at: CreatorDefaults.logo(kit.id))
+        status = "Deleted " + kit.name
     }
 
     private func write(_ list: [BrandPreset]) -> Bool {

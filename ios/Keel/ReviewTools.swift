@@ -46,7 +46,7 @@ struct ReviewTools: View {
             } header: { Text("Match titles to a beat").foregroundStyle(Color.muted) }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
         .task(id: model.project) {
             let project = model.project
             let folder = model.file("poster.jpg").deletingLastPathComponent()
@@ -88,8 +88,8 @@ struct LayerTools: View {
                 if anchor != nil { Button("Use playhead") { anchor = nil } }
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     Label("Add picture-in-picture", systemImage: "pip.enter")
-                }.disabled(model.project.videoLayers.count >= 3 || start >= model.cutLength || picked != nil)
-                Text("Up to three silent layers over the cut. Later layers sit on top.").font(.caption)
+                }.dims().disabled(model.project.videoLayers.count >= 3 || start >= model.cutLength || picked != nil)
+                Text("Up to three silent layers over the cut. Later layers sit on top.").font(.caption).foregroundStyle(Color.muted)
                 if !note.isEmpty { Text(note) }
             } header: { Text("Insert at " + clock(start)).foregroundStyle(Color.muted) }
             Section {
@@ -105,7 +105,7 @@ struct LayerTools: View {
                     }
                     text = ""
                     note = "Title added. Adjust it in Text and stickers."
-                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || start >= model.cutLength)
+                }.dims().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || start >= model.cutLength)
                 Picker("Caption animation", selection: Binding(get: { model.project.look.motion }, set: { value in
                     model.update { $0.look.motion = value }
                 })) {
@@ -141,7 +141,7 @@ struct LayerTools: View {
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Layers and titles")
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Layers and titles")
         .task(id: picked) {
             guard let item = picked else { return }
             let time = start

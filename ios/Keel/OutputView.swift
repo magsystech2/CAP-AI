@@ -58,7 +58,7 @@ struct OutputView: View {
                     options
                 }
             }.listRowBackground(Color.surface) }
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
+            .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)
             .onDisappear {
@@ -91,7 +91,7 @@ struct OutputView: View {
             if mode == .chapters {
                 Slider(value: $mark, in: 0...max(1, model.cutLength), step: 1)
                 Button("Add boundary at " + clock(mark)) { markers.append(mark); markers.sort() }
-                    .disabled(mark <= 0 || mark >= model.cutLength || markers.contains(mark) || markers.count >= 119)
+                    .dims().disabled(mark <= 0 || mark >= model.cutLength || markers.contains(mark) || markers.count >= 119)
                 ForEach(markers, id: \.self) { time in
                     Button("Remove " + clock(time), role: .destructive) { markers.removeAll { $0 == time } }
                 }

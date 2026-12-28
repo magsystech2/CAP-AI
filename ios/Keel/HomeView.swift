@@ -357,16 +357,14 @@ struct HomeView: View {
             Button("Save") { library.rename(project, newName) }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } }
-        .confirmationDialog("Delete \(chosen.count) cuts?", isPresented: $deletingMany, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
+        .popup { $0.alert("Delete these cuts?", isPresented: $deletingMany, presenting: chosen.count) { count in
+            Button("Delete \(count)", role: .destructive) {
                 library.projects.filter { chosen.contains($0.id) }.forEach(library.delete)
                 (chosen, selecting) = ([], false)
             }
-        } message: { Text("LineCut's copies and your edits are removed. The originals in Photos stay.") }
-        .confirmationDialog("Delete this cut?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { project in
-            Button("Delete", role: .destructive) { library.delete(project); deleting = nil }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        } message: { _ in Text("LineCut's copy and your edits are removed. The original in Photos stays.") }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Your edits are removed too. Videos from Photos stay there, but ones filmed in LineCut may have no other copy.") } }
+        .asksToDelete($deleting, library.delete)
     }
 
     private func add(_ kind: Intent, for tool: AppTool? = nil) { (pending, adding) = (tool, kind) }

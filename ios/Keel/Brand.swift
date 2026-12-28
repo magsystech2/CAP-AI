@@ -48,7 +48,7 @@ extension View {
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
-        scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
+        rowButtons().scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
     /// The paper behind every screen.
     func backdrop() -> some View { modifier(BehindPage()) }

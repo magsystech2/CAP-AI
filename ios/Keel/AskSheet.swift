@@ -29,20 +29,17 @@ struct AskSheet: View {
                 Section {
                     TextField("What should change?", text: $request, prompt: textSize.hint("What should change?", "Your change"), axis: .vertical)
                         .lineLimit(1...5).focused($typing).submitLabel(.go)
-                        .onChange(of: request) { _, now in
-                            // Return asks, where a field with many lines would only add another.
-                            if now.hasSuffix("\n") { request = String(now.dropLast()); ask() }
-                        }
+                        .asksOnReturn($request) { ask() }
                     if asking != nil {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Reading your video…").foregroundStyle(Color.muted)
-                            Spacer(minLength: 8)
-                            Button { stop() } label: { Text("Stop").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                        let big = textSize.isAccessibilitySize
+                        (big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
+                            HStack(spacing: 10) { ProgressView(); Text("Reading your video…").foregroundStyle(Color.muted) }
+                            if !big { Spacer(minLength: 8) }
+                            Button { stop() } label: { Text("Stop").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }.fixedSize()
                         }
                         .frame(minHeight: 44)
                     } else {
-                        Button { ask() } label: { Text("Show me the changes").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44) }.disabled(isEmpty)
+                        Button { ask() } label: { Text("Show me the changes").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44) }.dims().disabled(isEmpty)
                     }
                 } footer: { Group { if answer == nil { Text("Read on this \(thisDevice) by Apple Intelligence. It can make mistakes, so you see every change first.") } }.foregroundStyle(Color.muted) }
                 if let answer { results(answer) } else if asking == nil { suggestions }
@@ -78,8 +75,8 @@ struct AskSheet: View {
                 Button { apply() } label: {
                     Text(chosen.count == 1 ? "Apply this change" : "Apply \(chosen.count) changes").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .disabled(next == nil)
-                Button("Discard", role: .cancel) { self.answer = nil }.frame(maxWidth: .infinity, minHeight: 36)
+                .dims().disabled(next == nil)
+                Button(role: .cancel) { self.answer = nil } label: { Text("Discard").frame(maxWidth: .infinity, minHeight: 36) }
             } header: { Text("Changes").foregroundStyle(Color.muted) } footer: {
                 Group {
                     if let next { Text("The video goes from \(clock(model.cutLength)) to \(clock(next.plan.length)). You can undo it.") }

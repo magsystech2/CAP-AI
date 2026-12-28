@@ -134,6 +134,25 @@ public final class CaptionPainter: @unchecked Sendable {
         image(overlay, words: nil, size: size)
     }
 
+    /// How tall some text or a sticker gets in a picture of this size, with the room round it.
+    public static func height(of overlay: Overlay, in size: CGSize) -> Double {
+        if overlay.kind == .photo { return overlay.size * min(size.width, size.height) }
+        return Double(CaptionPainter().image(overlay, size: size)?.extent.height ?? 0)
+    }
+
+    /// How far down new text or a sticker goes so it doesn't cover what is on screen: below it while there is room, else where it was.
+    public static func place(for new: Overlay, among others: [Overlay], in size: CGSize) -> Double {
+        func half(_ overlay: Overlay) -> Double { height(of: overlay, in: size) / size.height / 2 }
+        let own = half(new)
+        var y = new.y
+        for other in others.filter({ abs($0.x - new.x) < 0.3 }).sorted(by: { $0.y < $1.y }) {
+            // The room round them may overlap, the words don't.
+            let apart = (half(other) + own) * 0.8
+            if abs(other.y - y) < apart { y = other.y + apart }
+        }
+        return y + own <= 1 ? y : new.y
+    }
+
     /// With a number, only that many words are drawn, each in its final place.
     private func image(_ overlay: Overlay, words: Int?, size: CGSize) -> CIImage? {
         cached("overlay \(overlay.id) \(words ?? -1)") {

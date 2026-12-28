@@ -129,7 +129,8 @@ struct EditorView: View {
         .onChange(of: tool) { _, now in if onMac && now == nil { leaveTool() } }
         .sheet(item: onMac ? .constant(nil) : $tool, onDismiss: leaveTool) { tool in
             page(tool)
-            .presentationDetents([.medium, .large])
+            // Very large, half the screen shows the request and hides the answer.
+            .presentationDetents(tool == .ask && textSize.isAccessibilitySize ? [.large] : [.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .presentationContentInteraction(.scrolls) // keeps the preview in sight; the grabber still makes it taller
         }
@@ -787,14 +788,14 @@ struct EditorView: View {
         .accessibilityAddTraits(.isButton)
     }
 
-    /// A handle over the text or sticker being placed. Dragging anywhere on the picture moves it.
+    /// A handle beside the text or sticker being placed, so it doesn't cover the words. Dragging anywhere on the picture moves it.
     @ViewBuilder private var placer: some View {
         if let id = model.placing, let overlay = model.project.overlays.first(where: { $0.id == id }) {
             GeometryReader { box in
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.footnote.weight(.bold)).foregroundStyle(.white)
+                    .font(.footnote.weight(.bold)).foregroundStyle(.white).dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .padding(7).background(.black.opacity(0.85), in: .circle)
-                    .position(x: overlay.x * box.size.width, y: overlay.y * box.size.height)
+                    .position(x: overlay.x * box.size.width, y: handleHeight(for: overlay, in: box.size))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
@@ -806,6 +807,15 @@ struct EditorView: View {
                     })
             }
         }
+    }
+
+    /// Above it, or below when that would leave the picture or cover other words.
+    private func handleHeight(for overlay: Overlay, in size: CGSize) -> Double {
+        func half(_ item: Overlay) -> Double { CaptionPainter.height(of: item, in: size) / 2 }
+        let (project, plan, now, middle, away) = (model.project, model.plan, model.time, overlay.y * size.height, half(overlay) + 14)
+        let others = project.overlays.filter { other in other.id != overlay.id && project.shown(other, in: plan).map { $0.start <= now && $0.end > now } ?? false }
+        let spots = [middle - away, middle + away].filter { $0 >= 14 && $0 <= size.height - 14 }
+        return spots.first { spot in !others.contains { abs($0.y * size.height - spot) < half($0) + 6 } } ?? spots.first ?? min(middle + away, size.height - 14)
     }
 
     private var hasVisibleLanes: Bool {
@@ -1018,7 +1028,7 @@ struct EditorView: View {
     }
 
     private var note: String? {
-        if model.project.template != nil { return "Made from a template. Tap Text to change the words." }
+        if model.project.template != nil { return "Made from a template. \(onMac ? "Open Text under Tools" : "Tap Text") to change the words." }
         if model.project.take.isQuiet { return "No talking in this video. Use Timeline to cut it by hand." }
         if !model.project.hasTranscript { return "Pauses only. LineCut couldn't read the words in this video." }
         if let spans = model.project.take.unread, let first = spans.first {

@@ -202,7 +202,7 @@ struct IntroView: View {
                         Text("the new studio.")
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
-                    Text("Anything it takes out, you can put back with a tap. Your videos stay on this \(thisDevice).")
+                    Text("Anything it takes out, you can put back with a \(onMac ? "click" : "tap"). Your videos stay on this \(thisDevice).")
                     Button(action: finish) { Text("Cut my first video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
                 }.padding(24)
             }.backdrop()
@@ -313,14 +313,22 @@ struct PreferencesView: View {
             withAnimation(still ? nil : .easeOut(duration: 0.5)) { lit = false }
             toStorage = false
         }
-        .contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
+        .rowButtons().contentMargins(.top, onMac ? 20 : 0, for: .scrollContent).scrollContentBackground(.hidden).tint(Color.brass).readable(760).backdrop()
         .task(id: library.projects.map(\.id)) {
             let sizes = await library.sizes()
             if !Task.isCancelled { storage = sizes }
         }
-        .confirmationDialog("Delete project and its local media?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { project in
-            Button("Delete " + project.title, role: .destructive) { library.delete(project) }
-        } message: { _ in Text("Recordings made in LineCut may have no other copy.") }
+        .asksToDelete($removing, library.delete)
+    }
+}
+
+extension View {
+    /// Asks before a cut is deleted, by name and with Cancel in sight. A bubble could point at another cut.
+    func asksToDelete(_ cut: Binding<Project?>, _ delete: @escaping (Project) -> Void) -> some View {
+        popup { $0.alert("Delete this cut?", isPresented: Binding(get: { cut.wrappedValue != nil }, set: { if !$0 { cut.wrappedValue = nil } }), presenting: cut.wrappedValue) { one in
+            Button("Delete", role: .destructive) { delete(one) }
+            Button("Cancel", role: .cancel) {}
+        } message: { one in Text("“\(one.title)” and your edits are removed. A video from Photos stays there, but one filmed in LineCut may have no other copy.") } }
     }
 }
 
@@ -356,16 +364,16 @@ struct AcknowledgementsView: View {
                     Text("A free, open model that adds color to black and white pictures.").font(.subheadline)
                     Text("Colorize runs DDColor-tiny on this \(thisDevice). Kang, Yang, Ouyang, Ren, Li and Xie, ICCV 2023. Apache License 2.0.").font(.subheadline).foregroundStyle(Color.muted)
                 }
-                .accessibilityElement(children: .combine)
+                .padding(.vertical, onMac ? 6 : 0).accessibilityElement(children: .combine)
             }
             .listRowBackground(Color.frost)
             Section {
-                DisclosureGroup("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled) }
-                DisclosureGroup("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled) }
+                DisclosureGroup("Notice") { Text(Self.text("DDColor-NOTICE")).font(.footnote).textSelection(.enabled).padding(.vertical, onMac ? 6 : 0) }
+                DisclosureGroup("License") { Text(Self.text("DDColor-LICENSE")).font(.footnote).textSelection(.enabled).padding(.vertical, onMac ? 6 : 0) }
             }
             .listRowBackground(Color.frost)
         }
-        .scrollContentBackground(.hidden).tint(Color.brass).foregroundStyle(Color.ink).readable(760).background(Color.paper).containerBackground(Color.paper, for: .navigation).navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).foregroundStyle(Color.ink).readable(760).background(Color.paper).containerBackground(Color.paper, for: .navigation).navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
     }
 
     private static func text(_ name: String) -> String {

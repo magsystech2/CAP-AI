@@ -642,7 +642,7 @@ final class EditorModel {
                 player.replaceCurrentItem(with: nil)
                 (playing, length, time, isPlaying, building) = (next, 0, 0, false, nil)
                 current = nil
-                problem = "Everything is cut. Tap a word to bring it back."
+                problem = "Everything is cut. \(onMac ? "Click" : "Tap") a word to bring it back."
                 return
             }
             do {

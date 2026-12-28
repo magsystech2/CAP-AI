@@ -132,10 +132,7 @@ struct TemplatesSheet: View {
                         Text("Start with a template").font(.display(.title2)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader).padding(.top, 10)
                         grid(found.filter { $0 != .recap && !Template.newest.contains($0) })
                     } else { grid(found) }
-                    if found.isEmpty {
-                        if search.isEmpty { ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Open a template and tap the heart to keep it here.")) }
-                        else { ContentUnavailableView { Label("No template for “\(search)”", systemImage: "magnifyingglass") } description: { Text("Try birthday, recap or beat.") } actions: { Button("Show all templates") { search = "" }.plainButton() } }
-                    }
+                    if found.isEmpty { nothing.frame(maxWidth: .infinity) }
                     Label("Free, no watermark, and made on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
                 }
                 .padding(20).readable(1040)
@@ -166,6 +163,11 @@ struct TemplatesSheet: View {
         .task { await maker.peek() }
         .onChange(of: isFilling, initial: true) { _, now in filling = now }
         .onDisappear { filling = false }
+    }
+
+    @ViewBuilder private var nothing: some View {
+        if search.isEmpty { ContentUnavailableView("No favorites yet", systemImage: "heart", description: Text("Open a template and \(onMac ? "click" : "tap") the heart to keep it here.")) }
+        else { ContentUnavailableView { Label("No template for “\(search)”", systemImage: "magnifyingglass") } description: { Text("Try birthday, recap or beat.") } actions: { Button("Show all templates") { search = "" }.plainButton() } }
     }
     private var isFilling: Bool { if case .fill = path.last { true } else { false } }
     private var isLooking: Bool { if case .look = path.last { true } else { false } }
@@ -431,8 +433,8 @@ private struct TemplateViewer: View {
         .onGeometryChange(for: CGFloat.self) { max(0, $0.size.height + $0.safeAreaInsets.top - ($0.size.width + $0.safeAreaInsets.leading + $0.safeAreaInsets.trailing) * 16 / 9) } action: { below = $0 }
         .onGeometryChange(for: CGFloat.self) { min($0.size.width, ($0.size.height + $0.safeAreaInsets.top) * 9 / 16) } action: { across = $0 }
         .background(Color.black.ignoresSafeArea())
-        // Keeps the clock and the Back button readable over a bright picture.
-        .overlay(alignment: .top) { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) }
+        // Keeps the clock and the Back button readable over a bright picture. On a Mac they are beside it.
+        .overlay(alignment: .top) { if !onMac { LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.5), location: 0.6), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: 110).ignoresSafeArea(edges: .top).allowsHitTesting(false) } }
         .overlay(alignment: .bottom) { controls.environment(\.colorScheme, .dark) }
         .overlay {
             if onMac {
@@ -487,7 +489,14 @@ private struct TemplateViewer: View {
         }
         .readable(min(500, max(300, across - 40)))
         .padding(.horizontal, 20).padding(.bottom, max(8, below / 2 - 27))
-        .background { LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.6)).padding(.top, -50).ignoresSafeArea().allowsHitTesting(false) }
+        // Fades in above the words, and is dark enough where they start for the lightest picture.
+        .background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: .top, endPoint: .bottom).frame(height: 50)
+                LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.75)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3))
+            }
+            .padding(.top, -50).ignoresSafeArea().allowsHitTesting(false)
+        }
         // Any larger, and it covers the picture's own words.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
@@ -635,6 +644,9 @@ private struct TemplatePage: View {
     @State private var fixFailed = false
     /// The words under each photo of One day, as last written by the app.
     @State private var stamped: [String]
+    /// The line being typed, if any.
+    @FocusState private var line: Int?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(template: Template, first: [PhotosPickerItem], make: @escaping (TemplateOrder) -> Void) {
         self.template = template
@@ -656,10 +668,10 @@ private struct TemplatePage: View {
                         Button(previousOrder == nil ? "Pick for me" : "Restore order",
                                systemImage: previousOrder == nil ? "wand.and.stars" : "arrow.uturn.backward") {
                             arrange()
-                        }.disabled(loading != nil || fixing != nil)
+                        }.dims().disabled(loading != nil || fixing != nil)
                     }
                     Button("Preview with my media", systemImage: "play.rectangle") { player.stop(); previewing = true }
-                        .disabled(loading != nil || fixing != nil)
+                        .dims().disabled(loading != nil || fixing != nil)
                 }
                 PhotosPicker(selection: $picks, maxSelectionCount: (template == .bigWords ? 10 : spots) + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
@@ -668,13 +680,13 @@ private struct TemplatePage: View {
                     }
                     .frame(minHeight: 32)
                 }
-                .disabled(loading != nil || fixing != nil)
+                .dims().disabled(loading != nil || fixing != nil)
             } header: { Text("Photos and videos").foregroundStyle(Color.muted) } footer: { Text(count).foregroundStyle(Color.muted) }
             Section {
                 ForEach(template.lines.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(template.lines[index].prompt).font(.caption).foregroundStyle(Color.muted)
-                        LineField(name: template.lines[index].prompt, text: $texts[index])
+                        LineField(name: template.lines[index].prompt, text: $texts[index]).focused($line, equals: index)
                     }
                     .accessibilityElement(children: .contain)
                 }
@@ -699,20 +711,23 @@ private struct TemplatePage: View {
                 music.onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
             } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
+        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
             TrendFramePreview(order: order)
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                handedOver = true
-                player.stop()
-                make(order)
-            } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
-                .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
-                .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
+            // Very large, it would cover the words being typed.
+            if line == nil || !textSize.isAccessibilitySize {
+                Button {
+                    handedOver = true
+                    player.stop()
+                    make(order)
+                } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
+                    .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
+                    .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
+            }
         }
         // By file, not by photo: a restored or recolored photo is the same photo with a new file.
         .task(id: [items.first?.url.path ?? "", "\(grain)", "\(light)"]) { await showFinish() }

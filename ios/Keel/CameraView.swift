@@ -719,17 +719,25 @@ struct CameraSettings: View {
 
 struct ScriptSheet: View {
     @FocusState private var typing: Bool
-    @Binding var script: String
+    @Binding var saved: String
     @Binding var speed: Double
     @Binding var size: Double
+    /// The saved script comes back late, which dropped letters while typing, so it is only read once.
+    @State private var script: String
     @State private var choosing = false
     @State private var problem: String?
     @State private var old: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(script: Binding<String>, speed: Binding<Double>, size: Binding<Double>) {
+        (_saved, _speed, _size) = (script, speed, size)
+        _script = State(initialValue: script.wrappedValue)
+    }
+
     var body: some View {
         NavigationStack {
             Form { Group {
-                Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
+                Section { LinesField(name: "Paste or write what you want to say", text: $script, lines: 6...12).focused($typing).onAppear { typing = script.isEmpty } }
                     footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.").foregroundStyle(Color.muted) }
                 Section {
                     Button("Bring in a script file", systemImage: "doc.text") { choosing = true }
@@ -748,6 +756,7 @@ struct ScriptSheet: View {
                     (old, script, problem) = (script.isEmpty ? nil : script, text, nil)
                 } catch { problem = error.localizedDescription }
             }
+            .onChange(of: script) { _, now in saved = now }
             .navigationTitle("Script").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
