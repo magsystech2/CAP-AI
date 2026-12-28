@@ -131,7 +131,7 @@ struct TemplatesSheet: View {
                     if search.isEmpty, group == .all {
                         showcase
                         Text("Start with a template").font(.display(.title2)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader).padding(.top, 10)
-                        grid(found.filter { $0 != .recap && !Template.newest.contains($0) })
+                        grid(found.filter { $0 != .recap && !Template.newest.contains($0) }, among: found)
                     } else { grid(found) }
                     if found.isEmpty { nothing.frame(maxWidth: .infinity) }
                     Label("Free, no watermark, and made on this \(thisDevice).", systemImage: "lock").font(.footnote).foregroundStyle(Color.muted)
@@ -289,11 +289,11 @@ struct TemplatesSheet: View {
         .scrollIndicators(.hidden).scrollClipDisabled().sensoryFeedback(.selection, trigger: group)
     }
 
-    private func grid(_ templates: [Template]) -> some View {
+    /// Swiping stays within what the page lists, `among` when more than the grid belongs to it.
+    private func grid(_ templates: [Template], among: [Template]? = nil) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: onMac ? 16 : 12, alignment: .top), count: onMac ? 4 : textSize.isAccessibilitySize ? 1 : 2), spacing: onMac ? 16 : 12) {
             ForEach(templates) { template in
-                // Swiping then stays within what is listed here.
-                NavigationLink(value: Step.look(template, templates)) {
+                NavigationLink(value: Step.look(template, among ?? templates)) {
                     VStack(alignment: .leading, spacing: 8) {
                         TemplateCover(template: template)
                         HStack(spacing: 4) {
