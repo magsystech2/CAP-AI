@@ -15,7 +15,10 @@ struct KeelApp: App {
         #endif
         // The filled button of an alert. iOS writes on it in white, so it's the deep brass in dark mode too.
         UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(red: 0.549, green: 0.439, blue: 0.278, alpha: 1)
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(descriptor: UIFont.systemFont(ofSize: 32, weight: .medium).fontDescriptor.withDesign(.serif) ?? .preferredFontDescriptor(withTextStyle: .largeTitle), size: 32))]
+        // As a whole style: a bar drops single settings once a page has colored it, like the full-screen template does.
+        let bars = UINavigationBarAppearance()
+        bars.largeTitleTextAttributes[.font] = UINavigationBar.pageTitle
+        UINavigationBar.appearance().standardAppearance = bars
     }
 
     @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
@@ -200,6 +203,12 @@ struct RoomyLabel: LabelStyle {
     @Environment(\.dynamicTypeSize) private var textSize
     func makeBody(configuration: Configuration) -> some View {
         if textSize.isAccessibilitySize { configuration.title.multilineTextAlignment(.center) } else { Label(configuration) }
+    }
+}
+
+extension UINavigationBar {
+    static var pageTitle: UIFont {
+        UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: UIFont(descriptor: UIFont.systemFont(ofSize: 32, weight: .medium).fontDescriptor.withDesign(.serif) ?? .preferredFontDescriptor(withTextStyle: .largeTitle), size: 32))
     }
 }
 

@@ -667,11 +667,11 @@ struct HomeView: View {
             .padding(.horizontal, 9).padding(.vertical, 4).background(.black.opacity(dark ? 0.6 : 0.72), in: .capsule)
     }
 
-    private func when(_ project: Project) -> String {
+    private func when(_ project: Project, short: Bool = false) -> String {
         let edited = library.edited(project)
         let words = project.take.words.count { $0.kind == .word }
         let ago = Date.now.timeIntervalSince(edited) < 60 ? "just now" : edited.formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
-        return "Edited \(ago)" + (words == 0 ? "" : "  ·  \(words.formatted()) \(words == 1 ? "word" : "words")")
+        return (short && words > 0 ? ago : "Edited \(ago)") + (words == 0 ? "" : "  ·  \(words.formatted()) \(words == 1 ? "word" : "words")")
     }
 
     private var autoCard: some View { startCard("Auto cut", "scissors", "Takes out silences, filler words and retakes for a first draft.", "Start auto cut") { add(.auto) } }
@@ -724,7 +724,12 @@ struct HomeView: View {
                     .clipShape(.rect(topLeadingRadius: dark ? 8 : 12, topTrailingRadius: dark ? 8 : 12))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(project.title).font(onMac ? heading(16, dark: 15) : dark ? .headline.weight(.medium) : .display(.headline)).fewLines(2).multilineTextAlignment(.leading)
-                    Text(when(project)).font(onMac ? .system(size: dark ? 12 : 13) : .footnote).foregroundStyle(Color.muted).fewLines(1).multilineTextAlignment(.leading)
+                    // A narrow card has no room for "Edited" and the number of words on one line.
+                    ViewThatFits(in: .horizontal) {
+                        Text(when(project))
+                        Text(when(project, short: !textSize.isAccessibilitySize))
+                    }
+                    .font(onMac ? .system(size: dark ? 12 : 13) : .footnote).foregroundStyle(Color.muted).fewLines(1).multilineTextAlignment(.leading)
                 }
                 // The cards beside each other are as tall as the tallest. Without this, a stack squeezes its words before it uses the room.
                 .fixedSize(horizontal: false, vertical: true).padding(16).padding(.trailing, 28)
