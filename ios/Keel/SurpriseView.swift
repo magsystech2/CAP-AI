@@ -403,6 +403,8 @@ struct SurpriseView: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var styling = false
     @State private var hiding = false
+    /// The video stands still, after a tap or a visit to another app.
+    @State private var isPaused = false
     @AppStorage(Appearance.key) private var look = Appearance.light
     @Environment(\.around) private var around
     @Environment(\.dynamicTypeSize) private var textSize
@@ -412,7 +414,9 @@ struct SurpriseView: View {
 
     var body: some View {
         Group { if onMac { page } else { phone } }
-            .onAppear { maker.open() }
+            .onAppear { maker.open(); isPaused = maker.player.rate == 0 }
+            .onChange(of: maker.step) { isPaused = maker.player.rate == 0 }
+            .onReceive(NotificationCenter.default.publisher(for: AVPlayer.rateDidChangeNotification, object: maker.player).receive(on: RunLoop.main)) { _ in isPaused = maker.player.rate == 0 }
             .focusedSceneValue(\.surprise, onMac && maker.step == .ready && !choosing && !styling && !hiding && !library.isWorking ? SurpriseActions(
                 save: { finish(maker.order(), true) }, edit: { finish(maker.order(), false) }, style: { styling = true }, photos: { choosing = true }, turn: { maker.turn(!maker.wide) },
                 play: { playOrPause() }, again: maker.fromLibrary && !maker.week ? { maker.surprise() } : nil) : nil)
@@ -435,7 +439,7 @@ struct SurpriseView: View {
                 Color.black.ignoresSafeArea()
                 ScrollView {
                     VStack(spacing: 16) {
-                        HStack { round("xmark", "Close") { close?() }; Spacer(); Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More") }
+                        HStack { round("xmark", "Close") { close?() }; Spacer(); Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More").disabled(busy) }
                         Text(maker.title).font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
                         video.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: 380)
                         controls
@@ -460,7 +464,7 @@ struct SurpriseView: View {
                         Spacer()
                         Text(maker.title).font(.headline).foregroundStyle(.white).shadow(radius: 4).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer()
-                        Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More")
+                        Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More").disabled(busy)
                     }
                     // The video for VoiceOver. In its full size it would lie over the choices, and a finger there would only find the video.
                     spoken(Color.clear.allowsHitTesting(false))
@@ -579,8 +583,11 @@ struct SurpriseView: View {
 
     private var video: some View { spoken(picture) }
 
-    private func spoken(_ view: some View) -> some View {
-        view.accessibilityElement(children: .ignore).accessibilityLabel(busy ? maker.note : "Your video, \(maker.title)").accessibilityAddTraits(.startsMediaSession).accessibilityAction { playOrPause() }
+    /// While the video is being made there is nothing to play, so it is only a note then.
+    @ViewBuilder private func spoken(_ view: some View) -> some View {
+        let one = view.accessibilityElement(children: .ignore)
+        if busy { one.accessibilityLabel(maker.note).accessibilityAddTraits(.updatesFrequently) }
+        else { one.accessibilityLabel("Your video, \(maker.title)").accessibilityValue(isPaused ? "Paused" : "Playing").accessibilityAddTraits(.startsMediaSession).accessibilityAction { playOrPause() } }
     }
 
     private func playOrPause() {
@@ -592,6 +599,12 @@ struct SurpriseView: View {
         Color.black.aspectRatio(maker.wide ? 16 / 9 : 9 / 16, contentMode: .fit)
             .overlay { if let first = maker.items.first { Image(uiImage: first.picture).resizable().scaledToFill().blur(radius: 18).opacity(0.7) } }
             .overlay { if maker.step == .ready { SurpriseScreen(player: maker.player) } }
+            .overlay {
+                if maker.step == .ready, isPaused {
+                    Image(systemName: "play.fill").font(.title2).dynamicTypeSize(...DynamicTypeSize.xLarge).foregroundStyle(.white).frame(width: 60, height: 60)
+                        .background(.black.opacity(0.5), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }
+                }
+            }
             .overlay { if busy { VStack(spacing: 14) { ProgressView().controlSize(.large); Text(maker.note).font(.subheadline.weight(.medium)) }.tint(.white).foregroundStyle(.white).padding(20).background(.black.opacity(0.5), in: .rect(cornerRadius: 16)) } }
             .clipped().contentShape(.rect)
             .onTapGesture { playOrPause() }
@@ -611,8 +624,8 @@ struct SurpriseView: View {
     }
 
     @ViewBuilder private var more: some View {
-        if maker.fromLibrary, !maker.week { Button("Don't show these photos again", systemImage: "eye.slash") { hiding = true }.disabled(busy) }
-        Button("Choose photos myself", systemImage: "photo.on.rectangle") { choosing = true }.disabled(busy)
+        if maker.fromLibrary, !maker.week { Button("Don't show these photos again", systemImage: "eye.slash") { hiding = true } }
+        Button("Choose photos myself", systemImage: "photo.on.rectangle") { choosing = true }
         if !maker.week, !maker.hidden.isEmpty { Button("Show hidden photos again", systemImage: "eye") { maker.showHidden() } }
     }
 
