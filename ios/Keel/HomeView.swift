@@ -68,6 +68,8 @@ struct HomeView: View {
             screen
         }
         .backdrop()
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in library.retrySaves() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in library.retrySaves() }
         .takesVideos($dropping, drop)
         .task {
             try? await Task.sleep(for: .seconds(2))
@@ -173,12 +175,15 @@ struct HomeView: View {
     }
 
     private func notice(_ text: String, _ title: String, close: (() -> Void)? = nil, _ act: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Text(text).frame(maxWidth: .infinity, alignment: .leading)
-            Button(title, action: act).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44)
-            if let close { Button("Don't open", systemImage: "xmark", action: close).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44) }
+        // Very large text gets the whole width, with the button below it. These words must never be cut off.
+        (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))) {
+            Text(text).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 12) {
+                Button(title, action: act).fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44)
+                if let close { Button("Don't open", systemImage: "xmark", action: close).labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44) }
+            }
         }
-        .font(.subheadline).foregroundStyle(Color.ink)
+        .font(.subheadline).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(Color.ink)
         .padding(.horizontal, 20).padding(.vertical, 8)
         .background(Color.brassSoft, ignoresSafeAreaEdges: .top)
     }
@@ -419,7 +424,7 @@ struct HomeView: View {
                 path = [project.id]
             } catch {
                 guard !Task.isCancelled else { return }
-                let why = filmed != nil && !(error is MediaError) ? "LineCut couldn't make a project from this take." : Library.explain(error)
+                let why = filmed != nil && !(error is MediaError) && !error.isOutOfSpace ? "LineCut couldn't make a project from this take." : Library.explain(error)
                 problem = why + (filmed == nil ? "" : " What you filmed is still here. You'll find it on Home.")
             }
         }

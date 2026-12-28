@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Accelerate
 
 /// The same words said by the device's own voice, which knows exactly when each one starts.
@@ -47,11 +47,11 @@ public struct SpokenCopy: Sendable {
                     if let from = buffer.floatChannelData { for index in 0..<count { part[index] = from[0][index] } }
                     else if let from = buffer.int16ChannelData { for index in 0..<count { part[index] = Float(from[0][index]) / 32768 } }
                     else { return }
-                    let sound = part
-                    DispatchQueue.main.async { self?.pcm += sound; self?.rate = rate; self?.size = Int(buffer.format.streamDescription.pointee.mBytesPerFrame) }
+                    let sound = part, size = Int(buffer.format.streamDescription.pointee.mBytesPerFrame)
+                    DispatchQueue.main.async { [weak self] in self?.pcm += sound; self?.rate = rate; self?.size = size }
                 }, toMarkerCallback: { @Sendable [weak self] found in
                     let new = found.filter { $0.mark == .word }.map { (at: $0.textRange.location, sample: Int($0.byteSampleOffset)) }
-                    DispatchQueue.main.async { self?.marks += new }
+                    DispatchQueue.main.async { [weak self] in self?.marks += new }
                 })
             }
         } onCancel: { Task { @MainActor [weak self] in self?.finish() } }

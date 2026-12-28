@@ -73,11 +73,22 @@ public struct Span: Codable, Equatable, Sendable {
     public var end: Double
     public var length: Double { end - start }
     public init(_ start: Double, _ end: Double) { self.start = start; self.end = end }
+
+    /// In order, with neighbours that touch made one. Nil when there are none.
+    static func joined(_ spans: [Span]) -> [Span]? {
+        var out: [Span] = []
+        for span in spans.sorted(by: { $0.start < $1.start }) {
+            if let last = out.last, span.start - last.end < 0.01 { out[out.count - 1].end = max(last.end, span.end) } else { out.append(span) }
+        }
+        return out.isEmpty ? nil : out
+    }
 }
 
 public struct Take: Codable, Equatable, Sendable {
     public var words: [Word]
     public var duration: Double
+    /// Stretches with sound in them whose words couldn't be read, while the rest of the video could. Nil when there are none.
+    public var unread: [Span]?
     public init(words: [Word], duration: Double) { self.words = words; self.duration = duration }
 
     /// Which pieces stay. A pause beside a cut word goes with it, or it would leave a blip of silence.

@@ -8,12 +8,15 @@ public struct SeenCuts: Codable, Equatable, Sendable {
     public init(seen: Set<Int> = [], made: Set<Int> = []) { (self.seen, self.made) = (seen, made) }
 }
 
-/// One stop in the review: a filler, a retake, or all the long pauses together.
+/// One stop in the review: a filler, a retake, all the long pauses together, or two lines that begin the same.
 public struct ReviewItem: Equatable, Identifiable, Sendable {
-    public enum Why: String, Sendable { case filler, retake, pause, fitted }
+    /// Alike is the only one that isn't cut. LineCut can't tell whether both lines were meant.
+    public enum Why: String, Sendable { case filler, retake, pause, fitted, alike }
     public var why: Why
     public var ids: [Int]
     public var text: String
+    /// The line that begins the same, for two that are alike.
+    public var other: String?
     public var seconds: Double
     /// Where the first cut is, in the source.
     public var span: Span
@@ -48,8 +51,25 @@ extension Project {
     public var unreviewed: Set<Int> { review.map { automaticCuts.subtracting($0.seen) } ?? [] }
     public var needsReview: Bool { !unreviewed.isEmpty }
 
-    /// Says yes to every cut as it is now.
-    public mutating func confirmCuts() { if review != nil { review!.seen.formUnion(automaticCuts) } }
+    /// Says yes to every cut as it is now, and to keeping the lines that were asked about.
+    public mutating func confirmCuts(asked: Set<Int> = []) {
+        guard review != nil || !asked.isEmpty else { return }
+        review = SeenCuts(seen: (review?.seen ?? []).union(automaticCuts).union(asked), made: review?.made ?? [])
+    }
+
+    /// Lines that begin the same and then say different things, while both still play and nobody has said that is right.
+    public var alikeItems: [ReviewItem] {
+        // The rules for retakes are English.
+        guard template == nil, deferredSpeech != true, hearsFillers || take.words.contains(where: { $0.auto == .retake }) else { return [] }
+        let words = take.words, plays = take.kept(edits), seen = review?.seen ?? []
+        func said(_ range: Range<Int>) -> String { range.filter { words[$0].kind == .word && plays[$0] }.map { edits.text(words[$0]) }.filter { !$0.isEmpty }.joined(separator: " ") }
+        return WordTimes.repeats(in: words).alike.compactMap { pair in
+            let early = pair.early.filter { words[$0].kind != .pause && words[$0].auto != .filler }, late = pair.late.filter { words[$0].kind == .word && words[$0].auto != .filler }
+            guard early.allSatisfy({ plays[$0] && !edits.locked.contains(words[$0].id) }), late.allSatisfy({ plays[$0] }), !early.allSatisfy({ seen.contains(words[$0].id) }) else { return nil }
+            return ReviewItem(why: .alike, ids: early.map { words[$0].id }, text: said(pair.early), other: said(pair.late),
+                              seconds: early.reduce(0) { $0 + words[$1].length }, span: Span(words[pair.early.lowerBound].start, words[pair.late.upperBound - 1].end))
+        }
+    }
 
     /// Call after an edit, with the project as it was before.
     public mutating func noteCuts(since old: Project, by maker: Maker) {

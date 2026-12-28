@@ -262,7 +262,7 @@ public struct CutVideo: @unchecked Sendable {
         return filled.dropFirst().reduce(first) { $0.union($1) }
     }
 
-    public func item() -> AVPlayerItem {
+    @MainActor public func item() -> AVPlayerItem {
         let item = AVPlayerItem(asset: asset)
         item.audioMix = mix
         item.videoComposition = video
@@ -292,8 +292,9 @@ public struct CutVideo: @unchecked Sendable {
         }
         try Task.checkCancellation()
         try? FileManager.default.removeItem(at: url)
+        let states = session.states(updateInterval: 0.2)
         let watch = Task {
-            for await state in session.states(updateInterval: 0.2) {
+            for await state in states {
                 if case .exporting(let progress) = state { onProgress(progress.fractionCompleted) }
             }
         }
@@ -305,7 +306,11 @@ public struct CutVideo: @unchecked Sendable {
             try await Media.verifyMovie(url, expected: expected)
         }
         catch is CancellationError { throw CancellationError() }
-        catch { throw Task.isCancelled ? CancellationError() : MediaError.exportFailed(error.localizedDescription) }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            // The room can run out on the way, long after the check above.
+            throw MediaError.exportFailed(error.isOutOfSpace ? "There isn't enough free space. Make some room and try again." : error.localizedDescription)
+        }
     }
 }
 

@@ -24,7 +24,7 @@ private func marked(_ text: String) -> String { WordTimes.markAsides(said(text))
 }
 
 private func twice() -> Project {
-    let words = WordTimes.markRetakes(said("We open at nine today. | We open at nine sharp. | Come by."))
+    let words = WordTimes.markRetakes(said("We open at nine, sharp. | We open at nine sharp. | Come by."))
     return Project(title: "Test", clip: Clip(file: "a.mov", info: SourceInfo(duration: 6.5, width: 1080, height: 1920, fps: 30)), take: Take(words: words, duration: 6.5), hasTranscript: true, hearsFillers: true)
 }
 
@@ -37,7 +37,7 @@ private func twice() -> Project {
     #expect(project.take.line(project.edits) == "We open at nine sharp. Come by.")
     let before = project
     var worked = project.swapTakes(item); #expect(worked); project.noteCuts(since: before, by: .person)
-    #expect(project.take.line(project.edits) == "We open at nine today. Come by." && project.usesEarlier(item))
+    #expect(project.take.line(project.edits) == "We open at nine, sharp. Come by." && project.usesEarlier(item))
     worked = project.swapTakes(item); #expect(worked)
     #expect(project.take.line(project.edits) == "We open at nine sharp. Come by." && project.edits.keep == before.edits.keep)
     project.edits.locked = [later[0]]

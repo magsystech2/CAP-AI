@@ -310,7 +310,7 @@ struct EditorView: View {
                     Text("Ask LineCut to change something").foregroundStyle(Color.muted).lineLimit(textSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
-                .font(.callout).padding(.horizontal, 14).frame(minHeight: 44)
+                .font(.callout).dynamicTypeSize(...DynamicTypeSize.accessibility3).padding(.horizontal, 14).frame(minHeight: 44)
                 .background(Color.stage.opacity(0.55), in: .rect(cornerRadius: 11))
                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.brass.opacity(0.35), lineWidth: 1).allowsHitTesting(false) }.contentShape(.rect)
             }
@@ -363,7 +363,7 @@ struct EditorView: View {
             if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
             Text(text)
         }
-        .fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
+        .fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: onMac ? 36 : 48).background(wide ? Color.walnut : .clear, in: .rect(cornerRadius: 11)).contentShape(.rect)
     }
 
@@ -1021,6 +1021,9 @@ struct EditorView: View {
         if model.project.template != nil { return "Made from a template. Tap Text to change the words." }
         if model.project.take.isQuiet { return "No talking in this video. Use Timeline to cut it by hand." }
         if !model.project.hasTranscript { return "Pauses only. LineCut couldn't read the words in this video." }
+        if let spans = model.project.take.unread, let first = spans.first {
+            return "LineCut couldn't read the words from \(clock(first.start)) to \(clock(first.end)) of your recording\(spans.count > 1 ? ", and \(spans.count - 1) more like it" : ""). There are no captions or cuts there yet."
+        }
         if !model.project.take.hasWords { return "No clear speech found. You can still trim the pauses." }
         if model.project.take.soundsUnclear {
             return "The sound isn't clear, so check the words before you export."
@@ -1037,6 +1040,11 @@ struct EditorView: View {
                     Text(model.isReading ? "Reading…" : "Try reading again").fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect)
                 }
                 .disabled(model.isReading)
+            } else if model.project.take.unread != nil {
+                Button { model.readMissing() } label: {
+                    Text(model.isReading ? model.readingStep : "Read that part again").fontWeight(.medium).foregroundStyle(Color.brass).frame(minHeight: 44).contentShape(.rect)
+                }
+                .disabled(model.isReading).accessibilityHint("Your cuts and corrections stay as they are")
             }
         }
         .foregroundStyle(Color.ink)

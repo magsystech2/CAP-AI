@@ -8,13 +8,20 @@ extension ReviewItem {
         case .retake: "Said again later"
         case .pause: ids.count == 1 ? "Long pause" : "\(ids.count) long pauses"
         case .fitted: "Left out to fit"
+        case .alike: "Maybe a second try"
         }
     }
     var symbol: String {
-        switch why { case .filler: "ellipsis.bubble"; case .retake: "arrow.triangle.2.circlepath"; case .pause: "pause.circle"; case .fitted: "timer" }
+        switch why { case .filler: "ellipsis.bubble"; case .retake: "arrow.triangle.2.circlepath"; case .pause: "pause.circle"; case .fitted: "timer"; case .alike: "questionmark.bubble" }
     }
     /// What was cut, in words.
     var said: String { why == .pause ? "\(seconds.formatted(.number.precision(.fractionLength(1)))) seconds of silence" : text.trimmingCharacters(in: CharacterSet(charactersIn: " ,.")) }
+    var then: String? { other?.trimmingCharacters(in: CharacterSet(charactersIn: " ,.")) }
+    /// For VoiceOver, with its place in the list.
+    func told(_ at: Int, of count: Int) -> String {
+        guard let then else { return "Cut \(at + 1) of \(count), \(name). \(said)" }
+        return "\(at + 1) of \(count), \(name). \(said). Then: \(then)"
+    }
 }
 
 /// Steps through what LineCut cut, one at a time. The video can be exported once the person says it looks right.
@@ -33,16 +40,19 @@ struct CutReviewBar: View {
                             .font(.footnote.weight(.semibold)).foregroundStyle(Color.brass)
                         Text(item.said).font(.display(.callout, .regular)).strikethrough(cut, color: .brass).foregroundStyle(cut ? Color.muted : Color.ink)
                             .lineLimit(2).multilineTextAlignment(.center)
+                        if let then = item.then {
+                            Text("then: \(then)").font(.display(.callout, .regular)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.center)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Cut \(at + 1) of \(model.review.count), \(item.name). \(item.said)")
-                    .accessibilityValue(cut ? "Cut" : "Back in the video")
+                    .accessibilityLabel(item.told(at, of: model.review.count))
+                    .accessibilityValue(item.why == .alike ? (cut ? "The first one is cut" : "Both are in the video") : cut ? "Cut" : "Back in the video")
                     step("Next cut", "chevron.right", to: at + 1)
                 }
                 HStack(spacing: 10) {
-                    quiet("Hear it", "play") { model.hear(item) }.keyTag("⌥H").accessibilityHint("Plays the video around this cut")
-                    quiet(cut ? "Put back" : "Cut it", cut ? "arrow.uturn.backward" : "scissors") { move { model.flip(item) } }.keyTag("⌥↩")
+                    quiet(item.why == .alike ? "Hear both" : "Hear it", "play") { model.hear(item) }.keyTag("⌥H").accessibilityHint("Plays the video around this cut")
+                    quiet(cut ? "Put back" : item.why == .alike ? "Cut the first" : "Cut it", cut ? "arrow.uturn.backward" : "scissors") { move { model.flip(item) } }.keyTag("⌥↩")
                 }
                 if model.project.laterTake(of: item) != nil {
                     let earlier = model.project.usesEarlier(item)

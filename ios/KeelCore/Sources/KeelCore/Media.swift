@@ -208,9 +208,27 @@ extension Media {
     /// Long takes are read in parts of about five minutes, so an hour never sits in memory.
     static let part = 300.0
 
-    public static func read(_ asset: AVURLAsset, duration: Double, language: String = "en-US",
+    /// Reads `duration` seconds from `start` on. The times in the answer count from there.
+    public static func read(_ asset: AVURLAsset, from start: Double = 0, duration: Double, language: String = "en-US",
                             onPart: @Sendable (Int, Int) async -> Void = { _, _ in },
                             onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Reading {
+        try await read(asset, from: start, duration: duration, language: language, part: part, onPart: onPart) {
+            try await Transcriber.words($0, language: language, onDownload: onDownload)
+        }
+    }
+
+    /// Hears one part twice before giving up on it, because a hiccup shouldn't cost five minutes of words.
+    /// Nothing heard without a failure means that this device can't read speech at all.
+    private static func hear(_ samples: [Float], with ears: @Sendable ([Float]) async throws -> Heard?) async throws -> (heard: Heard?, failed: Bool) {
+        for _ in 0..<2 {
+            do { return (try await ears(samples), false) } catch { try Task.checkCancellation() }
+        }
+        return (nil, true)
+    }
+
+    static func read(_ asset: AVURLAsset, from start: Double = 0, duration: Double, language: String, part: Double,
+                     onPart: @Sendable (Int, Int) async -> Void = { _, _ in },
+                     ears: @Sendable ([Float]) async throws -> Heard?) async throws -> Reading {
         guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
             return Reading(take: .silent(duration), recognized: false, hearsFillers: false)
         }
@@ -221,20 +239,24 @@ extension Media {
             let left = duration - at, last = left <= part * 1.1
             number += 1
             await onPart(number, last ? number : number - 1 + Int((left / (part * 0.95)).rounded(.up)))
-            var samples = try await pcm(asset, duration: last ? left : part, offset: at)
+            var samples = try await pcm(asset, duration: last ? left : part, offset: start + at)
             if !last { samples.removeLast(samples.count - quietest(samples)) }
-            let heard = try? await Transcriber.words(samples, language: language, onDownload: onDownload)
+            let (heard, failed) = try await hear(samples, with: ears)
             try Task.checkCancellation()
             let raw = heard?.words ?? []
             let copy = await SpokenCopy.make(raw.map(\.text), language: language)
             try Task.checkCancellation()
             var next = WordTimes.take(raw: raw, pcm: samples, rate: rate, copy: copy)
             if last { next.duration = left }
+            // A silent part has no words to miss.
+            if failed, next.words.contains(where: { $0.kind == .sound }) { next.unread = [Span(0, next.duration)] }
             take.join(next)
             if let heard { recognized = true; fillers = fillers && heard.hearsFillers }
             at += next.duration
         }
         take.duration = duration
+        // Without any words at all there is nothing to fill in. The whole video can be read again.
+        take.unread = recognized ? Span.joined(take.unread ?? []) : nil
         if take.words.allSatisfy({ $0.kind == .pause }) { take = .silent(duration) }
         // The filler list and the retake rules are English. "Er" is a real word in German.
         if english { take.words = WordTimes.markRetakes(take.words) }

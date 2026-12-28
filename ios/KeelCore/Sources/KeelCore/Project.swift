@@ -186,6 +186,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var finish = Finish()
     /// What the take has to say, one line per point.
     public var brief = ""
+    /// Lines the person has said are right, though a sentence says them in other words.
+    public var briefAgreed: Set<String>?
     /// False when speech could not be read, so only pauses are marked.
     public var hasTranscript: Bool
     /// Plain imports use one editable shot per clip until speech is requested.
@@ -226,6 +228,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         sounds = try box.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         finish = try box.decodeIfPresent(Finish.self, forKey: .finish) ?? Finish()
         brief = try box.decodeIfPresent(String.self, forKey: .brief) ?? ""
+        briefAgreed = try box.decodeIfPresent(Set<String>.self, forKey: .briefAgreed)
         deferredSpeech = try box.decodeIfPresent(Bool.self, forKey: .deferredSpeech)
         hasTranscript = try box.decodeIfPresent(Bool.self, forKey: .hasTranscript) ?? take.hasWords
         hearsFillers = try box.decodeIfPresent(Bool.self, forKey: .hearsFillers) ?? true
@@ -330,6 +333,12 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
                 if old.edits.locked.contains(part.id) { edits.locked.insert(word.id) }
             }
         }
+        edits.scenes = scenes(like: old, inside: inside)
+    }
+
+    /// The old scenes over the new words. Long talk still reads as separate lines, so a scene is parted where a new one would
+    /// have begun, at the words that `mayPart` allows.
+    private func scenes(like old: Project, inside: (Word) -> [Word], mayPart: (Word) -> Bool = { _ in true }) -> [Scene] {
         let filmed = Set(take.filmedScenes(clips: clips).map(\.first))
         var list: [Scene] = []
         for scene in old.scenes {
@@ -338,15 +347,73 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
             var whole = Scene(first, last)
             (whole.trimStart, whole.trimEnd) = (scene.trimStart, scene.trimEnd)
             guard scene.trimStart == 0, scene.trimEnd == 0 else { list.append(whole); continue }
-            // Long talk still reads as separate lines. A sliver never stands alone, because the cut would drop it.
+            // A sliver never stands alone, because the cut would drop it.
             var starts = [first]
-            for id in (first...last).dropFirst() where filmed.contains(id) {
+            for id in (first...last).dropFirst() where filmed.contains(id) && mayPart(take.words[id]) {
                 let at = take.words[id].start
                 if at - take.words[starts[starts.count - 1]].start >= 0.1, take.words[last].end - at >= 0.1 { starts.append(id) }
             }
             for (index, start) in starts.enumerated() { list.append(Scene(start, index + 1 < starts.count ? starts[index + 1] - 1 : last)) }
         }
-        edits.scenes = list
+        return list
+    }
+
+    /// Puts words into a stretch that couldn't be read before. Everything around it keeps its words, cuts and corrections.
+    /// False, with nothing changed, when that stretch isn't waiting for words any more.
+    @discardableResult
+    public mutating func fill(_ span: Span, with read: Take) -> Bool {
+        guard template == nil, let waiting = take.unread, waiting.contains(span) else { return false }
+        let old = self
+        // A pause can reach across an edge of the stretch, so each side keeps its own part of it. The numbers stay the old ones here.
+        func piece(_ from: Double, _ to: Double) -> Take {
+            Take(words: old.take.words.compactMap { word in
+                if word.start < from && word.end <= from + 0.001 || word.end > to && word.start >= to - 0.001 { return nil }
+                var word = word
+                (word.start, word.end) = (max(word.start, from) - from, min(word.end, to) - from)
+                return word
+            }, duration: to - from)
+        }
+        let left = piece(0, span.start), right = piece(span.end, old.take.duration)
+        var whole = left, middle = read
+        middle.duration = span.length
+        for (next, seam) in [(middle, span.start), (right, span.end)] {
+            // Two clips never share a pause.
+            if clips.contains(where: { abs($0.start - seam) < 0.01 }) { whole.append(next) } else { whole.join(next) }
+        }
+        for index in whole.words.indices { whole.words[index].id = index }
+        whole.duration = old.take.duration
+        whole.unread = Span.joined(waiting.filter { $0 != span } + (read.unread ?? []).map { Span($0.start + span.start, $0.end + span.start) })
+
+        // The left side still opens the list and the right side ends it. A new word belongs to the old one its middle falls in.
+        let head = left.words.count, tail = whole.words.count - right.words.count, parts = old.take.words
+        func isNew(_ word: Word) -> Bool { word.id >= head && word.id < tail }
+        var inside: [Int: [Word]] = [:], at = 0
+        (edits.keep, edits.locked, edits.fixed) = ([:], [], [:])
+        var seen = Set<Int>(), made = Set<Int>()
+        for (index, word) in whole.words.enumerated() {
+            let part: Word
+            if index >= max(head, tail) { part = right.words[index - tail] }
+            else if index < head { part = left.words[index] }
+            else {
+                let middle = (word.start + word.end) / 2
+                while at + 1 < parts.count, parts[at + 1].start <= middle { at += 1 }
+                part = parts[at]
+            }
+            inside[part.id, default: []].append(word)
+            if let keep = old.edits.keep[part.id] { edits.keep[word.id] = keep }
+            if old.edits.locked.contains(part.id) { edits.locked.insert(word.id) }
+            if !isNew(word), let text = old.edits.fixed[part.id] { edits.fixed[word.id] = text }
+            // A silence that showed the product still does.
+            if part.auto == .shot, word.kind == .pause { whole.words[index].auto = .shot }
+            // An "um" that was only sound until now hasn't been looked at.
+            guard !isNew(word) || part.kind == word.kind || old.edits.keep[part.id] == false else { continue }
+            if old.review?.seen.contains(part.id) == true { seen.insert(word.id) }
+            if old.review?.made.contains(part.id) == true { made.insert(word.id) }
+        }
+        take = whole
+        if old.review != nil { review = SeenCuts(seen: seen, made: made) }
+        if old.edits.scenes != nil { edits.scenes = scenes(like: old, inside: { inside[$0.id] ?? [] }, mayPart: isNew) }
+        return true
     }
 
     /// Adds a clip with what was heard in it. Nil means its words couldn't be read, or it has no sound.

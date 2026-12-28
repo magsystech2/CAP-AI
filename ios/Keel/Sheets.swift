@@ -117,7 +117,9 @@ struct ExportSheet: View {
     @State private var subtitles: URL?
     @State private var subtitleProblem = false
     @State private var photosNote = ""
+    @State private var retrying = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("export4K") private var large = false
 
     var body: some View {
@@ -155,20 +157,24 @@ struct ExportSheet: View {
                 title("Your video is ready", "\(clock(model.cutLength)) long. Choose where to keep it.")
                 SaveToFolder(url: url) { model.markExported() }
                 HStack(spacing: 12) {
-                    Button { Task { photosNote = await model.addExportToPhotos(url) ? "Added to Photos." : "LineCut can't add to Photos. Allow it in System Settings, under Privacy." } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
+                    Button { Task { photosNote = photosAnswer(await model.addExportToPhotos(url)) } } label: { Label("Add to Photos", systemImage: "photo") }.plainButton()
                     ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }.plainButton()
                 }
                 if !photosNote.isEmpty { Text(photosNote).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center) }
                 next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .done(let url, let inPhotos):
+                let saved = inPhotos == .saved
                 Beaver(mood: .happy, height: 96).padding(.top, 6)
-                title(inPhotos ? "Saved to Photos" : "Your video is ready",
-                      inPhotos ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
-                               : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
+                title(saved ? "Saved to Photos" : "Your video is ready",
+                      saved ? (model.project.template == nil ? "\(clock(model.cutLength)) long, cut from \(clock(model.rawLength))." : "\(clock(model.cutLength)) long.")
+                          : inPhotos == .failed ? "Photos couldn't save it. Free up space and try again, or share the video instead."
+                          : "LineCut can't add to Photos. Share the video instead, or allow Photos in Settings.")
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large)
-                if !inPhotos, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
+                if inPhotos == .failed {
+                    Button { retrying = true; Task { await model.addExportToPhotos(url); retrying = false } } label: { Text("Try Photos again").frame(minHeight: 44).contentShape(.rect) }.disabled(retrying)
+                } else if !saved, let settings = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: settings) }
                 next
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             case .failed(let why):
@@ -180,13 +186,21 @@ struct ExportSheet: View {
         .padding(24)
         .frame(maxWidth: .infinity) }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.medium, .large])
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .fitsMac(height: isDone ? 600 : 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
     }
 
     private var isDone: Bool { if case .done = model.export { true } else { false } }
+
+    private func photosAnswer(_ result: Library.InPhotos) -> String {
+        switch result {
+        case .saved: "Added to Photos."
+        case .failed: "Photos couldn't save it. Free up space, then try again."
+        case .notTried, .notAllowed: "LineCut can't add to Photos. Allow it in System Settings, under Privacy."
+        }
+    }
 
     /// What people often do with a finished video. Done stays the way out.
     private var next: some View {
@@ -231,7 +245,8 @@ struct ExportSheet: View {
     private func title(_ text: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
             Text(text).font(.display(.title2)).foregroundStyle(Color.ink)
-            Text(detail).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+            Text(detail).foregroundStyle(Color.muted)
         }
+        .multilineTextAlignment(.center)
     }
 }

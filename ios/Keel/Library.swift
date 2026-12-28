@@ -116,6 +116,9 @@ final class Library {
 
     private(set) var unsaved: Set<UUID> = []
     var storageNotice: String?
+    /// Room kept free for the newest edits, because a full device can't even keep a small file.
+    private let reserve = StorageReserve(.applicationSupportDirectory.appending(path: "reserve"))
+    private func keepRoom() { Task.detached(priority: .background) { [reserve] in reserve.hold() } }
 
     init() {
         // A single export stays available for ShareLink until the next export or launch.
@@ -142,6 +145,7 @@ final class Library {
             if unavailable > 0 { notices.append("Couldn't open \(unavailable) \(unavailable == 1 ? "cut" : "cuts"). The files were left in place.") }
             if !notices.isEmpty { storageNotice = notices.joined(separator: " ") }
         } catch { storageNotice = "Couldn't open your cuts. Check your storage, then reopen LineCut." }
+        keepRoom()
     }
 
     // MARK: Filmed takes
@@ -155,7 +159,11 @@ final class Library {
     /// Moves a waiting take to Photos. It only leaves LineCut once Photos has all of it.
     func saveToPhotos(_ recording: Recording) async {
         for film in recording.urls {
-            guard await addToPhotos(film) else { storageNotice = "Couldn't save the take to Photos. It's still in LineCut. Check Photos access in Settings."; return }
+            let result = await addToPhotos(film)
+            guard result == .saved else {
+                storageNotice = "Couldn't save the take to Photos. It's still in LineCut. " + (result == .notAllowed ? "Check Photos access in Settings." : "Free up space, then try again.")
+                return
+            }
         }
         remove(recording)
     }
@@ -195,13 +203,20 @@ final class Library {
         if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
         else { projects.insert(project, at: 0) }
         do {
-            try store(project).save(project)
+            do { try store(project).save(project) } catch {
+                // The room kept for this moment is given up, and then it goes in.
+                guard reserve.release() else { throw error }
+                try store(project).save(project)
+                storageNotice = "Your \(thisDevice) is almost full. Your changes are saved, but free up some space before you go on."
+            }
             unsaved.remove(project.id)
         } catch { unsaved.insert(project.id) }
     }
 
+    /// Also when the person leaves or comes back, which is when space has often been made.
     func retrySaves() {
         for project in projects.filter({ unsaved.contains($0.id) }) { save(project) }
+        if unsaved.isEmpty { keepRoom() }
     }
 
     func delete(_ project: Project) {
@@ -242,7 +257,8 @@ final class Library {
         // Keep the project private until every clip has been copied and analyzed.
         var committed = false
         let store = ProjectStore(folder: folder(project))
-        if !joining.isEmpty { store.markUnfinished() }
+        // Closing LineCut, or a save that fails, must not leave a copy behind that no project can open.
+        store.markUnfinished()
         defer { if !committed { try? FileManager.default.removeItem(at: folder(project)) } }
         let generator = AVAssetImageGenerator(asset: Self.asset(url))
         generator.appliesPreferredTrackTransform = true
@@ -272,7 +288,7 @@ final class Library {
         }
         committed = true
         save(project)
-        store.markFinished()
+        if !unsaved.contains(project.id) { store.markFinished() }
         return project
     }
 
@@ -300,7 +316,7 @@ final class Library {
         try Task.checkCancellation()
         committed = true
         save(project)
-        store.markFinished()
+        if !unsaved.contains(project.id) { store.markFinished() }
         return project
     }
 
@@ -379,6 +395,18 @@ final class Library {
         return reads
     }
 
+    /// Reads only the stretches whose words couldn't be read. The ones that still can't be are left out.
+    func readMissing(_ project: Project) async throws -> [(span: Span, take: Take)] {
+        defer { stage = nil }
+        var reads: [(span: Span, take: Take)] = []
+        for span in project.take.unread ?? [] {
+            guard let clip = project.clips.last(where: { $0.start <= span.start + 0.001 }) else { continue }
+            let reading = try await listen(to: Self.asset(folder(project).appending(path: clip.file)), from: span.start - clip.start, for: span.length)
+            if reading.recognized { reads.append((span, reading.take)) }
+        }
+        return reads
+    }
+
     func rename(_ project: Project, _ title: String) {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
@@ -419,7 +447,7 @@ final class Library {
 
     func letGo(_ owner: UUID) { if let url = kept.removeValue(forKey: owner) { loose.append(url) } }
 
-    func export(_ project: Project, for owner: UUID? = nil, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: Bool) {
+    func export(_ project: Project, for owner: UUID? = nil, shortSide: Double, toPhotos: Bool = true, onProgress: @escaping @MainActor @Sendable (Double) -> Void) async throws -> (URL, inPhotos: InPhotos) {
         guard !project.needsReview else { throw MediaError.exportFailed("Review its cuts first.") }
         let folder = folder(project), plan = project.plan
         let video = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder),
@@ -433,9 +461,9 @@ final class Library {
         do {
             try await Away.finish("export") { try await video.export(to: url) { done in Task { @MainActor in onProgress(done) } } }
             try Task.checkCancellation()
-            let inPhotos = toPhotos ? await addToPhotos(url) : false
+            let inPhotos = toPhotos ? await addToPhotos(url) : .notTried
             // Stopped before Photos had it: nothing was saved. Afterwards it is there, so it counts.
-            if !inPhotos { try Task.checkCancellation() }
+            if inPhotos != .saved { try Task.checkCancellation() }
             return (url, inPhotos)
         } catch {
             ProjectStore.removeExport(url)
@@ -444,15 +472,28 @@ final class Library {
         }
     }
 
-    func addToPhotos(_ url: URL, isPicture: Bool = false) async -> Bool {
+    /// What became of a video or a picture on its way to Photos. Only one of these can be put right in Settings.
+    enum InPhotos { case saved, notTried, notAllowed, failed }
+
+    func addToPhotos(_ url: URL, isPicture: Bool = false) async -> InPhotos {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard !Task.isCancelled, status == .authorized || status == .limited else { return false }
+        guard !Task.isCancelled else { return .notTried }
+        guard status == .authorized || status == .limited else { return .notAllowed }
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 _ = isPicture ? PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url) : PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
             }
-            return true
-        } catch { return false }
+            return .saved
+        } catch { return .failed }
+    }
+
+    /// Stopping came too late, and Photos has the video. Without a word the person would save it again and have it twice.
+    func savedAnyway(_ project: Project) {
+        // Only the version that was saved gets the mark, never an edit made since.
+        if var next = projects.first(where: { $0.id == project.id }), next == project { next.exported = .now; save(next) }
+        savedWell(project.id)
+        storageNotice = "“\(project.title)” was already in Photos when you stopped."
+        Spoken.say("It was already saved to Photos")
     }
 
     struct Saving {
@@ -493,7 +534,14 @@ final class Library {
                 do {
                     let (url, inPhotos) = try await export(project, shortSide: 1080) { done in note { $0.progress = done } }
                     ProjectStore.removeExport(url)
-                    guard inPhotos else { saveWentWrong(); note { $0.blocked = true }; break }
+                    if Task.isCancelled { if inPhotos == .saved { savedAnyway(project) }; break }
+                    guard inPhotos == .saved else {
+                        saveWentWrong()
+                        // Without permission the others can't go in either. One that didn't fit says nothing about the rest.
+                        if inPhotos == .notAllowed { note { $0.blocked = true }; break }
+                        note { $0.failed.append(project.title) }
+                        continue
+                    }
                     // Only the version that was exported gets the mark, never an edit made since.
                     if var next = projects.first(where: { $0.id == id }), next == project { next.exported = .now; save(next) }
                     savedWell(id)
@@ -636,7 +684,9 @@ final class Library {
             await keep(next)
             guard !Task.isCancelled, let job = queue.first(where: { $0.id == next }) else { return }
             do {
-                _ = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual, plain: job.plain)
+                let project = try await add(job.loads[0], joining: Array(job.loads.dropFirst()), manual: job.manual, plain: job.plain)
+                // The waiting copy only goes once a saved project has the video.
+                if unsaved.contains(project.id) { delete(project); throw CocoaError(.fileWriteOutOfSpace) }
                 finishedJobs += 1
                 remove(job.id)
             } catch {
@@ -666,7 +716,8 @@ final class Library {
     }
 
     static func explain(_ error: Error) -> String {
-        (error as? MediaError)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
+        if error.isOutOfSpace { return "Your \(thisDevice) is full. Free up some space, then try again." }
+        return (error as? MediaError)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }
@@ -682,20 +733,28 @@ final class Library {
         return (clip, .silent(info.duration), nil)
     }
 
-    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
-        let asset = Self.asset(url)
+    /// The reading whose progress is shown. A report that comes late must not speak for the next one.
+    private var listening: UUID?
+    private func listen(to asset: AVURLAsset, from start: Double = 0, for duration: Double) async throws -> Reading {
+        let run = UUID()
+        listening = run
+        defer { if listening == run { listening = nil } }
         stage = .listening
         let language = UserDefaults.standard.string(forKey: "speechLanguage") ?? "en-US"
-        // Leaving can stop the reader halfway, which looks like a video without words.
-        let reading = try await Away.finish("reading", isGood: \.recognized) { try await Media.read(asset, duration: info.duration, language: language) { number, total in
-            await MainActor.run { self.stage = total > 1 ? .part(number, total) : .reading }
+        // Leaving can stop the reader halfway, which looks like a video without words, or with some missing.
+        return try await Away.finish("reading", isGood: { $0.recognized && $0.take.unread == nil }) { try await Media.read(asset, from: start, duration: duration, language: language) { number, total in
+            await MainActor.run { if self.listening == run { self.stage = total > 1 ? .part(number, total) : .reading } }
         } onDownload: { done in
             Task { @MainActor in
-                // The last report can arrive after the reading has moved on.
-                guard self.stage != nil, self.stage != .looking else { return }
+                guard self.listening == run, self.stage != nil else { return }
                 if done < 1 { self.stage = .downloading(done) } else if case .downloading = self.stage { self.stage = .reading }
             }
         } }
+    }
+
+    private func analyze(_ url: URL, info: SourceInfo) async throws -> (clip: Clip, take: Take, heard: Bool?) {
+        let asset = Self.asset(url)
+        let reading = try await listen(to: asset, for: info.duration)
         var clip = Clip(file: "", info: info), take = reading.take
         stage = .looking
         await Sight.look(asset, clip: &clip, take: &take)

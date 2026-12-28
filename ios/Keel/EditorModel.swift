@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor @Observable
 final class EditorModel {
     struct Line: Identifiable { var id: Int; var number: Int; var words: [Word] }
-    enum Export: Equatable { case idle, working(Double), done(URL, inPhotos: Bool), failed(String) }
+    enum Export: Equatable { case idle, working(Double), done(URL, inPhotos: Library.InPhotos), failed(String) }
 
     private(set) var project: Project
     private(set) var plan = CutPlan(pieces: [])
@@ -116,6 +116,14 @@ final class EditorModel {
     private(set) var reviewAt: Int?
     private var asked: Set<Int> = []
     private var opened: Set<Int> = []
+    /// Lines that only begin the same. Nothing about them is cut, so the list is made once, when the review opens.
+    private var alike: [ReviewItem] = []
+    /// Everything to look at, in the order it was said. The pauses come last, as one.
+    private var stops: [ReviewItem] {
+        let cuts = project.reviewItems(asked), words = Set(project.take.words.map(\.id))
+        let spoken = cuts.filter { $0.why != .pause } + alike.filter { words.isSuperset(of: $0.ids) }
+        return spoken.sorted { $0.span.start < $1.span.start } + cuts.filter { $0.why == .pause }
+    }
     var reviewItem: ReviewItem? { reviewAt.flatMap { review.indices.contains($0) ? review[$0] : nil } }
     /// Something is still cut that hasn't been agreed to. Once everything is back in, there is nothing left to hold the export.
     var holdsExport: Bool { reviewAt != nil && needsReview }
@@ -127,8 +135,8 @@ final class EditorModel {
         pause()
         refreshPass()
         showsCut = true
-        (asked, opened) = (project.unreviewed, [])
-        review = project.reviewItems(asked)
+        (asked, opened, alike) = (project.unreviewed, [], project.alikeItems)
+        review = stops
         look(at: 0)
     }
 
@@ -136,16 +144,16 @@ final class EditorModel {
         guard review.indices.contains(index) else { return }
         reviewAt = index
         opened.insert(review[index].id)
-        Spoken.say("Cut \(index + 1) of \(review.count), \(review[index].name). \(review[index].said)")
+        Spoken.say(review[index].told(index, of: review.count))
     }
 
-    func leaveReview() { (review, reviewAt, asked, opened, stopAt) = ([], nil, [], [], nil) }
+    func leaveReview() { (review, reviewAt, asked, opened, alike, stopAt) = ([], nil, [], [], [], nil) }
 
     /// The one way past the review.
     func confirmReview() {
         guard reviewAt != nil else { return }
         pause()
-        project.confirmCuts()
+        project.confirmCuts(asked: Set(alike.flatMap(\.ids)))
         needsReview = project.needsReview
         library.save(project)
         leaveReview()
@@ -168,15 +176,24 @@ final class EditorModel {
     }
 
     private var stopAt: Double?
-    /// Plays from just before the cut to just after it.
-    func hear(_ item: ReviewItem) {
+    /// Plays from just before the cut to just after it. For two lines that begin the same, that is both of them.
+    func hear(_ item: ReviewItem) { hear(item.span, room: 2) { [weak self] in self?.reviewItem?.id == item.id } }
+
+    /// Plays the sentence that was found for a must-say line.
+    func hear(_ heard: BriefLine.Heard) {
+        let words = project.take.words
+        guard let first = words.first(where: { $0.id == heard.first }), let last = words.first(where: { $0.id == heard.last }) else { return }
+        hear(Span(first.start, last.end), room: 0.15)
+    }
+
+    private func hear(_ span: Span, room: Double, while wanted: @escaping () -> Bool = { true }) {
         pause()
         Task {
             // A cut that was just put back is still on its way into the preview.
             while isOpen, let work = building { await work.value }
-            guard isOpen, reviewItem?.id == item.id else { return }
-            seek(max(0, playing.output(at: item.span.start) - 2))
-            stopAt = min(length, playing.output(at: item.span.end) + 2)
+            guard isOpen, wanted() else { return }
+            seek(max(0, playing.output(at: span.start) - room))
+            stopAt = min(length, playing.output(at: span.end) + room)
             player.play()
             isPlaying = true
         }
@@ -186,7 +203,7 @@ final class EditorModel {
         needsReview = project.needsReview
         guard let was = reviewItem?.id else { return }
         asked = asked.union(project.unreviewed).intersection(project.take.words.map(\.id))
-        review = project.reviewItems(asked)
+        review = stops
         if review.isEmpty { leaveReview() } else { reviewAt = review.firstIndex { $0.id == was } ?? min(reviewAt ?? 0, review.count - 1) }
     }
 
@@ -411,6 +428,16 @@ final class EditorModel {
         return true
     }
 
+    /// The person listened, and the sentence does say this line. The video stays the same, so nothing has to be rebuilt.
+    func agree(_ line: BriefLine) {
+        let before = project
+        project.agree(line)
+        guard project != before else { return }
+        history.append(before)
+        (undone, lastChange) = ([], nil)
+        library.save(project)
+    }
+
     private func loadThumbs() {
         guard thumbing == nil, thumbed < project.clips.count else { return }
         thumbing = Task {
@@ -497,16 +524,40 @@ final class EditorModel {
     var isReading: Bool { reading != nil }
     var readingStep: String { library.stage?.title ?? "Reading the words" }
 
-    /// Goes on while the person edits, whichever sheet opens or closes.
     func startReading() {
+        startReading {
+            await self.readAgain()
+            if self.passAfterReading, self.isOpen, self.project.deferredSpeech != true { self.previewPass() }
+            self.passAfterReading = false
+        }
+    }
+
+    /// Reads only what couldn't be read before. Every cut and correction stays.
+    func readMissing() {
+        startReading {
+            self.readingNote = nil
+            let failed = "LineCut still couldn't read that part. Nothing was changed."
+            do {
+                let reads = try await self.library.readMissing(self.project)
+                guard self.isOpen, !Task.isCancelled else { return }
+                // Goes into the project as it is now, with every edit made meanwhile.
+                var next = self.project
+                for read in reads { next.fill(read.span, with: read.take) }
+                guard next != self.project else { self.readingNote = failed; return }
+                self.update { $0 = next }
+                Spoken.say("The missing words are ready")
+            } catch { if self.isOpen, !Task.isCancelled { self.readingNote = failed } }
+        }
+    }
+
+    /// Goes on while the person edits, whichever sheet opens or closes.
+    private func startReading(_ work: @escaping () async -> Void) {
         guard reading == nil else { return }
         reading = Task {
             let wasDisabled = UIApplication.shared.isIdleTimerDisabled
             UIApplication.shared.isIdleTimerDisabled = true
             defer { UIApplication.shared.isIdleTimerDisabled = wasDisabled; reading = nil }
-            await readAgain()
-            if passAfterReading, isOpen, project.deferredSpeech != true { previewPass() }
-            passAfterReading = false
+            await work()
         }
     }
 
@@ -554,7 +605,7 @@ final class EditorModel {
     func isCut(_ aside: Shortener.Aside) -> Bool { !aside.ids.contains(where: kept.contains) }
     func set(_ aside: Shortener.Aside, kept: Bool) { update { for id in aside.ids { $0.edits.keep[id] = kept } } }
 
-    struct CoverResult: Equatable { let url: URL, inPhotos: Bool }
+    struct CoverResult: Equatable { let url: URL, inPhotos: Library.InPhotos }
 
     /// The preview doesn't show the cover, so nothing has to be rebuilt.
     func keep(_ cover: Cover) {
@@ -630,24 +681,30 @@ final class EditorModel {
         isPlaying = false
         export = .working(0)
         exportRun += 1
-        let run = exportRun
+        let run = exportRun, made = project
         exporting = Task {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { if run == exportRun { UIApplication.shared.isIdleTimerDisabled = false } }
             do {
-                let (url, inPhotos) = try await library.export(project, for: exportOwner, shortSide: shortSide, toPhotos: !onMac) { done in
+                let (url, inPhotos) = try await library.export(made, for: exportOwner, shortSide: shortSide, toPhotos: !onMac) { done in
                     if run == self.exportRun, case .working = self.export { self.export = .working(done) }
                 }
-                guard run == exportRun else { return }
-                if inPhotos { markExported() } else if !onMac { library.saveWentWrong() }
+                guard run == exportRun else {
+                    guard inPhotos == .saved else { return }
+                    library.savedAnyway(made)
+                    if project == made { project.exported = .now }
+                    return
+                }
+                let saved = inPhotos == .saved
+                if saved { markExported() } else if !onMac { library.saveWentWrong() }
                 export = .done(url, inPhotos: inPhotos)
-                Spoken.say(inPhotos ? "Saved to Photos" : "Your video is ready")
-                Notices.post(inPhotos ? "Your video is saved to Photos" : "Your video is ready", project.title)
+                Spoken.say(saved ? "Saved to Photos" : "Your video is ready")
+                Notices.post(saved ? "Your video is saved to Photos" : "Your video is ready", project.title)
             } catch {
                 guard run == exportRun else { return }
                 let lost = error is CancellationError ? false : await hasLostVideo()
                 guard run == exportRun else { return }
-                export = error is CancellationError ? .idle : .failed(lost ? Self.lost : error.localizedDescription)
+                export = error is CancellationError ? .idle : .failed(lost ? Self.lost : error.isOutOfSpace ? Library.explain(error) : error.localizedDescription)
                 if case .failed(let why) = export { library.saveWentWrong(); Spoken.say("That didn't save. \(why)") }
             }
         }
@@ -656,10 +713,11 @@ final class EditorModel {
     /// The finished video is somewhere the person can find it.
     func markExported() { project.exported = .now; library.save(project); Usual.learn(from: project); library.savedWell(project.id) }
 
-    func addExportToPhotos(_ url: URL) async -> Bool {
-        guard await library.addToPhotos(url) else { library.saveWentWrong(); return false }
-        markExported()
-        return true
+    @discardableResult func addExportToPhotos(_ url: URL) async -> Library.InPhotos {
+        let result = await library.addToPhotos(url)
+        if result == .saved { markExported() } else { library.saveWentWrong() }
+        if !onMac, case .done(url, _) = export { export = .done(url, inPhotos: result) }
+        return result
     }
 
     func cancelExport() {

@@ -66,13 +66,14 @@ struct SceneSheet: View {
                     .onMove { from, to in model.update { $0.moveScenes(from, to: to) } }
             } footer: { Text("Hold and drag to reorder. \(onMac ? "Click" : "Tap") a scene to trim it. To split one, hold a word in the transcript.").foregroundStyle(Color.muted) }
             Section {
+                let adding = model.isAdding
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     HStack {
-                        Label(!model.isAdding ? "Add another video" : "Reading your video", systemImage: "plus")
-                        if model.isAdding { Spacer(); ProgressView() }
+                        Label(!adding ? "Add another video" : "Reading your video", systemImage: "plus")
+                        if adding { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(model.isAdding)
+                .disabled(adding)
                 if model.project.edits.scenes != nil {
                     Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
                 }
@@ -123,43 +124,101 @@ struct BriefSheet: View {
     let model: EditorModel
     @State private var draft: String
     @State private var unsaid: Set<String> = []
+    @State private var found = Found()
+
+    /// Worked out beside the page, because an hour of talk takes a moment to go through.
+    private struct Found: Sendable {
+        var lines: [BriefLine] = []
+        /// Lines to check that something cut from the video says better.
+        var better: Set<String> = []
+        init() {}
+        init(_ project: Project) {
+            lines = project.briefLines
+            better = Set(lines.filter { $0.state == .unsure && project.restoring($0.text) != nil }.map(\.text))
+        }
+    }
 
     init(model: EditorModel) { self.model = model; _draft = State(initialValue: model.project.brief) }
 
     var body: some View {
-        let lines = model.project.briefLines
+        let lines = found.lines, more = BriefLine.unchecked(model.project.brief)
         ToolSheet(title: "Must-say lines") {
             if model.project.deferredSpeech == true { Section { ReadWords(model: model) } }
             if !lines.isEmpty {
                 Section {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in row(line) }
-                } header: { Text("\(lines.filter(\.isKept).count) of \(lines.count) kept").foregroundStyle(Color.muted) }
+                } header: { Text(tally(lines)).foregroundStyle(Color.muted) }
+                footer: { if more > 0 { Text("Only the first \(BriefLine.limit) are checked. \(more) more \(more == 1 ? "isn't" : "aren't").").foregroundStyle(Color.muted) } }
             }
             Section {
                 TextField("Points you must keep, one per line", text: $draft, axis: .vertical).lineLimit(3...10)
                 Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
-            } footer: { Text("Type up to 12 points, then Save. LineCut shows which ones are still in your cut and can put a missing one back.").foregroundStyle(Color.muted) }
+            } footer: { Text("LineCut looks for each point in your cut. It asks you to check one when a number, a day or a “not” is different, and can put a missing one back.").foregroundStyle(Color.muted) }
+        }
+        .task(id: model.project) {
+            let project = model.project
+            let next = await Task.detached(priority: .userInitiated) { Found(project) }.value
+            if !Task.isCancelled { found = next }
         }
     }
 
+    private func tally(_ lines: [BriefLine]) -> String {
+        let check = lines.count { $0.state == .unsure }
+        return "\(lines.count(where: \.isKept)) of \(lines.count) kept" + (check > 0 ? ", \(check) to check" : "")
+    }
+
     private func row(_ line: BriefLine) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label {
-                Text(line.text).foregroundStyle(Color.ink)
-            } icon: {
-                Image(systemName: line.isKept ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(line.isKept ? Color.brass : Color.muted)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(line.isKept ? "Kept" : "Missing")
-            .accessibilityValue(line.text)
-            if !line.isKept {
-                if unsaid.contains(line.text) { Text("That line is not in this take.").font(.footnote).foregroundStyle(Color.muted) }
-                Button("Put it back") { if model.putBack(line.text) { unsaid.remove(line.text) } else { unsaid.insert(line.text) } }
-                    .buttonStyle(.borderless).frame(minHeight: 44)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: line.state.symbol).foregroundStyle(line.state == .missing ? Color.muted : Color.brass).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.text).foregroundStyle(Color.ink)
+                    if let note = note(line) { Text(note).font(.subheadline).foregroundStyle(line.state == .unsure ? Color.ink : Color.muted) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(line.state.name): \(line.text)")
+                .accessibilityValue(note(line) ?? "")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 22) { buttons(line) }
+                    VStack(alignment: .leading, spacing: 0) { buttons(line) }
+                }
+                .font(.subheadline.weight(.medium)).buttonStyle(.borderless).foregroundStyle(Color.brass)
             }
         }
     }
+
+    private func note(_ line: BriefLine) -> String? {
+        switch line.state {
+        case .kept:
+            // Only worth reading when it isn't said word for word.
+            guard let heard = line.heard?.text, BriefLine.plain(heard) != BriefLine.plain(line.text) else { return nil }
+            return "Said as “\(heard)”"
+        case .unsure: return line.heard.map { "Your cut says “\($0.text)”" + (found.better.contains(line.text) ? " A closer one was cut." : "") }
+        case .missing: return unsaid.contains(line.text) ? "That line is not in this take." : nil
+        }
+    }
+
+    @ViewBuilder private func buttons(_ line: BriefLine) -> some View {
+        if let heard = line.heard {
+            button("Hear it", "play") { model.hear(heard) }.accessibilityHint("Plays the sentence LineCut found")
+        }
+        if line.state == .unsure {
+            button("It's right", "checkmark") { model.agree(line) }.accessibilityHint("Counts this line as kept")
+        }
+        if line.state == .missing || found.better.contains(line.text) {
+            button("Put it back", "arrow.uturn.backward") { if model.putBack(line.text) { unsaid.remove(line.text) } else { unsaid.insert(line.text) } }
+        }
+    }
+
+    private func button(_ title: String, _ symbol: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { HStack(spacing: 6) { Image(systemName: symbol).accessibilityHidden(true); Text(title) }.frame(minHeight: 44).contentShape(.rect) }
+    }
+}
+
+private extension BriefLine.State {
+    var name: String { switch self { case .kept: "Kept"; case .unsure: "To check"; case .missing: "Missing" } }
+    var symbol: String { switch self { case .kept: "checkmark.circle.fill"; case .unsure: "questionmark.circle"; case .missing: "circle.dashed" } }
 }
 
 // MARK: Length

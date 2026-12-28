@@ -175,13 +175,27 @@ public enum WordTimes {
 
     /// Marks the earlier attempt when a line is said again. The last complete take wins.
     static func markRetakes(_ words: [Word]) -> [Word] {
-        struct Spoken { var at: Int; var key: String; var start: Double; var opens: Bool }
+        let marked = repeats(in: words).cut
+        return words.enumerated().map { index, word in
+            var word = word
+            if marked.contains(index) { word.auto = .retake }
+            return word
+        }
+    }
+
+    /// Two lines that begin the same and then say different things.
+    struct Alike: Equatable { var early: Range<Int>; var late: Range<Int> }
+
+    /// Which words are only an earlier try, and which lines just begin the same. "We ship on Monday. We ship on Friday."
+    /// can be a slip or two facts, so both stay and the person is asked. Everything is a position in `words`.
+    static func repeats(in words: [Word]) -> (cut: Set<Int>, alike: [Alike]) {
+        struct Spoken { var at: Int; var key: String; var text: String; var start: Double; var opens: Bool }
         var spoken: [Spoken] = []
         for (at, word) in words.enumerated() where word.kind == .word && word.auto != .filler {
             let before = at > 0 ? words[at - 1] : nil
             let opens = before == nil || before!.kind != .word || before!.auto == .filler
                 || before!.text.last.map { ".!?".contains($0) } == true
-            spoken.append(Spoken(at: at, key: plain(word.text), start: word.start, opens: opens))
+            spoken.append(Spoken(at: at, key: plain(word.text), text: word.text, start: word.start, opens: opens))
         }
         let count = spoken.count
         func same(_ a: Int, _ b: Int) -> Int {
@@ -190,10 +204,32 @@ public enum WordTimes {
             return run
         }
         func cue(_ index: Int) -> Bool {
-            let key = spoken[index].key
-            return key == "wait" || key == "sorry" || (key == "over" && index > 0 && spoken[index - 1].key == "start")
+            let key = spoken[index].key, before = index > 0 ? spoken[index - 1] : nil
+            if key == "over" { return before?.key == "start" }
+            guard key == "wait" || key == "sorry" else { return false }
+            // "I can't wait" and "not sorry" are part of what is said.
+            guard let before, !spoken[index].opens, before.text.last.map({ ",;:".contains($0) }) != true else { return true }
+            return !(key == "wait" ? ["cant", "cannot", "couldnt", "dont", "didnt", "wont", "not", "to", "the", "a", "no", "long", "i", "you", "we", "they"]
+                                   : ["not", "never", "feel", "felt"]).contains(before.key)
         }
-        var drop = Set<Int>()
+        func ends(_ index: Int) -> Bool { !spoken[index].text.hasSuffix("..") && spoken[index].text.last.map { ".!?".contains($0) } == true }
+        func claim(_ range: Range<Int>) -> Claim { Claim(range.map { spoken[$0].text }.joined(separator: " ")) }
+        /// The later try, up to the end of its sentence.
+        func later(_ next: Int, _ run: Int) -> Range<Int> {
+            var end = next + run - 1
+            while end + 1 < min(count, next + 24), !ends(end) { end += 1 }
+            return next..<end + 1
+        }
+        /// Whether nothing goes missing with the earlier try: all of it is said again, or it was given up halfway through a long line.
+        func isSaidAgain(_ first: Int, _ next: Int, _ run: Int) -> Bool {
+            let between = next - first - run
+            guard between > 0 else { return true }
+            let early = claim(first..<next), late = claim(later(next, run)), lost = early.lost(in: late)
+            guard early.deniesTheSame(as: late), !lost.contains(where: \.isFact) else { return false }
+            let gone = lost.count + early.lostLight(in: late)
+            return gone == 0 || (!ends(next - 1) && run >= 5 && gone <= (between <= 3 ? 3 : 1))
+        }
+        var drop = Set<Int>(), alike: [Alike] = []
 
         var first = 0
         while first < count {
@@ -203,10 +239,13 @@ public enum WordTimes {
                 let run = same(first, next), between = next - first - run
                 // "The first tip is to… The second tip is to…" is a list. A retake starts its line again.
                 if run >= 3, between <= 12, between <= 3 || (spoken[first].opens && spoken[next].opens) {
-                    let cued = (first + run..<max(first + run, next)).contains(where: cue)
-                    let until = cued || between <= 3 ? next : first + run
-                    drop.formUnion(first..<until)
-                    jump = until
+                    if (first + run..<max(first + run, next)).contains(where: cue) || isSaidAgain(first, next, run) {
+                        drop.formUnion(first..<next)
+                        jump = next
+                    } else {
+                        if between <= run { alike.append(Alike(early: first..<next, late: later(next, run))) }
+                        jump = first + run
+                    }
                     break
                 }
                 next += 1
@@ -217,16 +256,17 @@ public enum WordTimes {
             search: for first in max(0, end - 12)..<max(max(0, end - 12), end - 1) {
                 var next = end + 1
                 while next < count, spoken[next].start - spoken[end].start <= 8 {
-                    if same(first, next) >= 2 { drop.formUnion(first..<next); break search }
+                    let run = same(first, next)
+                    // "In the" can come back in any sentence. It has to be the very words before the cue, or say something.
+                    if run >= 2, first + run >= end || !claim(first..<first + run).items.isEmpty { drop.formUnion(first..<next); break search }
                     next += 1
                 }
             }
         }
-        let marked = Set(drop.map { spoken[$0].at })
-        return words.enumerated().map { index, word in
-            var word = word
-            if marked.contains(index) { word.auto = .retake }
-            return word
-        }
+        // Three lines in a row that begin the same are meant that way.
+        let starts = Set(alike.map(\.early.lowerBound)), follows = Set(alike.map(\.late.lowerBound))
+        let pairs = alike.filter { !starts.contains($0.late.lowerBound) && !follows.contains($0.early.lowerBound) && drop.isDisjoint(with: $0.early) && drop.isDisjoint(with: $0.late) }
+        func positions(_ range: Range<Int>) -> Range<Int> { spoken[range.lowerBound].at..<spoken[range.upperBound - 1].at + 1 }
+        return (Set(drop.map { spoken[$0].at }), pairs.map { Alike(early: positions($0.early), late: positions($0.late)) })
     }
 }

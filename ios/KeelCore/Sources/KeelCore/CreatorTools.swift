@@ -32,6 +32,13 @@ public struct CutReview: Sendable {
         let lines = project.captions(plan)
         captionCount = lines.count
         if plan.pieces.isEmpty { notes.append("The cut is empty. Restore a scene.") }
+        if let spans = project.take.unread, let first = spans.first {
+            func at(_ time: Double) -> String { String(format: "%d:%02d", Int(time) / 60, Int(time) % 60) }
+            notes.append("The words from \(at(first.start)) to \(at(first.end)) of the recording couldn't be read" + (spans.count > 1 ? ", and \(spans.count - 1) more like it." : "."))
+        }
+        let brief = project.briefLines, gone = brief.count { $0.state == .missing }, unsure = brief.count { $0.state == .unsure }
+        if gone > 0 { notes.append("\(gone) must-say \(gone == 1 ? "line is" : "lines are") not in your cut.") }
+        if unsure > 0 { notes.append("\(unsure) must-say \(unsure == 1 ? "line needs" : "lines need") a look. The cut says something slightly different.") }
         let flashes = plan.pieces.filter { $0.span.length / plan.speed < 0.12 }.count
         if flashes > 0 { notes.append("Check \(flashes) shots shorter than 120 ms.") }
         if project.look.style != .off {

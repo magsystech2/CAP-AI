@@ -84,6 +84,7 @@ extension Take {
             word.end += duration
             return word
         }
+        if let more = other.unread { unread = (unread ?? []) + more.map { Span($0.start + duration, $0.end + duration) } }
         duration += other.duration
     }
 

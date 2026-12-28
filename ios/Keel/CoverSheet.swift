@@ -44,7 +44,7 @@ struct CoverSheet: View {
         .task(id: cover) { await paint() }
         .onChange(of: cover) { _, _ in forget() }
         .onDisappear { forget() }
-        .sensoryFeedback(trigger: result) { _, now in now?.inPhotos == true ? .success : nil }
+        .sensoryFeedback(trigger: result) { _, now in now?.inPhotos == .saved ? .success : nil }
     }
 
     // MARK: Picture
@@ -116,10 +116,10 @@ struct CoverSheet: View {
 
     private var actions: some View {
         VStack(spacing: 8) {
-            if let result { Text(result.inPhotos ? "Saved to Photos." : onMac ? "LineCut can't add to Photos. Save the picture to a folder instead." : "LineCut can't add to Photos. Share the picture instead.").font(.footnote).foregroundStyle(Color.muted) }
+            if let result { Text(note(result.inPhotos)).font(.footnote).foregroundStyle(Color.muted) }
             HStack(spacing: 10) {
                 if let result { ShareLink(item: result.url) { Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 34) }.plainButton() }
-                if result?.inPhotos != true {
+                if result?.inPhotos != .saved {
                     Button { save() } label: { Text(saving ? "Saving…" : "Save to Photos").frame(minHeight: 34) }.plainButton().disabled(shown == nil || saving)
                 }
                 Button { model.keep(cover); dismiss() } label: { Text("Use cover").frame(maxWidth: .infinity, minHeight: 34) }.mainButton().disabled(shown == nil || saving)
@@ -130,6 +130,15 @@ struct CoverSheet: View {
         }
         .floatingBar()
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func note(_ result: Library.InPhotos) -> String {
+        let instead = onMac ? "Save the picture to a folder instead." : "Share the picture instead."
+        return switch result {
+        case .saved: "Saved to Photos."
+        case .failed: "Photos couldn't save it. Free up space and try again. \(instead)"
+        case .notTried, .notAllowed: "LineCut can't add to Photos. \(instead)"
+        }
     }
 
     // MARK: Work

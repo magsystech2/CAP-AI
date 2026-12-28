@@ -19,22 +19,22 @@ public enum Shortener {
 
     /// Drops the least important sentences until the cut fits, but never a locked word, the only sentence that says a brief line, or the last sentence left.
     static func choose(_ project: Project, lines: [[Word]], order: [Int], target: Double) -> Edits {
-        var next = project
+        var next = project, book = ClaimBook()
         var left = lines.count
         for index in order.reversed() where next.plan.length > target && left > 1 {
-            guard lines.indices.contains(index), let shorter = dropping(lines[index], from: next) else { continue }
+            guard lines.indices.contains(index), let shorter = dropping(lines[index], from: next, &book) else { continue }
             next = shorter
             left -= 1
         }
         return next.edits
     }
 
-    /// The project without this sentence, or nil when it holds a locked word, a shot, or the only words that say a brief line.
-    private static func dropping(_ line: [Word], from project: Project) -> Project? {
+    /// The project without this sentence, or nil when it holds a locked word, a shot, or the only words that say a brief line or come close to it.
+    private static func dropping(_ line: [Word], from project: Project, _ book: inout ClaimBook) -> Project? {
         guard !line.contains(where: { project.edits.locked.contains($0.id) || $0.auto == .shot }) else { return nil }
         var shorter = project
         for word in line { shorter.edits.keep[word.id] = false }
-        return zip(project.briefLines, shorter.briefLines).contains { $0.isKept && !$1.isKept } ? nil : shorter
+        return zip(project.briefLines(&book), shorter.briefLines(&book)).contains { $1.state < $0.state } ? nil : shorter
     }
 
     private static func text(_ line: [Word], _ project: Project) -> String {
@@ -60,22 +60,25 @@ public enum Shortener {
 
     static func asides(_ project: Project, order: [Int]) -> [Aside] {
         let lines = project.take.sentences(project.edits, clips: project.clips)
-        return Array(order.reversed().lazy.filter { lines.indices.contains($0) && isSpare($0, in: lines, project) }.prefix(5)).map { index in
+        var book = ClaimBook(), spare: [Int] = []
+        for index in order.reversed() where spare.count < 5 && lines.indices.contains(index) { if isSpare(index, in: lines, project, &book) { spare.append(index) } }
+        return spare.map { index in
             // Pauses follow the words beside them, unless the person kept one.
             Aside(ids: lines[index].filter { $0.kind != .pause || project.edits.keep[$0.id] == true }.map(\.id), text: text(lines[index], project))
         }
     }
 
     /// Never the opening, the ending, or a sentence the fitter would refuse to drop.
-    private static func isSpare(_ index: Int, in lines: [[Word]], _ project: Project) -> Bool {
-        index > 0 && index < lines.count - 1 && lines[index].contains { $0.kind == .word } && dropping(lines[index], from: project) != nil
+    private static func isSpare(_ index: Int, in lines: [[Word]], _ project: Project, _ book: inout ClaimBook) -> Bool {
+        index > 0 && index < lines.count - 1 && lines[index].contains { $0.kind == .word } && dropping(lines[index], from: project, &book) != nil
     }
 
     /// Whether a listed sentence can still go, now that other edits may have changed what depends on it.
     public static func canStillCut(_ aside: Aside, from project: Project) -> Bool {
         let lines = project.take.sentences(project.edits, clips: project.clips), ids = Set(aside.ids)
         let holding = lines.indices.filter { lines[$0].contains { ids.contains($0.id) } }
-        return !holding.isEmpty && holding.allSatisfy { isSpare($0, in: lines, project) }
+        var book = ClaimBook()
+        return !holding.isEmpty && holding.allSatisfy { isSpare($0, in: lines, project, &book) }
     }
 
     /// Without a model: the opening, then the ending, then lines with the most distinct words for their length.
