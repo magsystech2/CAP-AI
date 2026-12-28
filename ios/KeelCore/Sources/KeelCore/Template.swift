@@ -15,6 +15,9 @@ public struct Dressing: Codable, Equatable, Sendable {
     public var dim = 0.0
     /// A camera move of its own, in place of the slow drift.
     public var move: PhotoMove?
+    /// Words stand above the print, which sits lower and a little smaller, or at the top of a photo that fills the screen, which gets some shade there.
+    /// Projects from before don't have this and keep their look.
+    public var wordsOnTop: Bool?
     public init(_ layout: Layout, _ entrance: Entrance, tilt: Double = 0, dim: Double = 0) { (self.layout, self.entrance, self.tilt, self.dim) = (layout, entrance, tilt, dim) }
 }
 
@@ -49,6 +52,8 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         var face: Face, color: Tint, back: Back, motion: Motion
         var tall = 0.24
         var delay: Double? = nil
+        /// Where it goes in the shapes that aren't tall. They have less height, and no buttons drawn over them.
+        var elsewhere: Double? = nil
     }
 
     public struct Media: Sendable {
@@ -123,19 +128,23 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self { case .birthday: .confetti; case .holiday: .snow; case .recap, .orbit, .drift, .moonrise, .dreamFloat: .glow; case .starfall: .stars; default: .none }
     }
 
+    /// TikTok, Reels and Shorts draw over the top 11% of a tall video, its bottom 22% and most of its right side,
+    /// and TrendFrame's badge sits just above that. So the words stand together near the top: a first line, and a smaller second one.
+    private static let first = 0.175, second = 0.243
+
     public var lines: [Line] {
         let year = Calendar.current.component(.year, from: .now)
         return switch self {
-        case .photoDump: [Line(prompt: "Title", text: "photo dump", from: 0, places: 1, y: 0.15, size: 0.15, face: .rounded, color: .white, back: .shadow, motion: .pop)]
+        case .photoDump: [Line(prompt: "Title", text: "photo dump", from: 0, places: 1, y: 0.155, size: 0.15, face: .rounded, color: .white, back: .shadow, motion: .pop, tall: 0.1)]
         case .recap: [
             Line(prompt: "Title", text: "My \(year)", from: 0, places: 1, y: 0.48, size: 0.2, face: .serif, color: .white, back: .shadow, motion: .fade),
             Line(prompt: "Ending", text: "See you in \(year + 1)", from: -1, places: 1, y: 0.48, size: 0.13, face: .serif, color: .white, back: .shadow, motion: .fade)]
         case .birthday: [
-            Line(prompt: "Title", text: "Happy birthday", from: 0, places: 99, y: 0.115, size: 0.125, face: .rounded, color: .white, back: .shadow, motion: .pop, tall: 0.17),
-            Line(prompt: "Name or message", text: "to my favorite person", from: 0, places: 99, y: 0.87, size: 0.075, face: .rounded, color: .white, back: .shadow, motion: .rise, tall: 0.12)]
+            Line(prompt: "Title", text: "Happy birthday", from: 0, places: 99, y: Self.first, size: 0.125, face: .rounded, color: .white, back: .shadow, motion: .pop, tall: 0.1, elsewhere: 0.115),
+            Line(prompt: "Name or message", text: "to my favorite person", from: 0, places: 99, y: Self.second, size: 0.075, face: .rounded, color: .white, back: .shadow, motion: .rise, tall: 0.07, elsewhere: 0.9)]
         case .holiday: [
-            Line(prompt: "Title", text: "Happy holidays", from: 0, places: 99, y: 0.115, size: 0.125, face: .serif, color: .yellow, back: .shadow, motion: .fade, tall: 0.17),
-            Line(prompt: "Message", text: "from our home to yours", from: 0, places: 99, y: 0.87, size: 0.07, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.12)]
+            Line(prompt: "Title", text: "Happy holidays", from: 0, places: 99, y: Self.first, size: 0.125, face: .serif, color: .yellow, back: .shadow, motion: .fade, tall: 0.1, elsewhere: 0.115),
+            Line(prompt: "Message", text: "from our home to yours", from: 0, places: 99, y: Self.second, size: 0.07, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.07, elsewhere: 0.9)]
         case .bigWords: [Line(prompt: "Your sentence, up to 10 words", text: "Keep going you are so close", from: 0, places: 1, y: 0.5, size: 0.42, face: .poster, color: .white, back: .plain, motion: .pop, tall: 0.34)]
         case .photoWords: [
             Line(prompt: "First words", text: "You make every day", from: 0, places: 1, y: 0.5, size: 0.46, face: .poster, color: .white, back: .photo, motion: .words),
@@ -147,13 +156,13 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             Line(prompt: "Big ending", text: "THEN THIS", from: 0, places: 1, y: 0.62, size: 0.26, face: .poster, color: .yellow, back: .shadow, motion: .pop, tall: 0.2, delay: 2.2)]
         case .quote: [
             Line(prompt: "Quote", text: "Go slowly, look around, and take the long way home.", from: 0, places: 1, y: 0.45, size: 0.115, face: .serif, color: .white, back: .shadow, motion: .words, tall: 0.45),
-            Line(prompt: "Name, if you want one", text: "", from: 0, places: 1, y: 0.76, size: 0.055, face: .clean, color: .white, back: .shadow, motion: .fade, tall: 0.08, delay: 3)]
+            Line(prompt: "Name, if you want one", text: "", from: 0, places: 1, y: 0.67, size: 0.055, face: .clean, color: .white, back: .shadow, motion: .fade, tall: 0.05, delay: 3, elsewhere: 0.76)]
         case .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
              .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo:
-            [Line(prompt: "Words, if you want them", text: "", from: 0, places: 1, y: 0.76, size: 0.13, face: self == .memory ? .script : .serif, color: .white, back: .shadow, motion: .rise, delay: 0.6)]
-        case .oneDay: [Line(prompt: "Title", text: "One day", from: 0, places: 99, y: 0.115, size: 0.13, face: .serif, color: .black, back: .plain, motion: .fade, tall: 0.15)]
+            [Line(prompt: "Words, if you want them", text: "", from: 0, places: 1, y: 0.7, size: 0.13, face: self == .memory ? .script : .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.6)]
+        case .oneDay: [Line(prompt: "Title", text: "One day", from: 0, places: 99, y: Self.first, size: 0.13, face: .serif, color: .black, back: .plain, motion: .fade, tall: 0.1, elsewhere: 0.115)]
             + zip(["First", "Second", "Third", "Fourth", "Fifth"], ["Morning", "Late morning", "Afternoon", "Evening", "Night"]).enumerated().map { at, words in
-                Line(prompt: "\(words.0) photo", text: words.1, from: at, places: 1, y: 0.85, size: 0.075, face: .serif, color: .black, back: .plain, motion: .fade, tall: 0.1)
+                Line(prompt: "\(words.0) photo", text: words.1, from: at, places: 1, y: Self.second, size: 0.075, face: .serif, color: .black, back: .plain, motion: .fade, tall: 0.07, elsewhere: 0.9)
             }
         case .peopleFirst: [
             Line(prompt: "Title", text: "my people", from: 0, places: 1, y: 0.5, size: 0.24, face: .script, color: .white, back: .shadow, motion: .fade),
@@ -162,20 +171,20 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
             Line(prompt: "\(words.0) word", text: words.1, from: at, places: 1, y: 0.5, size: 0.24, face: .serif, color: .white, back: .shadow, motion: .fade)
         }
         case .beforeAfter: [
-            Line(prompt: "First label", text: "Before", from: 0, places: 1, y: 0.23, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.14),
-            Line(prompt: "Second label", text: "After", from: 1, places: 1, y: 0.23, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.4),
-            Line(prompt: "What changed, if you want", text: "", from: 1, places: 1, y: 0.85, size: 0.085, face: .clean, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 1)]
+            Line(prompt: "First label", text: "Before", from: 0, places: 1, y: 0.19, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.14, elsewhere: 0.23),
+            Line(prompt: "Second label", text: "After", from: 1, places: 1, y: 0.19, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.4, elsewhere: 0.23),
+            Line(prompt: "What changed, if you want", text: "", from: 1, places: 1, y: 0.27, size: 0.085, face: .clean, color: .white, back: .shadow, motion: .rise, tall: 0.08, delay: 1, elsewhere: 0.85)]
         case .list: [Line(prompt: "Title", text: "5 small things I love", from: 0, places: 1, y: 0.48, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade, tall: 0.36)]
             + zip(["First", "Second", "Third", "Fourth", "Fifth"], ["1. Golden evenings", "2. Long walks", "3. Good company", "4. City lights", "5. This face"]).enumerated().map { at, words in
-                Line(prompt: "\(words.0) thing", text: words.1, from: at + 1, places: 1, y: 0.82, size: 0.1, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14)
+                Line(prompt: "\(words.0) thing", text: words.1, from: at + 1, places: 1, y: 0.19, size: 0.09, face: .serif, color: .white, back: .shadow, motion: .rise, tall: 0.14, elsewhere: 0.82)
             }
         case .filmCuts: [Line(prompt: "Title", text: "One good day", from: 0, places: 1, y: 0.5, size: 0.17, face: .serif, color: .white, back: .shadow, motion: .fade)]
         case .product: [
-            Line(prompt: "Product name", text: "Your product", from: 0, places: 1, y: 0.115, size: 0.14, face: .poster, color: .black, back: .plain, motion: .rise, tall: 0.17),
-            Line(prompt: "First reason", text: "Why people love it", from: 1, places: 1, y: 0.78, size: 0.09, face: .clean, color: .black, back: .light, motion: .rise),
-            Line(prompt: "Second reason", text: "One more good reason", from: 2, places: 1, y: 0.78, size: 0.09, face: .clean, color: .black, back: .light, motion: .rise),
-            Line(prompt: "Price", text: "$25", from: -1, places: 1, y: 0.13, size: 0.22, face: .poster, color: .red, back: .plain, motion: .pop),
-            Line(prompt: "What to do next", text: "Link in bio", from: -1, places: 1, y: 0.87, size: 0.09, face: .clean, color: .white, back: .dark, motion: .rise, tall: 0.12)]
+            Line(prompt: "Product name", text: "Your product", from: 0, places: 1, y: 0.195, size: 0.14, face: .poster, color: .black, back: .plain, motion: .rise, tall: 0.14, elsewhere: 0.115),
+            Line(prompt: "First reason", text: "Why people love it", from: 1, places: 1, y: 0.19, size: 0.08, face: .clean, color: .black, back: .light, motion: .rise, tall: 0.12, elsewhere: 0.78),
+            Line(prompt: "Second reason", text: "One more good reason", from: 2, places: 1, y: 0.19, size: 0.08, face: .clean, color: .black, back: .light, motion: .rise, tall: 0.12, elsewhere: 0.78),
+            Line(prompt: "Price", text: "$25", from: -1, places: 1, y: 0.162, size: 0.155, face: .poster, color: .red, back: .plain, motion: .pop, tall: 0.12, elsewhere: 0.13),
+            Line(prompt: "What to do next", text: "Link in bio", from: -1, places: 1, y: 0.247, size: 0.065, face: .clean, color: .white, back: .dark, motion: .rise, tall: 0.05, elsewhere: 0.87)]
         }
     }
 
@@ -200,8 +209,19 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
 
     private static func words(_ text: String) -> [String] { text.split(whereSeparator: \.isWhitespace).prefix(10).map(String.init) }
 
+    /// Its words are near the top, so a cropped sample keeps that part.
+    public var startsAtTop: Bool { [.oneDay, .birthday, .holiday, .product, .beforeAfter, .list].contains(self) }
+
     /// The places to fill. Big words has one for each word.
     public func slots(_ texts: [String]) -> [Slot] {
+        places(texts).enumerated().map { at, place in
+            var slot = place
+            // A white box reads well on any photo, and the list's own title stands in the middle.
+            if startsAtTop { slot.dressing.wordsOnTop = [.card, .stack].contains(slot.dressing.layout) || self == .beforeAfter || (self == .list && at > 0) }
+            return slot
+        }
+    }
+    private func places(_ texts: [String]) -> [Slot] {
         func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0, again: Bool = false) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim), again: again) }
         if let move {
             var one = slot(move.length, .full, .cut)
@@ -329,6 +349,24 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+
+extension Project {
+    /// A template's words stand together near the top of a tall video. The other shapes lack the height for that,
+    /// so there they go to both edges, with the prints between them. Words someone has moved stay put.
+    mutating func placeTemplateWords(from old: Finish.Shape) {
+        guard let template, (old == .tall) != (finish.shape == .tall) else { return }
+        func same(_ a: Double, _ b: Double?) -> Bool { b.map { abs(a - $0) < 0.0001 } ?? false }
+        for at in overlays.indices where overlays[at].hold != nil {
+            let y = overlays[at].y
+            if finish.shape == .tall {
+                if let home = overlays[at].home, template.lines.contains(where: { same($0.y, home) && same(y, $0.elsewhere) }) { overlays[at].y = home }
+                overlays[at].home = nil
+            } else if let there = template.lines.first(where: { $0.elsewhere != nil && same($0.y, y) })?.elsewhere {
+                (overlays[at].y, overlays[at].home) = (there, y)
+            }
+        }
+    }
+}
 
 extension Template {
     /// Match the longest places first. Repeated pictures share a source, so it

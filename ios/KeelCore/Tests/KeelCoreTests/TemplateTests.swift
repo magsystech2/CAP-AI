@@ -245,11 +245,14 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     #expect(left >= 8 && right <= size.width - 8, "a letter leaves the picture: \(left) to \(right)")
 }
 
-/// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder PHOTOS=/folder/of/00.jpg... swift test --filter makeSamples
-@Test(.enabled(if: ProcessInfo.processInfo.environment["SAMPLES"] != nil), arguments: Template.allCases) func makeSamples(_ template: Template) async throws {
+/// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder PHOTOS=/folder/of/00.jpg... ONLY=birthday,list swift test --filter makeSamples
+@Test(.enabled(if: ProcessInfo.processInfo.environment["SAMPLES"] != nil), arguments: Template.allCases.filter { ProcessInfo.processInfo.environment["ONLY"].map { $0.split(separator: ",").map(String.init) }?.contains($0.rawValue) ?? true }) func makeSamples(_ template: Template) async throws {
     let out = URL(filePath: ProcessInfo.processInfo.environment["SAMPLES"]!), folder = try workspace()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let made = try await filled(template, folder, real: ProcessInfo.processInfo.environment["PHOTOS"].map { URL(filePath: $0) }, wide: ProcessInfo.processInfo.environment["WIDE"] != nil), plan = made.plan
+    var made = try await filled(template, folder, real: ProcessInfo.processInfo.environment["PHOTOS"].map { URL(filePath: $0) }, wide: ProcessInfo.processInfo.environment["WIDE"] != nil)
+    // SHAPE=16:9 or 1:1 shows what happens when someone changes the shape afterward.
+    if let shape = ProcessInfo.processInfo.environment["SHAPE"].flatMap(Finish.Shape.init) { made.finish.shape = shape }
+    let plan = made.plan
     let cut = try await CutVideo.build(made, plan: plan, folder: folder, painter: CaptionPainter(made, plan: plan, folder: folder), finish: made.finish, shortSide: 540)
     try await cut.export(to: out.appending(path: "template-\(template.rawValue).mp4")) { _ in }
 }
@@ -285,4 +288,84 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     #expect(CaptionPainter.place(for: next, among: [aside], in: size) == next.y)
     let full = stride(from: 0.05, through: 0.95, by: 0.05).map { y in var it = first; it.y = y; return it }
     #expect(CaptionPainter.place(for: next, among: full, in: size) == next.y)
+}
+
+/// Where the letters are, or the box round them, as shares of the picture from its top left.
+private func ink(_ overlay: Overlay, _ size: CGSize) throws -> CGRect {
+    var bare = overlay
+    if bare.back == .shadow || bare.back == .outline { bare.back = .plain }
+    bare.motion = .none
+    let picture = try #require(CaptionPainter().image(bare, size: size)), box = picture.extent.integral
+    let wide = Int(box.width), tall = Int(box.height)
+    var pixels = [UInt8](repeating: 0, count: wide * tall * 4)
+    CIContext(options: [.useSoftwareRenderer: true]).render(picture, toBitmap: &pixels, rowBytes: wide * 4, bounds: box, format: .RGBA8, colorSpace: nil)
+    var (left, right, top, bottom) = (wide, 0, tall, 0)
+    for y in 0..<tall { for x in 0..<wide where pixels[(y * wide + x) * 4 + 3] > 60 { (left, right, top, bottom) = (min(left, x), max(right, x + 1), min(top, y), max(bottom, y + 1)) } }
+    return CGRect(x: (box.minX + Double(left)) / size.width, y: (size.height - box.maxY + Double(top)) / size.height, width: Double(right - left) / size.width, height: Double(bottom - top) / size.height)
+}
+
+private let phonePhoto = SourceInfo(duration: 9, width: 1080, height: 1440, fps: 30)
+private func made(_ template: Template, _ texts: [String]) throws -> Project {
+    try #require(template.make(texts, media: template.slots(texts).map { _ in Template.Media(file: "a.mp4", info: phonePhoto) }, sound: false))
+}
+
+/// TikTok, Reels and Shorts draw their own words and buttons over a tall video: the top 11%, the bottom 22%, and the right 16% between 42% and 78%.
+@Test(arguments: Template.allCases.filter { $0 != .photoWords }) func wordsStayClearOfTheAppsButtons(_ template: Template) throws {
+    let long = "A few more words than most people write"
+    for texts in [template.lines.map(\.text), template.lines.map { _ in long }] {
+        for overlay in try made(template, texts).overlays {
+            let ink = try ink(overlay, CGSize(width: 540, height: 960)), place = "\(overlay.text): \(ink)"
+            #expect(ink.minY > 0.11 && ink.maxY < 0.78, "\(place)")
+            #expect(ink.minX > 0.01 && ink.maxX < 0.99, "\(place)")
+            // A long title in the middle of the list may reach under the buttons.
+            if template.startsAtTop, !(template == .list && overlay.text == long && overlay.size > 0.1) { #expect(ink.maxY < 0.42 || ink.maxX < 0.84, "\(place)") }
+        }
+    }
+}
+
+/// The first line and the smaller second one don't touch, and neither reaches the print below them.
+@Test(arguments: [Template.birthday, .holiday, .oneDay]) func theHeaderHasRoomForBothLines(_ template: Template) throws {
+    let words = try made(template, template.lines.map(\.text)).overlays
+    let first = try ink(words[0], CGSize(width: 540, height: 960))
+    for line in words.dropFirst() {
+        let second = try ink(line, CGSize(width: 540, height: 960))
+        #expect(second.minY > first.maxY + 0.005 && second.maxY < 0.29, "\(line.text): \(first) \(second)")
+    }
+}
+
+@Test(arguments: Template.allCases.filter(\.startsAtTop)) func otherShapesPutTheWordsAtBothEdges(_ template: Template) throws {
+    let texts = template.lines.map { $0.text.isEmpty ? "Something" : $0.text }
+    var it = try made(template, texts)
+    let tall = it.overlays, lines = template.lines
+    #expect(tall.allSatisfy { $0.home == nil } && it.clips.contains { $0.dressing?.wordsOnTop == true })
+    for shape in [Finish.Shape.wide, .square, .portrait, .original] {
+        it.finish.shape = shape
+        #expect(zip(it.overlays, lines).allSatisfy { $0.y == $1.elsewhere ?? $1.y })
+    }
+    it.finish.shape = .tall
+    #expect(it.overlays == tall)
+    // Words someone moved stay where they put them, in every shape.
+    it.overlays[0].y = 0.6
+    it.finish.shape = .wide
+    #expect(it.overlays[0].y == 0.6)
+    it.overlays[1].y = 0.7
+    it.finish.shape = .tall
+    #expect(it.overlays[0].y == 0.6 && it.overlays[1].y == 0.7 && it.overlays.allSatisfy { $0.home == nil })
+}
+
+/// A project made before the words went to the top opens with the look it had.
+@Test(arguments: Template.allCases.filter(\.startsAtTop)) func olderProjectsKeepTheirLook(_ template: Template) throws {
+    let new = try made(template, template.lines.map { $0.text.isEmpty ? "Something" : $0.text })
+    var saved = new
+    for at in saved.overlays.indices { saved.overlays[at].y = template.lines[at].elsewhere ?? template.lines[at].y }
+    let written = String(decoding: try JSONEncoder().encode(saved), as: UTF8.self)
+    let before = written.replacingOccurrences(of: #","wordsOnTop":(true|false)|"wordsOnTop":(true|false),|"wordsOnTop":(true|false)"#, with: "", options: .regularExpression)
+    #expect(before != written && !before.contains("wordsOnTop"))
+    var old = try JSONDecoder().decode(Project.self, from: Data(before.utf8))
+    #expect(old.clips.allSatisfy { $0.dressing?.wordsOnTop == nil })
+    let words = old.overlays
+    for shape in [Finish.Shape.wide, .tall, .square, .tall] {
+        old.finish.shape = shape
+        #expect(old.overlays == words)
+    }
 }

@@ -451,8 +451,8 @@ struct SurpriseView: View {
                 Color.black.ignoresSafeArea()
                 Group {
                     if maker.wide { picture.frame(maxHeight: .infinity).padding(.bottom, 210) }
-                    // Its title and times sit at the edges, where the buttons would cover them.
-                    else if maker.template == .oneDay || maker.template == .photoDump { picture.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
+                    // Its title sits at the very top, where the buttons would cover it.
+                    else if maker.template == .photoDump { picture.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
                     else { picture.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
                 }
                 .accessibilityHidden(true)
@@ -462,7 +462,8 @@ struct SurpriseView: View {
                     HStack {
                         round("xmark", "Close") { close?() }
                         Spacer()
-                        Text(maker.title).font(.headline).foregroundStyle(.white).shadow(radius: 4).lineLimit(1).minimumScaleFactor(0.7)
+                        // Some videos have words of their own right below, often the same ones.
+                        Text(maker.title).font(.headline).foregroundStyle(.white).shadow(radius: 4).lineLimit(1).minimumScaleFactor(0.7).opacity(maker.template.startsAtTop && !maker.wide ? 0 : 1)
                         Spacer()
                         Menu { more } label: { roundLabel("ellipsis") }.accessibilityLabel("More").disabled(busy)
                     }

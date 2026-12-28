@@ -23,6 +23,8 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
     public var hold: Hold?
     /// With one clip: how long into it the words come.
     public var delay: Double?
+    /// Where a template's words stand in a tall video, kept while another shape has them elsewhere.
+    var home: Double?
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,6 +43,7 @@ public struct Overlay: Codable, Identifiable, Equatable, Sendable {
         motion = try box.decodeIfPresent(Motion.self, forKey: .motion) ?? .none
         hold = try? box.decodeIfPresent(Hold.self, forKey: .hold)
         delay = try box.decodeIfPresent(Double.self, forKey: .delay)
+        home = try box.decodeIfPresent(Double.self, forKey: .home)
     }
 
     public init(kind: Kind, text: String = "", file: String? = nil, size: Double, start: Double) {
@@ -183,7 +186,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var cutaway: Cutaway? = nil
     public var overlays: [Overlay] = []
     public var sounds: [Sound] = []
-    public var finish = Finish()
+    public var finish = Finish() { didSet { if oldValue.shape != finish.shape { placeTemplateWords(from: oldValue.shape) } } }
     /// What the take has to say, one line per point.
     public var brief = ""
     /// Lines the person has said are right, though a sentence says them in other words.

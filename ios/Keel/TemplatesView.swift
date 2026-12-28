@@ -542,9 +542,9 @@ private extension View {
         return foregroundStyle(.white).environment(\.colorScheme, .dark)
             .background {
                 GeometryReader { card in
-                    let size = card.size, width: CGFloat = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.3 : 1)), edge = 1 - width / max(1, size.width)
+                    let size = card.size, width: CGFloat = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.42 : 1)), edge = 1 - width / max(1, size.width)
                     TemplatePreview(template: template, corner: 0, wide: wide).frame(width: width, height: width / shape)
-                        // One day has a title of its own at the very top. Three words sit between the name and the line about it.
+                        // One day has a title and times of its own above its prints, so they go past the top edge. Three words sit between the name and the line about it.
                         .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? size.height - width / shape / 2 : template == .threeWords ? width / shape / 2 : size.height / 2)
                     if beside {
                         LinearGradient(stops: [.init(color: .umber, location: edge), .init(color: .umber.opacity(0), location: min(1, edge + 0.34))], startPoint: .leading, endPoint: .trailing)
@@ -567,11 +567,13 @@ private extension Color { static let umber = Color(red: 0.20, green: 0.155, blue
 private struct TemplateCover: View {
     let template: Template
     var body: some View {
-        let whole = template.kind == "Words", top = [.birthday, .holiday].contains(template)
+        let whole = template.kind == "Words", top = !whole && (template.startsAtTop || template == .photoDump)
         Color.black.aspectRatio(onMac ? 1.12 : 0.86, contentMode: .fit)
             .overlay { if whole, let picture = TemplatePreview.picture(template) { Image(uiImage: picture).resizable().scaledToFill().blur(radius: 16).opacity(0.75) } }
             .overlay(alignment: top ? .top : .center) {
                 TemplatePreview(template: template, corner: 0).aspectRatio(9 / 16, contentMode: whole ? .fit : .fill)
+                    // Nothing stands in the first part, which TikTok covers.
+                    .alignmentGuide(.top) { $0.height * 0.09 }
             }
             .clipShape(.rect(cornerRadius: 10))
     }
