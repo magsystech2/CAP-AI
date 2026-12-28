@@ -250,6 +250,12 @@ struct ShortcutsSheet: View {
     }
 }
 
+/// A short sheet's size. The system's fitted size is measured only as the sheet opens, so a page that got longer lost its top.
+private struct ShortSheet: PresentationSizing {
+    let height: CGFloat
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 470, height: height) }
+}
+
 extension View {
     /// The window opens roomy and never gets too narrow for the editor.
     @ViewBuilder func macWindow() -> some View {
@@ -274,9 +280,9 @@ extension View {
         if onMac { menuStyle(.button).buttonStyle(.plain).hoverGlow(10).menuIndicator(.hidden) } else { self }
     }
 
-    /// A short sheet that shows everything at once, on a solid page.
+    /// A short sheet that shows everything at once, on a solid page. If it can't get that height, it scrolls instead of losing its top.
     @ViewBuilder func fitsMac(height: CGFloat) -> some View {
-        if onMac { frame(width: 470, height: height).presentationSizing(.fitted).presentationBackground(Color.surface).presentationCornerRadius(16) } else { self }
+        if onMac { frame(width: 470).frame(maxHeight: height).presentationSizing(ShortSheet(height: height)).presentationBackground(Color.surface).presentationCornerRadius(16) } else { self }
     }
 
     /// Keeps a page from stretching across a wide window.
