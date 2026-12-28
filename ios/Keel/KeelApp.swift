@@ -24,7 +24,7 @@ struct KeelApp: App {
     @UIApplicationDelegateAdaptor(OpenedFiles.Delegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup { HomeView().asksForReview(library).environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow() }
+        WindowGroup { HomeView().asksForReview(library).environment(\.popped, false).sharing(library).preferredColorScheme(look.scheme).macWindow(look) }
             #if targetEnvironment(macCatalyst)
             .defaultSize(width: 1240, height: 860)
             .commands { MenuCommands() }

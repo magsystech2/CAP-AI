@@ -600,7 +600,7 @@ struct TemplatePreview: View {
         let plays: Bool
         final class Screen: UIView {
             override class var layerClass: AnyClass { AVPlayerLayer.self }
-            let player = AVQueuePlayer()
+            let player = AVQueuePlayer().plain()
             var looper: AVPlayerLooper?
             var plays = true { didSet { if plays != oldValue { if plays { player.seek(to: .zero) }; update() } } }
             func update() { if window != nil, plays { player.play() } else { player.pause() } }
@@ -924,7 +924,7 @@ private struct TemplatePage: View {
 private struct TrendFramePreview: View {
     let order: TemplateOrder
     @Environment(\.dismiss) private var dismiss
-    @State private var player = AVPlayer()
+    @State private var player = AVPlayer().plain()
     @State private var folder: URL?
     @State private var failure = false
 

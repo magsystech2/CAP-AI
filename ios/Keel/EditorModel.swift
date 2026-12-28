@@ -17,7 +17,7 @@ final class EditorModel {
     var placing: UUID?
     /// True while a finger moves the timeline.
     var scrubbing = false
-    let player = AVPlayer()
+    let player = AVPlayer().plain()
     var showsCut = true { didSet { if showsCut != oldValue { rebuild(from: sourceTime) } } }
     private(set) var isPlaying = false
     private(set) var time = 0.0

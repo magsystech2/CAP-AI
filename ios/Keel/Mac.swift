@@ -258,9 +258,9 @@ private struct ShortSheet: PresentationSizing {
 
 extension View {
     /// The window opens roomy and never gets too narrow for the editor.
-    @ViewBuilder func macWindow() -> some View {
+    @ViewBuilder func macWindow(_ look: Appearance) -> some View {
         #if targetEnvironment(macCatalyst)
-        background(WindowRoom())
+        background(WindowRoom(look: look))
         #else
         self
         #endif
@@ -308,15 +308,32 @@ extension View {
 
 #if targetEnvironment(macCatalyst)
 private struct WindowRoom: UIViewRepresentable {
+    let look: Appearance
     final class Probe: UIView {
+        var look = Appearance.light { didSet { if look != oldValue { dress() } } }
         override func didMoveToWindow() {
             guard let scene = window?.windowScene else { return }
             scene.sizeRestrictions?.minimumSize = CGSize(width: 980, height: 680)
             scene.titlebar?.titleVisibility = .hidden
+            dress()
+        }
+
+        /// macOS keeps the look a window opened with. "Match Mac" then changed nothing, and questions came in the old look. So the app as a whole is given the look, and its windows none of their own.
+        private func dress() {
+            guard window != nil else { return }
+            DispatchQueue.main.async { [look] in
+                guard let app = NSClassFromString("NSApplication")?.value(forKey: "sharedApplication") as? NSObject else { return }
+                let names = [ColorScheme.light: "NSAppearanceNameAqua", .dark: "NSAppearanceNameDarkAqua"]
+                for window in app.value(forKey: "windows") as? [NSObject] ?? [] {
+                    if let own = window.value(forKeyPath: "appearance.name") as? String, names.values.contains(own) { window.setValue(nil, forKey: "appearance") }
+                }
+                let chosen = look.scheme.flatMap { names[$0] }.flatMap { (NSClassFromString("NSAppearance") as? NSObject.Type)?.perform(NSSelectorFromString("appearanceNamed:"), with: $0)?.takeUnretainedValue() }
+                app.setValue(chosen, forKey: "appearance")
+            }
         }
     }
     func makeUIView(context: Context) -> Probe { Probe() }
-    func updateUIView(_ view: Probe, context: Context) {}
+    func updateUIView(_ view: Probe, context: Context) { view.look = look }
 }
 #endif
 

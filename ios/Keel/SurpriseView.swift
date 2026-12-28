@@ -18,7 +18,7 @@ import Vision
     private(set) var template = Template.recap
     private(set) var items: [TemplateItem] = []
     var showsVideo: Bool { step == .ready || (step == .working && !items.isEmpty) }
-    let player = AVQueuePlayer()
+    let player = AVQueuePlayer().plain()
     /// Always this week's photos, for Templates. Otherwise a day of its own choosing.
     let week: Bool
     init(week: Bool = false) { self.week = week }

@@ -1233,6 +1233,11 @@ struct FlowLayout: Layout {
     }
 }
 
+extension AVPlayer {
+    /// iOS and macOS can write subtitles of their own on a video, for one while its sound is off. In an editor they look like part of the video, so only LineCut's captions show.
+    func plain() -> Self { appliesMediaSelectionCriteriaAutomatically = false; return self }
+}
+
 struct PlayerLayer: UIViewRepresentable {
     let player: AVPlayer
     final class Host: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
@@ -1252,7 +1257,7 @@ private struct CutComparison: View {
     @State private var loaded: CutVersion?
     private var ready: Bool { loaded == version }
     @State private var failed = false
-    @State private var player = AVPlayer()
+    @State private var player = AVPlayer().plain()
     @State private var duration = 0.0
 
     var body: some View {
