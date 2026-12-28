@@ -706,7 +706,7 @@ struct CameraSettings: View {
                     } label: { Label("Microphone", systemImage: "mic") }
                 } header: { Text("Sound").foregroundStyle(Color.muted) }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
-                    footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
+                    footer: { Text(onMac ? "While filming, click to focus, hold to lock, drag up or down for brightness, and pinch to zoom." : "While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
             }.listRowBackground(Color.surface) }
             .navigationTitle("Camera settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

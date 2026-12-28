@@ -1,37 +1,43 @@
 # App Store wording
 
-Draft. Check that the name is free before using it.
+Draft. Nothing has been submitted. Only App Store Connect can confirm that the name is free.
 
-**Name** (30 characters at most)
-LineCut
+| Field | Text | Length | Limit |
+| --- | --- | --- | --- |
+| Name | LineCut: Silence Remover | 24 | 30 |
+| Subtitle | Edit video by text & captions | 29 | 30 |
+| Keywords | auto,cut,transcript,filler,words,pause,jumpcut,teleprompter,talking,head,reels,shorts,subtitles,trim | 100 | 100 |
+| Promotional text | Delete a word and the video cuts itself. LineCut finds the pauses, the ums and the retakes, and you approve every cut. | 118 | 170 |
 
-**Subtitle** (30 characters at most)
-Edit by Transcript
+- Category: Photo & Video. Second category: Productivity.
+- Privacy answer: Data Not Collected.
+- Privacy policy: https://magsystech.com/linecut/privacy
+- Support: https://magsystech.com/linecut/support
 
-**Promotional text** (170 characters at most)
-You filmed it. Now comes the part you put off. LineCut finds the pauses, ums and retakes, shows you what it would cut, and leaves the choice to you.
+## Description
 
-**Keywords** (100 characters at most)
-video editor,transcript,captions,subtitles,talking head,jump cut,silence,filler words,reels,shorts
+Delete a word, and the video cuts itself.
 
-**Description**
-Filmed something and dreading the edit? Start with the words, not a blank timeline.
+LineCut turns your talking video into text. It finds the silences, the filler words and the lines you said twice, and makes a first cut. Then you read through it, listen, and decide what stays.
 
-LineCut turns what you said into text. Cut a word or a whole line, and the video follows.
+EDIT BY TEXT
+• Tap a word to cut it. Tap again to put it back.
+• Step through every automatic cut before you export.
+• Said it twice? Keep the later take, or use the earlier one.
 
-FIRST PASS
-One button finds long pauses, ums and repeated takes. You see every cut before it happens, leave in what you like, and undo it all in one step.
-
-CUT BY WORDS
-Tap a word to cut it. Tap the scissors to cut a line. Tap again to bring it back.
-
-SAY WHAT TO CHANGE
-Type a request like "start with the sunset", and see the change before you use it. Needs a device with Apple Intelligence.
+FILM WITH A SCRIPT
+• A teleprompter that waits when you pause.
+• Bring in your script as a text, RTF or PDF file.
 
 FINISH IT
-Captions, titles, music, voiceover, covers, shorts and templates. Your usual captions and pause length are ready for the next video.
+• Captions made from your own words.
+• Tall, wide and square shapes.
+• Line up several videos and let LineCut cut them one after another.
 
-PRIVATE
-Your videos stay on your device. There is no account.
+MAKE A STORY FROM PHOTOS
+• Templates for trips, lists, before and after, and more.
 
-Keep the line. Cut the rest.
+PRIVATE BY DESIGN
+• Editing happens on your device. No account, no ads, no tracking.
+
+For iPhone with iOS 26 or later, and Mac with macOS 26 or later. The languages LineCut can read depend on your device. Speech reading isn't perfect, so you always get the last look.
