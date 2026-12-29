@@ -633,7 +633,7 @@ struct MusicList: View {
         let volume = changed.template == nil ? 0.15 : changed.mutesClips == true ? 1 : 0.3
         do { if let tune { try tune.add(to: &changed, in: model.file(""), volume: volume) } else { changed.setTune(nil) }; failed = false } catch { failed = true; return }
         changed.land(on: tune?.beat)
-        model.update(said: changed.keepsBeat ? "The video is \(Int(changed.plan.length.rounded())) seconds long" : nil) { ($0.sounds, $0.take) = (changed.sounds, changed.take) }
+        model.update(said: changed.keepsBeat ? "The video is \(Int(changed.plan.length.rounded())) seconds long" : nil) { ($0.sounds, $0.take, $0.beat) = (changed.sounds, changed.take, changed.beat) }
     }
 }
 

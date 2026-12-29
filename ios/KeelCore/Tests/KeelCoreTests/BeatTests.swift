@@ -50,12 +50,69 @@ private let photo = SourceInfo(duration: 5, width: 1080, height: 1920, fps: 30)
     #expect(off(rest[0], beat, bars: true) < 0.017 && rest[2...].allSatisfy { off($0, beat, bars: true) < 0.035 }, "\(rest)")
 }
 
-@Test func onlyThreeDMomentsAsksForABeat() {
-    for template in Template.allCases where template != .moments {
-        let texts = template.lines.map(\.text)
-        #expect(template.slots(texts, beat: Beat(100)) == template.slots(texts))
+private let sets = Template.allCases.filter(\.keepsBeat)
+/// Its own words, none at all, and more to read.
+private func texts(_ set: Template) -> [[String]] {
+    let own = set.lines.map(\.text)
+    return [own, own.map { _ in "" }, own.indices.map { $0 == 1 ? "One line with a good deal more to read" : own[$0] }, set == .bigWords ? ["So long"] : own.map { $0 + " again" }]
+}
+private func made(_ set: Template, _ texts: [String], _ infos: [SourceInfo], _ beat: Beat?) throws -> Project {
+    try #require(set.make(texts, media: set.pictures(texts).map { Template.Media(file: "\($0 % infos.count).mp4", info: infos[$0 % infos.count]) }, sound: false, beat: beat))
+}
+/// When each photo is felt to change, and the end.
+private func changes(_ lengths: [Double], _ slots: [Template.Slot]) -> [Double] {
+    var at = 0.0
+    return lengths.indices.map { at += lengths[$0]; return at + ($0 + 1 < slots.count ? slots[$0 + 1].dressing.entrance.lead : 0) }
+}
+
+@Test(arguments: tunes) func photosChangeOnTheBeat(_ beat: Beat) {
+    #expect(sets.count == 15 && !sets.contains(.quote) && !sets.contains(.reveal))
+    for set in sets { for texts in texts(set) {
+        let own = set.slots(texts), slots = set.slots(texts, beat: beat), ends = changes(slots.map(\.length), slots)
+        #expect(slots.count == own.count && ends.allSatisfy { off($0, beat) < 0.017 } && off(ends.last!, beat, bars: true) < 0.017, "\(set) \(ends)")
+        #expect(slots.allSatisfy { $0.length > 0.36 && abs($0.length * 30 - ($0.length * 30).rounded()) < 1e-6 }, "\(set) \(slots.map(\.length))")
+        // Only quick photos change on a weak beat.
+        let strong = beat.length * (beat.bar == 4 ? 2 : 3)
+        for at in slots.indices.dropLast() where min(own[at].length, own[at + 1].length) >= 1 {
+            #expect(abs(ends[at] - (ends[at] / strong).rounded() * strong) < 0.017, "\(set) \(beat) \(at) \(ends)")
+        }
+        // It stays about as long as without a tune, and there is time to read.
+        let ratio = ends.last! / own.reduce(0) { $0 + $1.length }
+        #expect(ratio > 0.75 && ratio < (texts.contains { $0.count > 30 } || own.count < 3 ? 2.6 : 1.7), "\(set) \(beat) \(ratio)")
+        #expect(set.filmLength(texts, beat: beat) >= slots.map(\.length).max()! + 0.5)
+    } }
+}
+
+/// A clip of less than a beat leaves early, but every other photo still changes on the beat.
+@Test(arguments: tunes) func oneTinyClipDisturbsNobody(_ beat: Beat) throws {
+    let tiny = SourceInfo(duration: 0.4, width: 1080, height: 1920, fps: 30), long = SourceInfo(duration: 12, width: 1080, height: 1920, fps: 30)
+    for set in sets {
+        let texts = set.lines.map(\.text), pictures = set.pictures(texts), slots = set.slots(texts, beat: beat)
+        let project = try #require(set.make(texts, media: pictures.map { Template.Media(file: "\($0).mp4", info: $0 == 1 ? tiny : long) }, sound: false, beat: beat))
+        let ends = changes(lengths(project), slots)
+        #expect(zip(ends, pictures).allSatisfy { $1 == 1 || off($0, beat) < 0.035 }, "\(set) \(ends)")
     }
-    #expect(Template.moments.slots([]).map(\.length) == [2.6, 2.2, 2.2, 2.2, 2.2, 2.8])
+}
+
+@Test func withoutATuneNothingChanges() throws {
+    #expect(Template.moments.slots([]).map(\.length) == [2.6, 2.2, 2.2, 2.2, 2.2, 2.8] && Template.photoDump.slots([]).map(\.length) == [1.6, 0.5, 0.5, 0.5, 0.9, 0.5, 0.5, 0.9, 0.5, 1.6])
+    for template in Template.allCases {
+        let texts = template.lines.map(\.text), slots = template.slots(texts)
+        #expect(zip(lengths(try made(template, texts, [photo], nil)), slots).allSatisfy { abs($0 - min($1.length, 5)) < 0.001 }, "\(template)")
+        let with = try made(template, texts, [photo], Beat(100))
+        #expect(template.keepsBeat ? with.beat == Beat(100) : with.beat == nil && template.slots(texts, beat: Beat(100)) == slots, "\(template)")
+    }
+}
+
+/// A line that waits comes in on a beat of its own.
+@Test(arguments: tunes) func linesComeInOnTheBeat(_ beat: Beat) throws {
+    func starts(_ set: Template, _ texts: [String]) throws -> [Double] {
+        let project = try made(set, texts, [SourceInfo(duration: 12, width: 1080, height: 1920, fps: 30)], beat), plan = project.plan
+        return project.overlays.compactMap { project.shown($0, in: plan)?.start }
+    }
+    let story = try starts(.storyText, Template.storyText.lines.map(\.text)), label = try starts(.beforeAfter, ["Before", "After", "New paint"]), bar = try #require(Template.beforeAfter.slots([], beat: beat).first).length
+    #expect(zip(story, 0..<4).allSatisfy { abs($0 - Double($1) * beat.length) < 0.001 }, "\(story)")
+    #expect(label[0] == 0 && label[1] > bar + 0.4 && off(label[1], beat) < 0.018 && off(label[2], beat) < 0.018 && label[2] > label[1] + 0.4, "\(label)")
 }
 
 /// Another tune in the editor leaves everything as if the video had been made with that one, and none as if it had been made without.
@@ -90,9 +147,30 @@ private let photo = SourceInfo(duration: 5, width: 1080, height: 1920, fps: 30)
     }
 }
 
+/// So does every other set, and its photos are long enough for any tune.
+@Test func everySetFollowsItsTune() throws {
+    let clip = SourceInfo(duration: 3.1, width: 1920, height: 1080, fps: 29.97)
+    for set in sets { for texts in texts(set) {
+        let film = SourceInfo(duration: set.filmLength(texts), width: 1080, height: 1920, fps: 30), count = set.pictures(texts).count
+        for infos in [[film], [film, clip, SourceInfo(duration: 0.7, width: 1080, height: 1920, fps: 60)]] {
+            var project = try made(set, texts, infos, nil)
+            for beat in tunes + [nil] {
+                project.land(on: beat)
+                let made = try made(set, texts, infos, beat)
+                #expect(project.keepsBeat && project.beat == beat && project.edits == made.edits && project.overlays.count == made.overlays.count, "\(set)")
+                #expect(zip(project.take.words, made.take.words).allSatisfy { $0.id == $1.id && abs($0.start - $1.start) < 1e-9 && abs($0.end - $1.end) < 1e-9 }, "\(set) \(String(describing: beat))")
+                let plan = project.plan, plans = made.plan
+                #expect(zip(project.overlays, made.overlays).allSatisfy { abs(project.shown($0, in: plan)!.start - made.shown($1, in: plans)!.start) < 1e-9 })
+                if let beat, infos.count == 1, texts == set.lines.map(\.text) { #expect(zip(lengths(project), set.slots(texts, beat: beat)).allSatisfy { abs($0 - $1.length) < 1e-6 }, "\(set) \(beat) \(count)") }
+                project = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project))
+            }
+        }
+    } }
+}
+
 /// What someone changed by hand stays.
-@Test func photosCutByHandStayAsTheyAre() throws {
-    let made = try moments([photo], Beat(100))
+@Test(arguments: [Template.moments, .recap, .photoDump, .list]) func photosCutByHandStayAsTheyAre(_ set: Template) throws {
+    let made = try made(set, set.lines.map(\.text), [photo], Beat(100))
     func stays(_ edit: (inout Project) -> Void) -> Bool {
         var edited = made
         edit(&edited)
@@ -103,6 +181,6 @@ private let photo = SourceInfo(duration: 5, width: 1080, height: 1920, fps: 30)
     }
     #expect(!stays { _ in })
     #expect(stays { $0.trim($0.scenes[2].id, end: 0.3) } && stays { $0.moveScenes(IndexSet(integer: 1), to: 4) } && stays { $0.keep($0.scenes[3], false) })
-    #expect(stays { $0.trim(to: .start, at: $0.plan.source(at: 1)) } && stays { $0.trim(to: .end, at: $0.plan.source(at: 9)) })
-    #expect(stays { $0.divide(at: $0.plan.source(at: 6)) } && stays { $0.finish.speed = 1.5 } && stays { $0.template = .recap })
+    #expect(stays { $0.trim(to: .start, at: $0.plan.source(at: 1)) } && stays { $0.trim(to: .end, at: $0.plan.source(at: $0.plan.length - 1)) })
+    #expect(stays { $0.divide(at: $0.plan.source(at: $0.plan.length - 1)) } && stays { $0.finish.speed = 1.5 } && stays { $0.template = .quote })
 }

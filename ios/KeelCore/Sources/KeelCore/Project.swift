@@ -232,6 +232,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public var cover: Cover?
     /// The template this was made with. It draws the clips.
     public var template: Template?
+    /// The beat of the tune a photo set keeps to.
+    public var beat: Beat?
     /// Plays the clips without their own sound.
     public var mutesClips: Bool?
     /// Nil for projects made before automatic cuts had to be looked at.
@@ -268,6 +270,7 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
         exported = try box.decodeIfPresent(Date.self, forKey: .exported)
         cover = try box.decodeIfPresent(Cover.self, forKey: .cover)
         template = try? box.decodeIfPresent(Template.self, forKey: .template)
+        beat = try? box.decodeIfPresent(Beat.self, forKey: .beat)
         mutesClips = try box.decodeIfPresent(Bool.self, forKey: .mutesClips)
         review = try box.decodeIfPresent(SeenCuts.self, forKey: .review)
     }
@@ -579,7 +582,7 @@ extension Project {
                 at += piece.span.length
             }
             guard var span else { return nil }
-            if let delay = overlay.delay { span.start += min(delay, span.length / 2) }
+            if let delay = overlay.delay { span.start += beat.map { min($0.wait(delay, clips[clip].dressing?.entrance ?? .cut), span.length * 0.7) } ?? min(delay, span.length / 2) }
             return Span(span.start / plan.speed, span.end / plan.speed)
         case nil:
             let at = plan.output(at: overlay.start)
