@@ -39,7 +39,7 @@ struct CaptionSheet: View {
                 }
             }.listRowBackground(Color.frost) }
             .glassForm()
-            .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
+            .toolPage(docked)
             .navigationTitle("Captions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if !docked { DoneItem { if let closePanel { closePanel() } else { dismiss() } } } }

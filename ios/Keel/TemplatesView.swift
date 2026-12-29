@@ -71,21 +71,21 @@ struct TemplateItem: Identifiable, Sendable {
         return out
     }
 
-    static func load(_ item: PhotosPickerItem) async -> TemplateItem? {
+    static func load(_ item: PhotosPickerItem) async throws -> TemplateItem {
         if item.isPhoto {
-            guard let photo = try? await item.loadTransferable(type: PickedPhoto.self) else { return nil }
-            guard let small = await UIImage(contentsOfFile: photo.url.path)?.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300)) else { try? FileManager.default.removeItem(at: photo.url); return nil }
+            let photo = try await item.handed(PickedPhoto.self)
+            guard let small = await UIImage(contentsOfFile: photo.url.path)?.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300)) else { try? FileManager.default.removeItem(at: photo.url); throw MediaError.unreadable }
             var item = TemplateItem(url: photo.url, isPhoto: true, picture: small)
             if let whole = await Task.detached(operation: { Still.picture(photo.url) }).value { item.canColorize = await PhotoFix.canColorize(whole) }
             item.hasPeople = small.cgImage.flatMap(Still.faces) != nil
             item.taken = taken(photo.url)
             return item
         }
-        guard let url = try? await PickedVideo.load(item)() else { return nil }
+        let url = try await PickedVideo.load(item)()
         let asset = AVURLAsset(url: url), maker = AVAssetImageGenerator(asset: asset)
         maker.appliesPreferredTrackTransform = true
         maker.maximumSize = CGSize(width: 300, height: 300)
-        guard let info = try? await Media.info(asset), let frame = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image else { try? FileManager.default.removeItem(at: url); return nil }
+        guard let info = try? await Media.info(asset), let frame = try? await maker.image(at: CMTime(seconds: info.duration / 2, preferredTimescale: 600)).image else { try? FileManager.default.removeItem(at: url); throw MediaError.unreadable }
         let made = try? await asset.load(.creationDate)
         return TemplateItem(url: url, isPhoto: false, picture: UIImage(cgImage: frame), length: info.duration, hasPeople: Still.faces(frame) != nil, taken: try? await made?.load(.dateValue))
     }
@@ -632,7 +632,10 @@ private struct TemplatePage: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var items: [TemplateItem] = []
     @State private var loading: Task<Void, Never>?
+    /// How many of the picked ones couldn't be opened, and why.
     @State private var missing = 0
+    @State private var trouble: (any Error)?
+    @State private var choosing = false
     @State private var sound = false
     @State private var previewing = false
     @State private var grain = false
@@ -660,6 +663,7 @@ private struct TemplatePage: View {
     }
 
     private var spots: Int { template.room(texts) }
+    private var most: Int { (template == .bigWords ? 10 : spots) + 3 }
     private var order: TemplateOrder { TemplateOrder(template: template, texts: texts, items: items, sound: sound, grain: grain, light: light, tune: tune) }
 
     var body: some View {
@@ -676,7 +680,7 @@ private struct TemplatePage: View {
                     Button("Preview with my media", systemImage: "play.rectangle") { player.stop(); previewing = true }
                         .dims().disabled(loading != nil || fixing != nil)
                 }
-                PhotosPicker(selection: $picks, maxSelectionCount: (template == .bigWords ? 10 : spots) + 3, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                PhotosPicker(selection: $picks, maxSelectionCount: most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
                         Label(items.isEmpty ? "Choose photos and videos" : "Choose again", systemImage: "photo.on.rectangle.angled")
                         if loading != nil { Spacer(); ProgressView() }
@@ -684,6 +688,7 @@ private struct TemplatePage: View {
                     .frame(minHeight: 32)
                 }
                 .dims().disabled(loading != nil || fixing != nil)
+                if missing > 0, loading == nil { PickNotice(count: missing, error: trouble) }
             } header: { Text("Photos and videos").foregroundStyle(Color.muted) } footer: { Text(count).foregroundStyle(Color.muted) }
             Section {
                 ForEach(template.lines.indices, id: \.self) { index in
@@ -723,15 +728,23 @@ private struct TemplatePage: View {
         .safeAreaInset(edge: .bottom) {
             // Very large, it would cover the words being typed.
             if line == nil || !textSize.isAccessibilitySize {
+                // Without photos there is nothing to make yet, so it asks for them.
+                let empty = items.isEmpty && loading == nil
                 Button {
+                    if empty { choosing = true; return }
                     handedOver = true
                     player.stop()
                     make(order)
-                } label: { Text("Make video").font(.headline).foregroundStyle(items.isEmpty || loading != nil || fixing != nil ? Color.muted : Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
-                    .mainButton().disabled(items.isEmpty || loading != nil || fixing != nil)
-                    .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
+                } label: {
+                    Text(empty ? (spots == 1 ? "Add your photo" : "Add your photos") : loading != nil ? "Getting your photos ready…" : "Make video").frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .mainButton().disabled(loading != nil || fixing != nil)
+                .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
+                // The page fades out before the button, so no line of it is cut in half.
+                .background { LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)).padding(.top, -14).ignoresSafeArea().allowsHitTesting(false) }
             }
         }
+        .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         // By file, not by photo: a restored or recolored photo is the same photo with a new file.
         .task(id: [items.first?.url.path ?? "", "\(grain)", "\(light)"]) { await showFinish() }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
@@ -827,7 +840,6 @@ private struct TemplatePage: View {
         if template == .peopleFirst { text += " Photos with faces go first." }
         if items.contains(where: \.isPhoto) { text += " \(onMac ? "Click" : "Tap") a photo to restore it, change its look or move it." } else if items.count > 1 { text += " \(onMac ? "Click" : "Tap") a video to move or remove it." }
         if items.count > 1, template != .beforeAfter { text += " Pick for me matches framing and clip length." }
-        if missing > 0 { text += " \(missing) couldn't be opened." }
         return text
     }
 
@@ -887,15 +899,22 @@ private struct TemplatePage: View {
 
     private func load(_ picks: [PhotosPickerItem]) {
         clear()
-        missing = 0
+        (missing, trouble) = (0, nil)
         loading = Task {
             for pick in picks {
                 guard !Task.isCancelled else { break }
-                let item = await TemplateItem.load(pick)
-                // The page can close while a large video is still being copied.
-                if Task.isCancelled { if let item { try? FileManager.default.removeItem(at: item.url) }; break }
-                if let item { items.append(item) } else { missing += 1 }
+                do {
+                    let item = try await TemplateItem.load(pick)
+                    // The page can close while a large video is still being copied.
+                    if Task.isCancelled { item.remove(); break }
+                    items.append(item)
+                } catch {
+                    if Task.isCancelled { break }
+                    missing += 1
+                    if trouble == nil { trouble = error }
+                }
             }
+            if missing > 0, !Task.isCancelled { Spoken.say(PickNotice.title(missing)) }
             sort()
             loading = nil
             self.picks = []

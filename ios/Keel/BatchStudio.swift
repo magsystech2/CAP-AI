@@ -48,6 +48,7 @@ struct BatchStudio: View {
                 copy.finish.brightness = first.finish.brightness
                 copy.finish.contrast = first.finish.contrast
                 copy.finish.saturation = first.finish.saturation
+                copy.finish.warmth = first.finish.warmth
             }
             return BatchOutput(project: copy, position: index + 1, split: split)
         }

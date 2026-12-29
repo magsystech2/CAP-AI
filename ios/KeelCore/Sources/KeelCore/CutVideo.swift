@@ -340,8 +340,24 @@ struct Placing: Sendable {
     }
 
     private func colored(_ image: CIImage) -> CIImage {
-        guard finish.brightness != 0 || finish.contrast != 1 || finish.saturation != 1 else { return image }
-        return image.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: finish.brightness, kCIInputContrastKey: finish.contrast, kCIInputSaturationKey: finish.saturation])
+        guard !finish.hasPlainColor else { return image }
+        func bent(_ image: CIImage, _ curve: [Double], red: Double = 1, blue: Double = 1) -> CIImage {
+            func vector(_ gain: Double) -> CIVector { CIVector(x: curve[0] * gain, y: curve[1] * gain, z: curve[2] * gain, w: curve[3] * gain) }
+            return image.applyingFilter("CIColorPolynomial", parameters: ["inputRedCoefficients": vector(red), "inputGreenCoefficients": vector(1), "inputBlueCoefficients": vector(blue), "inputAlphaCoefficients": CIVector(x: 0, y: 1, z: 0, w: 0)])
+        }
+        func held(_ dial: Double) -> Double { min(1, max(-1, dial)) }
+        var image = image
+        // More light lifts the middle and leaves black black, as a longer exposure would. The same amount added everywhere is a gray haze.
+        let light = held(finish.brightness / 0.2), warm = held(finish.warmth), punch = held((finish.contrast - 1) / 0.25)
+        if light != 0 || warm != 0 {
+            image = bent(image, light >= 0 ? [0, 1 + 2 * light, -3 * light, light] : [0, pow(2, 1.6 * light), 0, 0], red: pow(2, 0.4 * warm), blue: pow(2, -0.6 * warm))
+        }
+        if punch != 0 {
+            // The curve turns back down past white, so nothing may be brighter than that.
+            let eye = image.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorClamp")
+            image = bent(eye, [0, 1 - punch, 3 * punch, -2 * punch]).applyingFilter("CISRGBToneCurveToLinear")
+        }
+        return finish.saturation == 1 ? image : image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: finish.saturation])
     }
 
     func place(_ raw: CIImage) -> CIImage {

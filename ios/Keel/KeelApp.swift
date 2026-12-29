@@ -460,10 +460,11 @@ struct GlossButton: ButtonStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
-            configuration.label.font(.headline).foregroundStyle(!enabled ? Color.muted : strong ? Color.onWalnut : Color.ink)
+            configuration.label.font(.headline).multilineTextAlignment(.center).foregroundStyle(!enabled ? Color.muted : strong ? Color.onWalnut : Color.ink)
+                // Only the words fade. A face that did would let the page behind it show through.
+                .opacity(enabled ? 1 : 0.7)
                 .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 48)
                 .gloss(strong && enabled, in: .rect(cornerRadius: 12))
-                .opacity(enabled ? 1 : 0.7)
                 .environment(\.sunk, configuration.isPressed).animation(still ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
                 .hoverGlow()
                 .contentShape(.rect(cornerRadius: 12))

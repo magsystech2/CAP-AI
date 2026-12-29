@@ -17,7 +17,7 @@ struct ToolSheet<Content: View>: View {
         NavigationStack {
             // Without its own gray page, the sheet stays glass over the video.
             Form { Group { content }.listRowBackground(Color.frost) }.glassForm()
-                .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
+                .toolPage(docked)
                 .messageBar(message)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
@@ -32,7 +32,7 @@ extension View {
         safeAreaInset(edge: .bottom) {
             if !message.isEmpty {
                 Text(message).font(.subheadline).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14).glassEffect(.regular.tint(Color.glaze), in: .rect(cornerRadius: 18)).padding(.horizontal, 16).padding(.bottom, 8)
+                    .padding(.horizontal, 6).padding(.vertical, 4).floatingBar()
             }
         }
     }
@@ -300,10 +300,11 @@ struct LengthSheet: View {
 struct OverlaySheet: View {
     @Bindable var model: EditorModel
     @State private var photo: PhotosPickerItem?
+    @State private var message = ""
     private let stickers = ["🔥", "👇", "✅", "❤️", "😂", "⭐️", "👀", "🛒"]
 
     var body: some View {
-        ToolSheet(title: "Text and stickers") {
+        ToolSheet(title: "Text and stickers", message: message) {
             if let overlay = model.project.overlays.first(where: { $0.id == model.placing }) { editor(overlay) }
             else {
                 Section {
@@ -338,8 +339,11 @@ struct OverlaySheet: View {
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
+            message = ""
             Task {
-                guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+                var data: Data?, why: (any Error)?
+                do { data = try await item.handed(Data.self) } catch { why = error }
+                guard let data, let image = UIImage(data: data) else { message = PickTrouble.why(1, why); Spoken.say(message); return }
                 // Small enough to draw on every frame, and PNG so a logo keeps its clear background.
                 let scale = min(1, 1200 / max(image.size.width, image.size.height))
                 let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
@@ -698,8 +702,8 @@ struct LookSheet: View {
                 Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
                 Dial(title: "Color strength", value: finish.saturation, range: 0...2, shown: "\(Int(((finish.saturation - 1) * 100).rounded()))") { value in model.update("color") { $0.finish.saturation = value } }
-                Button("Reset color") { model.update { ($0.finish.brightness, $0.finish.contrast, $0.finish.saturation) = (0, 1, 1) } }
-                    .dims().disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
+                Dial(title: "Warmth", value: finish.warmth, range: -1...1, shown: "\(Int((finish.warmth * 100).rounded()))") { value in model.update("warmth") { $0.finish.warmth = value } }
+                Button("Reset color") { model.update { $0.finish.resetColor() } }.dims().disabled(finish.hasPlainColor)
             } header: { Text("Color").foregroundStyle(Color.muted) }
             Section {
                 Toggle("Grain", isOn: film(\.grain))
@@ -867,7 +871,7 @@ struct StudioSheet: View {
             do {
                 let edits = try await StudioAction.suggest(request)
                 guard !Task.isCancelled else { return }
-                guard !edits.isEmpty else { message = "No matching edit. Try a quick choice."; return }
+                guard !edits.isEmpty else { message = "No matching edit here. Try a quick choice, or ask for it in Ask LineCut."; return }
                 proposal = StudioAction.refining(proposal, with: edits)
                 prompt = ""
             } catch {

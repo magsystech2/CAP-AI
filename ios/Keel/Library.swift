@@ -19,11 +19,56 @@ struct PickedVideo: Transferable {
     }
 }
 
+/// Photos didn't hand over what someone picked, most often because it is still in iCloud.
+struct PickTrouble: LocalizedError {
+    var errorDescription: String? { Self.why(1, self) }
+
+    /// What went wrong and what to do about it, for this many picks.
+    static func why(_ count: Int, _ error: (any Error)?) -> String {
+        let it = count == 1 ? "it" : "them"
+        if let error, error.isOutOfSpace { return "Your \(thisDevice) is full. Free up some space, then try again." }
+        guard error is PickTrouble else { return "LineCut can't read \(it). Check that \(count == 1 ? "it opens" : "they open") in Photos, then try again." }
+        // Photos stops downloading long before a disk is really full.
+        let room = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        if let room, room < (onMac ? 10 : 3) * 1_000_000_000 {
+            return "Your \(thisDevice) has only \(room.formatted(.byteCount(style: .file))) free, too little for Photos to download \(it) from iCloud. Free up some space, then try again."
+        }
+        return "Photos couldn't hand \(it) over. If \(count == 1 ? "it's" : "they're") in iCloud, check your internet connection, then try again."
+    }
+}
+
+extension PhotosPickerItem {
+    /// What was picked. When Photos can't hand it over, the error says why.
+    func handed<T: Transferable>(_ type: T.Type) async throws -> T {
+        do { if let it = try await loadTransferable(type: type) { return it } }
+        catch where Task.isCancelled || error.isOutOfSpace { throw error }
+        catch {}
+        throw PickTrouble()
+    }
+}
+
+/// Says that some of what was picked isn't there, and why, where it can't be missed.
+struct PickNotice: View {
+    let count: Int
+    let error: (any Error)?
+    static func title(_ count: Int) -> String { "\(count) couldn't be opened" }
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Self.title(count)).font(.callout.weight(.semibold))
+                Text(PickTrouble.why(count, error)).font(.subheadline)
+            }
+            .foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+        } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.brass) }
+            .padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
+}
+
 extension PickedVideo {
     static func load(_ item: PhotosPickerItem) -> Library.Load {
         {
             if item.isPhoto {
-                guard let photo = try await item.loadTransferable(type: PickedPhoto.self) else { throw MediaError.unreadable }
+                let photo = try await item.handed(PickedPhoto.self)
                 defer { try? FileManager.default.removeItem(at: photo.url) }
                 return try await Task.detached {
                     guard let picture = Still.picture(photo.url) else { throw MediaError.unreadable }
@@ -32,8 +77,7 @@ extension PickedVideo {
                     return film
                 }.value
             }
-            guard let video = try await item.loadTransferable(type: PickedVideo.self) else { throw MediaError.unreadable }
-            return video.url
+            return try await item.handed(PickedVideo.self).url
         }
     }
 }
@@ -727,7 +771,7 @@ final class Library {
 
     static func explain(_ error: Error) -> String {
         if error.isOutOfSpace { return "Your \(thisDevice) is full. Free up some space, then try again." }
-        return (error as? MediaError)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
+        return (error as? MediaError)?.errorDescription ?? (error as? PickTrouble)?.errorDescription ?? "LineCut couldn't open this video. Check that it plays in Photos, then try again."
     }
 
     private static func asset(_ url: URL) -> AVURLAsset { AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]) }

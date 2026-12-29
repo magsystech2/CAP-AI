@@ -10,6 +10,8 @@ import Vision
     enum Step { case welcome, working, ready, nothing, denied, failed }
     private(set) var step = Step.welcome
     private(set) var note = ""
+    /// Why none of the photos someone chose could be used.
+    private(set) var trouble: String?
     private(set) var title = ""
     /// Where the photos come from, after how many there are.
     private(set) var detail = ""
@@ -180,12 +182,17 @@ import Vision
     func use(_ picks: [PhotosPickerItem]) {
         run { [self] in
             note = "Getting your photos ready…"
-            var found: [TemplateItem] = []
+            var found: [TemplateItem] = [], why: (any Error)?
             for pick in picks {
                 if Task.isCancelled { break }
-                if let item = await TemplateItem.load(pick) { found.append(item) }
+                do { found.append(try await TemplateItem.load(pick)) } catch { why = why ?? error }
             }
-            guard !Task.isCancelled, !found.isEmpty else { found.forEach { $0.remove() }; try Task.checkCancellation(); step = .failed; return }
+            guard !Task.isCancelled, !found.isEmpty else {
+                found.forEach { $0.remove() }
+                try Task.checkCancellation()
+                (trouble, step) = (PickTrouble.why(picks.count, why), .failed)
+                return
+            }
             replace(found, ranks: [:])
             (title, shown) = ("Good times", [])
             detail = "you chose"
@@ -237,7 +244,7 @@ import Vision
         let before = work
         before?.cancel()
         player.pause()
-        step = .working
+        (trouble, step) = (nil, .working)
         work = Task {
             await before?.value
             guard !Task.isCancelled else { return }
@@ -638,7 +645,9 @@ struct SurpriseView: View {
             case .nothing:
                 words(maker.week ? "Not enough photos this week" : "No surprise yet", maker.isLimited ? "LineCut can only see the photos you shared, and it needs at least three from one day. Share more in Settings, or choose some here." : maker.week ? "It needs at least three good ones. You can also choose some yourself." : "It needs at least three good photos from the same day. You can also choose some yourself.")
             case .denied: words("LineCut can't see your photos", "Turn on Photos for LineCut in Settings, or choose just the ones you want to use.")
-            case .failed: words("That video didn't work", "Your photos are fine. Try again, or choose different ones.")
+            case .failed:
+                if let trouble = maker.trouble { words("Those photos couldn't be opened", trouble) }
+                else { words("That video didn't work", "Your photos are fine. Try again, or choose different ones.") }
             default:
                 fan
                 words("Let LineCut surprise you", "It finds photos from one day or weekend and makes a short video.")

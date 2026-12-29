@@ -81,7 +81,7 @@ struct ArrangeView: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var pictures: [UUID: Picture] = [:]
 
-    struct Picture { let image: UIImage; let length: Double }
+    struct Picture { let image: UIImage; let length: Double; var why: String? }
 
     var body: some View {
         NavigationStack {
@@ -107,6 +107,7 @@ struct ArrangeView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(clip.name).font(.headline)
                                 if let picture = pictures[clip.id], picture.length > 0 { Text(clock(picture.length)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                                if let why = pictures[clip.id]?.why { Text(why).font(.subheadline).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true) }
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -161,13 +162,15 @@ struct ArrangeView: View {
 extension ArrangeView {
     /// One small frame and the length. The copy Photos hands over is removed straight away.
     static func picture(_ item: PhotosPickerItem) async -> Picture {
-        let blank = Picture(image: UIImage(systemName: "film") ?? UIImage(), length: 0)
+        var blank = Picture(image: UIImage(systemName: "film") ?? UIImage(), length: 0)
         if item.isPhoto {
-            guard let photo = try? await item.loadTransferable(type: PickedPhoto.self) else { return blank }
+            let photo: PickedPhoto
+            do { photo = try await item.handed(PickedPhoto.self) } catch { blank.why = PickTrouble.why(1, error); return blank }
             defer { try? FileManager.default.removeItem(at: photo.url) }
             return Picture(image: await UIImage(contentsOfFile: photo.url.path)?.byPreparingThumbnail(ofSize: CGSize(width: 240, height: 240)) ?? blank.image, length: Still.length)
         }
-        guard let url = try? await PickedVideo.load(item)() else { return blank }
+        let url: URL
+        do { url = try await PickedVideo.load(item)() } catch { blank.why = PickTrouble.why(1, error); return blank }
         defer { try? FileManager.default.removeItem(at: url) }
         let asset = AVURLAsset(url: url)
         let maker = AVAssetImageGenerator(asset: asset)

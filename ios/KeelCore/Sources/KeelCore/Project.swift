@@ -135,6 +135,8 @@ public struct Finish: Codable, Equatable, Sendable {
     public var brightness = 0.0
     public var contrast = 1.0
     public var saturation = 1.0
+    /// From -1, cooler, to 1, warmer.
+    public var warmth = 0.0
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -156,6 +158,7 @@ public struct Finish: Codable, Equatable, Sendable {
         brightness = try box.decodeIfPresent(Double.self, forKey: .brightness) ?? 0
         contrast = try box.decodeIfPresent(Double.self, forKey: .contrast) ?? 1
         saturation = try box.decodeIfPresent(Double.self, forKey: .saturation) ?? 1
+        warmth = try box.decodeIfPresent(Double.self, forKey: .warmth) ?? 0
     }
 
     /// How far in the picture is, `at` seconds into a shot. `near` shots are the closer half of a punch.

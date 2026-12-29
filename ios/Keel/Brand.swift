@@ -50,6 +50,10 @@ extension View {
     func glassForm() -> some View {
         rowButtons().scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
     }
+    /// A form in the tools beside the video, or on a sheet: its first card starts right under the title.
+    func toolPage(_ docked: Bool) -> some View {
+        contentMargins(.top, 10, for: .scrollContent).listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar)
+    }
     /// The paper behind every screen.
     func backdrop() -> some View { modifier(BehindPage()) }
     /// Attaches an alert: `.popup { $0.alert(…) }`. The app's tint would also color the words on an alert's

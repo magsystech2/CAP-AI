@@ -226,7 +226,7 @@ struct EditorView: View {
 
     @ViewBuilder private func page(_ tool: Tool) -> some View {
         switch tool {
-        case .ask: AskSheet(model: model, called: asked)
+        case .ask: AskSheet(model: model, called: asked, open: openTool)
         case .studio: StudioSheet(model: model, focus: start)
         case .scenes: SceneSheet(model: model)
         case .brief: BriefSheet(model: model)

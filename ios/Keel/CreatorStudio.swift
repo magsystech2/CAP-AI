@@ -177,7 +177,7 @@ struct CreatorProfiles: View {
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.frost) }
         .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).background { (docked ? Color.surface : Color.paper).ignoresSafeArea() }
-        .listSectionSpacing(docked ? 14 : 24).toolbar(docked ? .hidden : .automatic, for: .navigationBar).navigationTitle("Brand")
+        .toolPage(docked).navigationTitle("Brand")
         .popup { $0.alert("Delete this profile?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { kit in
             Button("Delete", role: .destructive) { delete(kit) }
             Button("Cancel", role: .cancel) {}
@@ -185,10 +185,11 @@ struct CreatorProfiles: View {
         .task(id: logoItem) {
             guard let item = logoItem else { return }
             png = nil
-            let data = try? await item.loadTransferable(type: Data.self)
+            var data: Data?, why: (any Error)?
+            do { data = try await item.handed(Data.self) } catch { why = error }
             guard !Task.isCancelled else { return }
             guard let data, let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
-                status = "Couldn’t load the logo."; logoItem = nil; return
+                status = "Couldn’t load the logo. " + PickTrouble.why(1, why); logoItem = nil; return
             }
             let scale = min(1, 640 / max(image.size.width, image.size.height))
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)

@@ -13,19 +13,23 @@ public enum Assistant {
 
     /// One thing the assistant wants to do.
     public struct Change: Identifiable, Equatable, Sendable {
-        public enum Kind: Equatable, Sendable { case cut, back, first, last, look(StudioAction) }
+        public enum Kind: Equatable, Sendable { case cut, back, first, last, look(StudioAction), set(Setting) }
         public var id = UUID()
         public var kind: Kind
         public var title: String
+        /// From what to what, when a setting changes.
+        public var detail = ""
         public var lines: [Line] = []
 
-        public static func == (a: Change, b: Change) -> Bool { a.kind == b.kind && a.title == b.title && a.lines == b.lines }
+        public static func == (a: Change, b: Change) -> Bool { a.kind == b.kind && a.title == b.title && a.detail == b.detail && a.lines == b.lines }
     }
 
     public struct Answer: Sendable {
         public var changes: [Change] = []
         /// What it could not do, in plain words.
         public var notes: [String] = []
+        /// Where to go for that.
+        public var places: [Place] = []
     }
 
     /// What to tell the person when a request fails.
@@ -81,7 +85,7 @@ public enum Assistant {
         moveToStart: open the video with something. about = the topic
         moveToEnd: finish the video with something. about = the topic
         setLength: make the video a length. seconds = the length
-        style: captions, crop, vertical or square shape, background blur, pace of pauses, music level, noise. about = the style
+        style: captions, crop, vertical or square shape, background blur, brightness, color, speed, zoom, pace of pauses, music level, noise. about = the style
         other: anything else, such as adding music, translating or generating pictures. about = the wish
 
         Examples:
@@ -128,7 +132,7 @@ public enum Assistant {
             out.append(String(request[from..<found.lowerBound])); from = found.upperBound
         }
         out.append(String(request[from...]))
-        return out.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.contains(where: \.isLetter) }
+        return out.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.contains { $0.isLetter || $0.isNumber } }
     }
 
     /// Puts right what the small model often misreads, from the words of the request itself.
@@ -301,18 +305,48 @@ public enum Assistant {
 
     public static func answer(_ request: String, for project: Project) async throws -> Answer {
         if plain(request).hasPrefix("undo") { return Answer(notes: ["Use Undo to go back a step."]) }
-        var steps = try await read(request)
         var answer = Answer(), now = project, safe = Set<Int>()
-        // Lengths come last, when it is known what must stay.
-        steps = steps.filter { $0.act != .setLength } + steps.filter { $0.act == .setLength }.prefix(1)
 
-        func add(_ change: Change) {
-            guard let next = apply([change], to: now) else { answer.notes.append("“\(change.title)” would leave nothing to play."); return }
-            guard next != now else { return }
+        func note(_ text: String) { if !answer.notes.contains(text) { answer.notes.append(text) } }
+        /// False when the video is that way already.
+        @discardableResult func add(_ change: Change) -> Bool {
+            guard let next = apply([change], to: now) else { note("“\(change.title)” would leave nothing to play."); return true }
+            guard next != now else { return false }
             now = next
             answer.changes.append(change)
+            return true
         }
-        func missing(_ about: String) { answer.notes.append("I couldn’t find “\(about)” in this video.") }
+        func set(_ wishes: [WishReader.Wish]) {
+            for wish in wishes {
+                switch wish {
+                case .set(let setting):
+                    let words = setting.words(for: now)
+                    if !add(Change(kind: .set(setting), title: words.title, detail: words.detail)) { note(setting.already(in: now)) }
+                case .look(let look): if !add(Change(kind: .look(look), title: look.rawValue)) { note("“\(look.rawValue)” is already set.") }
+                case .no(let why): note(why)
+                }
+            }
+        }
+        func missing(_ about: String) { note("I couldn’t find “\(about)” in this video.") }
+        func cannot(_ about: String) {
+            let place = Place.naming(about)
+            note(place == nil ? "I can’t do “\(about)” yet." : "I can’t do “\(about)” for you yet, but you can.")
+            if let place, !answer.places.contains(place) { answer.places.append(place) }
+        }
+
+        // Settings are read from the words themselves, at once. The model only gets what is left.
+        let sorted = WishReader.sort(request, for: project)
+        set(sorted.wishes)
+        var rest: [String] = []
+        for part in sorted.rest.map(parts) ?? [] { if Place.adding(part) != nil { cannot(part) } else { rest.append(part) } }
+        guard !rest.isEmpty else {
+            if answer.changes.isEmpty, answer.notes.isEmpty { note("That changes nothing in this video.") }
+            return answer
+        }
+        let request = rest.joined(separator: ", ")
+        var steps = try await read(request)
+        // Lengths come last, when it is known what must stay.
+        steps = steps.filter { $0.act != .setLength } + steps.filter { $0.act == .setLength }.prefix(1)
 
         for step in steps {
             try Task.checkCancellation()
@@ -325,7 +359,7 @@ public enum Assistant {
                 if step.act == .protect { safe.formUnion(found.flatMap { lines[$0].ids }); continue }
                 let going = step.act == .cut ? found : lines.indices.filter { !found.contains($0) }
                 let free = going.map { lines[$0] }.filter { $0.ids.contains { !now.edits.locked.contains($0) } }
-                if free.count < going.count { answer.notes.append("Locked words stay in.") }
+                if free.count < going.count { note("Locked words stay in.") }
                 guard !free.isEmpty else { continue }
                 add(Change(kind: .cut, title: step.act == .cut ? "Cut \(about)" : "Keep only \(about)", lines: free))
             case .cutWord:
@@ -334,7 +368,7 @@ public enum Assistant {
                 add(Change(kind: .cut, title: "Cut “\(about)” \(found.count == 1 ? "once" : "\(found.count) times")", lines: found))
             case .putBack:
                 let gone = cutLines(now), found = try await find(about, in: gone, one: false)
-                guard !found.isEmpty else { answer.notes.append("I couldn’t find “\(about)” in what was cut."); continue }
+                guard !found.isEmpty else { note("I couldn’t find “\(about)” in what was cut."); continue }
                 safe.formUnion(found.flatMap { gone[$0].ids })
                 add(Change(kind: .back, title: "Put back \(about)", lines: found.map { gone[$0] }))
             case .moveToStart, .moveToEnd:
@@ -342,28 +376,32 @@ public enum Assistant {
                 guard let index = found.first else { missing(about); continue }
                 let start = step.act == .moveToStart
                 safe.formUnion(lines[index].ids)
-                if index == (start ? 0 : lines.count - 1) { answer.notes.append("The video already \(start ? "starts" : "ends") with that."); continue }
+                if index == (start ? 0 : lines.count - 1) { note("The video already \(start ? "starts" : "ends") with that."); continue }
                 add(Change(kind: start ? .first : .last, title: start ? "Start with this" : "End with this", lines: [lines[index]]))
             case .setLength:
                 // "Shorter" without a number loses about a third.
                 let goal = step.seconds >= 3 ? Double(step.seconds) : (now.plan.length * 0.7).rounded()
                 guard goal >= 3 else { continue }
-                guard now.plan.length > goal else { answer.notes.append("It’s already \(Int(now.plan.length.rounded())) seconds."); continue }
+                guard now.plan.length > goal else { note("It’s already \(Int(now.plan.length.rounded())) seconds."); continue }
                 var held = now
                 held.edits.locked.formUnion(safe)
                 let fitted = await Shortener.fit(held, to: goal).edits
                 let going = lines.filter { line in !line.ids.contains { fitted.keep[$0] != false } }
                 if !going.isEmpty { add(Change(kind: .cut, title: "Shorten to about \(Int(goal)) seconds", lines: going)) }
-                if now.plan.length > goal * 1.1 { answer.notes.append("The shortest I could make it is \(Int(now.plan.length.rounded())) seconds without losing what has to stay.") }
-            case .style:
-                let looks = await styles(steps.count == 1 ? request : about)
-                if looks.isEmpty { answer.notes.append("I can’t do “\(about)” yet.") }
-                for look in looks { add(Change(kind: .look(look), title: look.rawValue)) }
-            case .other:
-                answer.notes.append("I can’t do “\(about)” yet.")
+                if now.plan.length > goal * 1.1 { note("The shortest I could make it is \(Int(now.plan.length.rounded())) seconds without losing what has to stay.") }
+            case .style, .other:
+                let said = steps.count == 1 ? request : about
+                if let wishes = WishReader.loosely(about, for: now) ?? WishReader.loosely(said, for: now) {
+                    set(wishes)
+                    if said.contains(#/(?i)\b(?:intro|outro|ending|beginning|start|end|part|scene|clip|sentence|section|first|last|when|where|while|during)\b/#) { note("This changes the whole video, not only one part.") }
+                    continue
+                }
+                let looks = step.act == .style ? await styles(said) : []
+                if looks.isEmpty { cannot(about) }
+                for look in looks { set([.look(look)]) }
             }
         }
-        if answer.changes.isEmpty, answer.notes.isEmpty { answer.notes.append("I didn’t find anything to change for that. Try naming the part you mean.") }
+        if answer.changes.isEmpty, answer.notes.isEmpty { note("I didn’t find anything to change for that. Try naming the part you mean.") }
         return answer
     }
 
@@ -415,6 +453,7 @@ public enum Assistant {
             case .first: for line in change.lines.reversed() { next.move(line.ids, toStart: true) }
             case .last: for line in change.lines { next.move(line.ids, toStart: false) }
             case .look(let look): look.apply(to: &next)
+            case .set(let setting): setting.apply(to: &next)
             }
         }
         return next.plan.pieces.isEmpty ? nil : next
