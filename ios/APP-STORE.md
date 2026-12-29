@@ -1,15 +1,15 @@
 # App Store wording
 
-Draft. Nothing has been sent for review. Name, subtitle and keywords are in App Store Connect since December 29, 2026; the other texts are not entered yet.
+Draft. Nothing has been sent for review. Name, subtitle, keywords and category are in App Store Connect since December 29, 2026; the other texts are not entered yet.
 
 | Field | Text | Length | Limit |
 | --- | --- | --- | --- |
 | Name | LineCut: Edit by Text | 21 | 30 |
 | Subtitle | Auto cuts, captions, prompter | 29 | 30 |
-| Keywords | transcript,delete,words,filler,silence,teleprompter,talking,head,device,privacy,video,remover,reels | 99 | 100 |
+| Keywords | transcript,delete,word,filler,silence,remover,teleprompter,talking,head,device,privacy,srt,subtitle | 99 | 100 |
 | Promotional text | Delete a word and the video cuts itself. LineCut finds the pauses, the ums and the retakes, and you approve every cut. | 118 | 170 |
 
-- Category: Photo & Video. Second category: Productivity.
+- Category: Photo & Video. Apple counts its name in search, so "video" is not needed in the name or the keywords. No second category yet (idea: Productivity).
 - Privacy answer: Data Not Collected.
 - Privacy policy: https://magsystech.com/linecut/privacy
 - Support: https://magsystech.com/linecut/support
