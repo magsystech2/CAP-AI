@@ -370,7 +370,7 @@ final class Library {
     /// Build the same timed composition for the preview and the saved project.
     static func assemble(_ order: TemplateOrder, in home: URL, preview: Bool,
                          progress: (Int, Int) -> Void = { _, _ in }) async throws -> Project {
-        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), items = Array(order.items.prefix(spots))
+        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), move = order.template.move, items = Array(order.items.prefix(spots))
         guard !items.isEmpty else { throw MediaError.unreadable }
         var ready: [Template.Media] = []
         for (index, item) in items.enumerated() {
@@ -381,7 +381,9 @@ final class Library {
                 let render = Task.detached {
                     guard let picture = Still.picture(item.url) else { throw MediaError.unreadable }
                     try Task.checkCancellation()
-                    let info = try await Still.film(picture, to: place, length: length)
+                    // Portrait photos, and most photos of people and pets, know how near everything is.
+                    let depth = move == .photo3D ? PhotoDepth.read(item.original ?? item.url) : nil
+                    let info = try await Still.film(picture, to: place, length: length, depth: depth)
                     try Task.checkCancellation()
                     return Template.Media(file: file, info: info, focus: Still.faces(picture))
                 }

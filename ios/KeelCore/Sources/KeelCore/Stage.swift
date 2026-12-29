@@ -4,7 +4,7 @@ import Foundation
 
 /// Draws a template's shots: the layouts, the background, what falls in front, and the move from one shot to the next.
 struct Stage: @unchecked Sendable {
-    struct Shot { var dressing: Dressing; var placed: Placing; var index: Int; var length: Double }
+    struct Shot { var dressing: Dressing; var placed: Placing; var index: Int; var length: Double; var layers: PhotoLayers? = nil }
 
     let size: CGSize
     private let paper: CIImage?
@@ -69,7 +69,10 @@ struct Stage: @unchecked Sendable {
         // Only a tall picture has the height for words above the prints.
         let low = shot.dressing.wordsOnTop == true && size.height > size.width * 1.5
         guard shot.dressing.layout == .card || shot.dressing.layout == .stack else {
-            if let move = shot.dressing.move { return (dark(move.draw(shot.placed.place(frame), share: share, size: size), shot.dressing.dim), nil) }
+            if let move = shot.dressing.move {
+                let apart = shot.layers?.draw(share, zoom: shot.placed.zoom).map(shot.placed.colored)
+                return (dark(move.draw(apart ?? shot.placed.place(frame), share: share, size: size, moved: apart != nil), shot.dressing.dim), nil)
+            }
             // Every picture drifts a little, in and out by turns, so photos don't look frozen.
             var placed = shot.placed
             placed.zoom *= shot.index % 2 == 0 ? 1 + 0.09 * share : 1.09 - 0.09 * share

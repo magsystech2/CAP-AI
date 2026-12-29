@@ -6,10 +6,12 @@ import Foundation
 public enum PhotoMove: String, Codable, CaseIterable, Sendable {
     case reveal, glowUp, heartbeat, orbit, beatDrop, memory, starfall, spinDrop
     case spotlight, drift, slowBurn, goldenHour, moonrise, pulse, breathe, ripple, flashback, beatCut, handheld, dreamFloat, vertigo
+    /// The camera moves through the photo itself (`PhotoLayers`).
+    case photo3D
 
     public var length: Double {
         switch self { 
-        case .reveal, .glowUp, .memory, .drift, .slowBurn, .goldenHour, .breathe, .ripple, .dreamFloat: 6
+        case .photo3D, .reveal, .glowUp, .memory, .drift, .slowBurn, .goldenHour, .breathe, .ripple, .dreamFloat: 6
         case .orbit, .starfall, .moonrise: 7
         case .heartbeat, .beatDrop, .spinDrop, .spotlight, .pulse, .flashback, .beatCut, .handheld, .vertigo: 5
         }
@@ -37,6 +39,8 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
         case .starfall: out = Camera(scale: 1.18, y: -0.12 * (ease - 0.5))
         case .spotlight: out.scale = 1.04 + 0.08 * ease
         case .drift: out = Camera(scale: 1.2, x: -0.16 * (ease - 0.5))
+        // A video can't be pulled apart, so all of it moves.
+        case .photo3D: out = Camera(scale: 1.1 + 0.08 * ease, x: -0.08 * (ease - 0.5))
         case .slowBurn: out.scale = 1 + 0.25 * ease
         case .goldenHour: out.scale = 1 + 0.2 * ease
         case .moonrise: out = Camera(scale: 1.18, y: 0.12 * (ease - 0.5))
@@ -93,9 +97,9 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
     private static func rest(_ x: Double) -> Double { x - floor(x) }
     private static func thump(_ x: Double) -> Double { x <= 0 ? 0 : min(1, (1 - exp(-x * 60)) * exp(-x * 12) / 0.585) }
 
-    /// The picture, already filling the frame, as this move shows it.
-    func draw(_ picture: CIImage, share: Double, size: CGSize) -> CIImage {
-        let t = min(1, max(0, share)), camera = camera(t, aspect: size.width / size.height), whole = CGRect(origin: .zero, size: size)
+    /// The picture, already filling the frame, as this move shows it. `moved` says the camera has done its part.
+    func draw(_ picture: CIImage, share: Double, size: CGSize, moved: Bool = false) -> CIImage {
+        let t = min(1, max(0, share)), camera = moved ? Camera() : camera(t, aspect: size.width / size.height), whole = CGRect(origin: .zero, size: size)
         var out = picture.transformed(by: CGAffineTransform(translationX: -size.width / 2, y: -size.height / 2)
             .concatenating(CGAffineTransform(scaleX: camera.scale, y: camera.scale))
             .concatenating(CGAffineTransform(rotationAngle: -camera.turn * .pi / 180))
@@ -114,14 +118,7 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             guard alpha > 0.004 else { return }
             out = CIImage(color: CIColor(red: red, green: green, blue: blue, alpha: alpha)).cropped(to: whole).composited(over: out)
         }
-        /// Grain that moves, the same way every time.
-        func grain(_ alpha: Double) {
-            let step = floor(t * length * 12), tint = CIVector(x: 0, y: alpha, z: 0, w: 0)
-            guard let noise = CIFilter(name: "CIRandomGenerator")?.outputImage else { return }
-            out = noise.transformed(by: CGAffineTransform(translationX: -(step * 37).truncatingRemainder(dividingBy: 400), y: -(step * 53).truncatingRemainder(dividingBy: 400))).cropped(to: whole)
-                .applyingFilter("CIColorMatrix", parameters: ["inputRVector": tint, "inputGVector": tint, "inputBVector": tint, "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: alpha)])
-                .composited(over: out)
-        }
+        func grain(_ strength: Double) { out = FilmFinish.grain(out, strength: strength, at: t * length, size: size) }
         /// Light around a point. Shares of the picture from the bottom left; the radius is of its height.
         func light(_ x: Double, _ y: Double, _ radius: Double, _ red: Double, _ green: Double, _ blue: Double, _ alpha: Double, core: Double = 0) {
             let inner = CIColor(red: red, green: green, blue: blue, alpha: alpha), outer = CIColor(red: red, green: green, blue: blue, alpha: 0)
@@ -143,6 +140,9 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             light(0.5, 0.52, 0.62 - 0.14 * ease, 1, 0.95, 0.87, 0.13 * smooth(0, 0.7))
             edges(0.3 + 0.4 * smooth(0, 0.8))
         case .drift, .pulse: edges(0.2)
+        case .photo3D:
+            edges(0.24 * smooth(0, 0.6))
+            grain(0.2)
         case .slowBurn:
             let flicker = 0.92 + 0.08 * sin(6 * .pi * t), x = 0.84 - 0.24 * ease, y = 0.8 - 0.04 * ease
             light(x, y, 0.45, 1, 0.7, 0.42, 0.42 * flicker)
@@ -150,7 +150,7 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             // One thin streak through the light.
             let streak = CIImage(color: CIColor(red: 1, green: 0.82, blue: 0.6, alpha: 0.34 * flicker)).cropped(to: CGRect(x: 0, y: size.height * (y - 0.002), width: size.width, height: size.height * 0.004)).applyingGaussianBlur(sigma: size.height * 0.002)
             out = streak.composited(over: out).cropped(to: whole)
-            grain(0.05)
+            grain(0.35)
         case .goldenHour:
             filtered(1.12, 0.95, 0.68)
             tone(1.1, 0, 1.03)
@@ -183,13 +183,13 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             }
         case .flashback:
             tone(0.75, 0, 1.08)
-            grain(0.09)
+            grain(0.55)
             edges(0.3)
             cover(1, 1, 1, 0.6 * camera.pulse)
         case .beatCut: edges(0.35)
         case .handheld:
             tone(0.88, 0.01, 1.05)
-            grain(0.08)
+            grain(0.6)
             edges(0.4)
         case .dreamFloat:
             light(0.26, 0.88, 0.65, 1, 0.84, 0.68, 0.42 * (0.85 + 0.15 * sin(2 * .pi * t)))
@@ -216,7 +216,7 @@ public enum PhotoMove: String, Codable, CaseIterable, Sendable {
             tone(1.1, 0.01, 0.94)
             let leak = 0.3 + 0.2 * sin(2 * .pi * t)
             out = round(1.02 - 0.12 * t, 0.8, 0, 0.5, CIColor(red: 1, green: 0.5, blue: 0.16, alpha: leak), CIColor(red: 1, green: 0.5, blue: 0.16, alpha: 0)).composited(over: out)
-            grain(0.09)
+            grain(0.55)
             edges(0.4)
         case .starfall:
             tone(0.9, -0.01, 1)

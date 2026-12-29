@@ -530,7 +530,7 @@ struct SavedTemplates {
 extension Template {
     func matches(_ search: String) -> Bool {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .beforeAfter ? "makeover change progress transformation" : self == .list ? "top five favorites tips countdown" : self == .product ? "shop sell ad" : "")".lowercased()
+        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .beforeAfter ? "makeover change progress transformation" : self == .list ? "top five favorites tips countdown" : self == .product ? "shop sell ad" : self == .photo3D ? "depth parallax people pets" : "")".lowercased()
         return words.allSatisfy { text.contains($0) }
     }
 }
@@ -538,7 +538,7 @@ extension Template {
 private extension Template {
     var kind: String { most == 1 ? "One photo" : [.photoWords, .storyText, .threeWords, .list, .bigWords].contains(self) ? "Words" : "Photo set" }
     /// The newest ones, shown larger.
-    static let newest: [Template] = [.peopleFirst, .oneDay, .threeWords]
+    static let newest: [Template] = [.photo3D, .peopleFirst, .oneDay]
     var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
     /// The most pictures to offer. Big words can grow with its sentence.
     var most: Int { self == .bigWords ? 10 : room(lines.map(\.text)) }
@@ -555,9 +555,10 @@ private extension View {
             .background {
                 GeometryReader { card in
                     let size = card.size, width: CGFloat = beside ? min(size.width, size.height * shape) : max(size.width, size.height * shape * (template == .oneDay ? 1.42 : 1)), edge = 1 - width / max(1, size.width)
-                    TemplatePreview(template: template, corner: 0, wide: wide).frame(width: width, height: width / shape)
-                        // One day has a title and times of its own above its prints, so they go past the top edge. Three words sit between the name and the line about it.
-                        .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? size.height - width / shape / 2 : template == .threeWords ? width / shape / 2 : size.height / 2)
+                    let height = width / shape
+                    TemplatePreview(template: template, corner: 0, wide: wide).frame(width: width, height: height)
+                        // One day has a title and times of its own above its prints, so they go past the top edge. Three words sit between the name and the line about it. 3D photo shows who stands in front.
+                        .position(x: beside ? size.width - width / 2 : size.width / 2, y: template == .oneDay ? size.height - height / 2 : template == .threeWords ? height / 2 : template == .photo3D ? max(size.height - height / 2, height * 0.1) : size.height / 2)
                     if beside {
                         LinearGradient(stops: [.init(color: .umber, location: edge), .init(color: .umber.opacity(0), location: min(1, edge + 0.34))], startPoint: .leading, endPoint: .trailing)
                     } else if !wide {

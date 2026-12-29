@@ -160,9 +160,16 @@ public struct CutVideo: @unchecked Sendable {
                 old.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: one), toDuration: time(Stage.entry(dressing, length: shot) + 0.05))
                 held = (old.videoOut.trackID, last.shot)
             }
-            let scene = Stage.Shot(dressing: dressing, placed: placed, index: index, length: shot)
-            before = (scene, piece.clip, visible)
             let behind = finish.portraitBlur == true || finish.replaceBackground == true
+            // A photo that moves in 3D is pulled apart before the first frame is needed.
+            var parts: PhotoLayers?
+            if stage != nil, dressing.move == .photo3D {
+                parts = try await PhotoLayers.of(source.asset, source.picture, placed: placed, hidden: behind ? finish.replaceBackground == true ? 2 : 1 : 0) {
+                    behind ? portraitBackground($0, replace: finish.replaceBackground == true) : $0
+                }
+            }
+            let scene = Stage.Shot(dressing: dressing, placed: placed, index: index, length: shot, layers: parts)
+            before = (scene, piece.clip, visible)
             instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id } + (held.map { [$0.track] } ?? []), range: interval) { [held] frame, extras, now in
                 let zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
                 var image: CIImage
@@ -339,7 +346,7 @@ struct Placing: Sendable {
         return image
     }
 
-    private func colored(_ image: CIImage) -> CIImage {
+    func colored(_ image: CIImage) -> CIImage {
         guard !finish.hasPlainColor else { return image }
         func bent(_ image: CIImage, _ curve: [Double], red: Double = 1, blue: Double = 1) -> CIImage {
             func vector(_ gain: Double) -> CIVector { CIVector(x: curve[0] * gain, y: curve[1] * gain, z: curve[2] * gain, w: curve[3] * gain) }

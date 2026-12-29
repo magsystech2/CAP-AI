@@ -48,6 +48,7 @@ private func photos(_ template: Template) -> [Int] {
     case .birthday: [8, 9, 2, 6, 1, 0]
     case .holiday: [10, 11, 7, 9, 5, 10]
     case .product: [12, 13, 12, 13, 12]
+    case .photo3D: [4]
     case .reveal: [4]
     case .glowUp: [6]
     case .heartbeat: [7]
