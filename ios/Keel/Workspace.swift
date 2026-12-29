@@ -123,7 +123,7 @@ struct ArrangeView: View {
                 .listRowBackground(Color.surface)
             }
             .environment(\.editMode, .constant(.active))
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips").navigationBarTitleDisplayMode(.inline)
+            .closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Arrange clips").navigationBarTitleDisplayMode(.inline)
             .task(id: clips.count) {
                 for clip in clips where pictures[clip.id] == nil && !Task.isCancelled {
                     let picture = await Self.picture(clip.item)
@@ -186,12 +186,18 @@ struct IntroView: View {
     let finish: () -> Void
     @State private var edited = false
     @State private var keepPause = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// In sight from the start on an iPhone. Very large text needs the room.
+    private var pinned: Bool { !onMac && !textSize.isAccessibilitySize }
+    private var start: some View {
+        Button(action: finish) { Text("Cut my first video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    LivelyBeaver(act: .hello, height: 110)
+                    LivelyBeaver(act: .hello, height: shortPhone ? 76 : 110)
                     Wordmark(size: 24)
                     Text("Keep the line.\nCut the rest.").font(.display(.title))
                     Text("You filmed it. Now comes the part you put off.").font(.headline)
@@ -209,9 +215,10 @@ struct IntroView: View {
                         Text(edited ? (keepPause ? "0:06" : "0:04") : "0:08").monospacedDigit().foregroundStyle(Color.brass)
                     }.font(.headline).padding(18).card(24)
                     Text("Anything it takes out, you can put back with a \(onMac ? "click" : "tap"). Your videos stay on this \(thisDevice).")
-                    Button(action: finish) { Text("Cut my first video").font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }.mainButton().controlSize(.large)
+                    if !pinned { start }
                 }.padding(24)
             }.backdrop()
+            .safeAreaInset(edge: .bottom) { if pinned { start.padding(.horizontal, 24).padding(.vertical, 10).fadesPage() } }
             .toolbar { Button("Skip", action: finish) }
         }
     }
@@ -387,7 +394,7 @@ struct AcknowledgementsView: View {
             }
             .listRowBackground(Color.frost)
         }
-        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).foregroundStyle(Color.ink).readable(760).background(Color.paper).containerBackground(Color.paper, for: .navigation).navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).foregroundStyle(Color.ink).readable(760).background(Color.paper).containerBackground(Color.paper, for: .navigation).navigationTitle("Licenses").navigationBarTitleDisplayMode(.inline)
     }
 
     private static func text(_ name: String) -> String {

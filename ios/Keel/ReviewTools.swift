@@ -46,7 +46,7 @@ struct ReviewTools: View {
             } header: { Text("Match titles to a beat").foregroundStyle(Color.muted) }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.surface) }
-        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Quality check")
         .task(id: model.project) {
             let project = model.project
             let folder = model.file("poster.jpg").deletingLastPathComponent()
@@ -80,32 +80,45 @@ struct LayerTools: View {
     @State private var anchor: Double?
     @State private var card = TitleCard.hook
     @State private var text = ""
+    @FocusState private var typing: Bool
     private var start: Double { anchor ?? model.plan.output(at: model.sourceTime) }
 
     var body: some View {
+        ScrollViewReader { page in form.onChange(of: typing) { _, now in
+            // The keyboard would cover the button that adds the title.
+            if now, !onMac { Task { try? await Task.sleep(for: .milliseconds(500)); withAnimation { page.scrollTo("add", anchor: .bottom) } } }
+        } }
+    }
+
+    private func addTitle() {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, start < model.cutLength else { return }
+        endTyping()
+        let time = model.plan.source(at: start)
+        model.update { p in
+            let title = card.make(text, at: time, face: p.look.face)
+            p.overlays.append(title)
+        }
+        text = ""
+        note = "Title added. Adjust it in Text and stickers."
+    }
+
+    private var form: some View {
         Form { Group {
             Section {
                 if anchor != nil { Button("Use playhead") { anchor = nil } }
                 PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                     Label("Add picture-in-picture", systemImage: "pip.enter")
-                }.dims().disabled(model.project.videoLayers.count >= 3 || start >= model.cutLength || picked != nil)
+                }.dims(icon: true).disabled(model.project.videoLayers.count >= 3 || start >= model.cutLength || picked != nil)
                 Text("Up to three silent layers over the cut. Later layers sit on top.").font(.caption).foregroundStyle(Color.muted)
-                if !note.isEmpty { Text(note) }
+                if picked != nil { Text("Reading video…") }
             } header: { Text("Insert at " + clock(start)).foregroundStyle(Color.muted) }
             Section {
                 Picker("Template", selection: $card) {
                     ForEach(TitleCard.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                TextField("Title", text: $text)
-                Button("Add title") {
-                    let time = model.plan.source(at: start)
-                    model.update { p in
-                        let title = card.make(text, at: time, face: p.look.face)
-                        p.overlays.append(title)
-                    }
-                    text = ""
-                    note = "Title added. Adjust it in Text and stickers."
-                }.dims().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || start >= model.cutLength)
+                TextField("Title", text: $text, prompt: Text("Title").foregroundStyle(Color.muted))
+                    .focused($typing).submitLabel(.done).onSubmit(addTitle)
+                Button("Add title", action: addTitle).id("add").dims().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || start >= model.cutLength)
                 Picker("Caption animation", selection: Binding(get: { model.project.look.motion }, set: { value in
                     model.update { $0.look.motion = value }
                 })) {
@@ -141,11 +154,11 @@ struct LayerTools: View {
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
         }.listRowBackground(Color.surface) }
-        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Layers and titles")
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().messageBar($note).navigationTitle("Layers and titles")
         .task(id: picked) {
             guard let item = picked else { return }
             let time = start
-            note = "Reading video…"
+            note = ""
             defer { if !Task.isCancelled { picked = nil } }
             do {
                 let url = try await PickedVideo.load(item)()

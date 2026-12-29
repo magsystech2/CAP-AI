@@ -51,6 +51,16 @@ struct AskSheet: View {
                 if let answer { results(answer) }
                 if asking == nil, answer?.changes.isEmpty != false { suggestions }
             }
+        } next: {
+            // An iPhone shows this page at half height, where a list of changes would push this out of sight.
+            if !onMac, !typing, answer?.changes.isEmpty == false {
+                HStack(spacing: 12) {
+                    Button { answer = nil } label: { Text("Discard").padding(.horizontal, 6) }.plainButton().fixedSize()
+                    applyButton
+                }
+                .lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .floatingBar()
+            }
         }
         .onAppear { model.pause(); model.showsCut = true }
         // On a Mac the bar beside the words looks like a field, so the next letters have to land in this one. On an iPhone the keyboard would hide the examples.
@@ -75,6 +85,14 @@ struct AskSheet: View {
         Button { ask() } label: { Text("Show me the changes").frame(maxWidth: .infinity, minHeight: 32) }
     }
 
+    /// The video with the chosen changes in it. Nothing when there are none, or when they would leave nothing to play.
+    private var next: Project? { chosen.isEmpty ? nil : Assistant.apply(chosen, to: model.project) }
+
+    private var applyButton: some View {
+        Button { apply() } label: { Text(chosen.count == 1 ? "Apply this change" : "Apply \(chosen.count) changes").frame(maxWidth: .infinity, minHeight: 32) }
+            .mainButton().disabled(next == nil)
+    }
+
     @ViewBuilder private var suggestions: some View {
         if applied, model.canUndo { Section { Button("Undo", systemImage: "arrow.uturn.backward") { model.undo(); applied = false } } }
         Section {
@@ -86,11 +104,10 @@ struct AskSheet: View {
 
     @ViewBuilder private func results(_ answer: Assistant.Answer) -> some View {
         if !answer.changes.isEmpty {
-            let next = chosen.isEmpty ? nil : Assistant.apply(chosen, to: model.project)
+            let next = next
             Section {
                 ForEach(answer.changes) { change in row(change) }
-                Button { apply() } label: { Text(chosen.count == 1 ? "Apply this change" : "Apply \(chosen.count) changes").frame(maxWidth: .infinity, minHeight: 32) }
-                    .mainButton().disabled(next == nil).endsCard()
+                if onMac { applyButton.endsCard() }
             } header: { Text("Changes").foregroundStyle(Color.muted) } footer: {
                 Group {
                     if let next {
@@ -101,7 +118,7 @@ struct AskSheet: View {
                 }
                 .foregroundStyle(Color.muted)
             }
-            Button(role: .cancel) { self.answer = nil } label: { Text("Discard").frame(maxWidth: .infinity, minHeight: 36) }
+            if onMac { Button(role: .cancel) { self.answer = nil } label: { Text("Discard").frame(maxWidth: .infinity, minHeight: 36) } }
         }
         if !answer.notes.isEmpty {
             Section {

@@ -270,19 +270,20 @@ struct LinesField: View {
     let name: String
     @Binding var text: String
     let lines: ClosedRange<Int>
-    /// What stands there before anything is written. A field that still says it is ready for typing, and the first letter replaces it.
+    /// What stands in the video before anything is written. The field is empty then, says it in gray and is ready for typing.
     var unwritten: String?
-    /// The words in the field, and the last ones it passed on. Reading them back while typing lost letters and moved the caret.
+    /// The words in the field, and those it passed on a moment ago. Reading them back while typing lost letters and moved the caret.
     @State private var words: String
-    @State private var sent: String
+    @State private var sent: [String] = []
     @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var typing: Bool
 
     init(name: String, text: Binding<String>, lines: ClosedRange<Int>, unwritten: String? = nil) {
         (self.name, _text, self.lines, self.unwritten) = (name, text, lines, unwritten)
-        _words = State(initialValue: text.wrappedValue)
-        _sent = State(initialValue: text.wrappedValue)
+        _words = State(initialValue: text.wrappedValue == unwritten ? "" : text.wrappedValue)
     }
+
+    private func shown(_ text: String) -> String { text == unwritten ? "" : text }
 
     var body: some View {
         // Very large, more than five lines wouldn't fit above the keyboard.
@@ -294,27 +295,26 @@ struct LinesField: View {
                 TextEditor(text: $words).scrollContentBackground(.hidden).scrollBounceBehavior(.basedOnSize).focused($typing)
                     .padding(.horizontal, -5).padding(.vertical, -8).accessibilityLabel(name)
             }
-            .overlay(alignment: .topLeading) { if words.isEmpty { Text(name).foregroundStyle(Color.muted).allowsHitTesting(false).accessibilityHidden(true) } }
+            .overlay(alignment: .topLeading) { if words.isEmpty { Text(unwritten ?? name).foregroundStyle(Color.muted).allowsHitTesting(false).accessibilityHidden(true) } }
             .padding(.vertical, onMac ? 3 : 0)
             .padding(.horizontal, onMac ? 10 : 0).padding(.vertical, onMac ? 5 : 0)
             .background { StaysInSight(typing: typing, text: words) }
             // A form on a Mac draws no box of its own, and bare words don't look like something to type in.
             .overlay { if onMac { RoundedRectangle(cornerRadius: 9).strokeBorder(typing ? Color.brass : Color.hairline, lineWidth: 1).allowsHitTesting(false) } }
             .task {
-                guard let unwritten, words == unwritten else { return }
+                guard let unwritten, text == unwritten else { return }
                 try? await Task.sleep(for: .milliseconds(250))
                 typing = true
-                try? await Task.sleep(for: .milliseconds(100))
-                guard typing, words == unwritten else { return }
-                UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
             }
             .onChange(of: words) { _, now in
-                guard now != text else { return }
-                sent = now
+                guard now != shown(sent.last ?? text) else { return }
+                sent.append(now)
                 text = now
             }
-            // Undo, or another project's words.
-            .onChange(of: text) { _, now in if now != sent { (sent, words) = (now, now) } }
+            // Its own words come back a little later, by then perhaps a letter behind. Any others are undo, or another project's.
+            .onChange(of: text) { _, now in if !sent.contains(now) { (sent, words) = ([], shown(now)) } }
+            // Forgotten before the next letter counts as a new edit, so undo always gets through.
+            .task(id: words) { try? await Task.sleep(for: .milliseconds(900)); if !Task.isCancelled { sent = [] } }
     }
 }
 
@@ -347,14 +347,27 @@ extension View {
         }
     }
 
-    /// A Mac draws a button in a form the same whether it can be pressed or not, so this shows it. Goes before `disabled`.
-    func dims() -> some View { modifier(Dims()) }
+    /// A Mac draws a button in a form the same whether it can be pressed or not, and an iPhone does so with one that has an icon. This shows it. Goes before `disabled`.
+    func dims(icon: Bool = false) -> some View { modifier(Dims(here: onMac || icon)) }
 }
 
 private struct Dims: ViewModifier {
+    let here: Bool
     @Environment(\.isEnabled) private var enabled
-    func body(content: Content) -> some View { content.opacity(onMac && !enabled ? 0.45 : 1) }
+    func body(content: Content) -> some View { content.opacity(here && !enabled ? 0.45 : 1) }
 }
+
+/// How tall the screen is. A zoomed one counts as the smaller screen it acts like.
+@MainActor private var screenHeight: Double {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return Double(scenes.first?.screen.bounds.height ?? 852)
+}
+/// An iPhone as short as the SE, where a page keeps to what matters.
+@MainActor var shortPhone: Bool { !hasRoom(700) }
+/// Whether the screen is at least this tall. A Mac window always counts.
+@MainActor func hasRoom(_ height: Double) -> Bool { onMac || screenHeight >= height }
+/// What a sheet of half the screen shows for certain, clear of the bottom edge.
+@MainActor var halfPage: Double { screenHeight / 2 - 40 }
 
 extension DynamicTypeSize {
     /// What stands in an empty field keeps to one line, so very large text gets the short words.

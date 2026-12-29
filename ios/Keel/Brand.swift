@@ -48,7 +48,13 @@ extension View {
     func card(_ radius: Double = 24) -> some View { modifier(Card(radius: radius)) }
     /// A form without its gray page. In a half-height sheet the glass still shows through.
     func glassForm() -> some View {
-        rowButtons().scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
+        rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).dimSheet()
+    }
+    /// A form under a small title starts right below it. On a Mac it keeps the space it has.
+    @ViewBuilder func closeToTitle() -> some View { if onMac { self } else { contentMargins(.top, 10, for: .scrollContent) } }
+    /// The page fades out before a button at its foot, so no line of it is cut in half.
+    func fadesPage() -> some View {
+        background { LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)).padding(.top, -14).ignoresSafeArea().allowsHitTesting(false) }
     }
     /// A form in the tools beside the video, or on a sheet: its first card starts right under the title.
     func toolPage(_ docked: Bool) -> some View {

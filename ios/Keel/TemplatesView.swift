@@ -108,6 +108,7 @@ struct TemplatesSheet: View {
     @State private var path: [Step]
     @State private var group = Group.all
     @State private var search = ""
+    @State private var searching = false
     private var saved = SavedTemplates()
     private var found: [Template] { Template.allCases.filter { search.isEmpty ? (group == .saved ? saved.has($0) : group.holds($0)) : $0.matches(search) } }
     @AppStorage(Appearance.key) private var look = Appearance.light
@@ -141,13 +142,17 @@ struct TemplatesSheet: View {
                 .padding(20).readable(1040)
             }
             .backdrop()
-            .searchable(text: $search, prompt: "Birthday, recap, beat")
+            .searchable(text: $search, isPresented: $searching, prompt: "Birthday, recap, beat")
+            // The words of the page would show through the field.
+            .scrollEdgeEffectStyle(searching && !onMac ? .hard : .automatic, for: .bottom)
             // A button until it is wanted, so the pictures stay clear.
             .searchToolbarBehavior(onMac ? .automatic : .minimize)
             .navigationTitle(onMac ? "" : "Templates")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(action: home) { Image(systemName: Workspace.home.icon) }.keyboardShortcut(path.isEmpty ? .cancelAction : nil).accessibilityLabel("Home").help("Home (Esc)") }
                 ToolbarItem(placement: .primaryAction) { LookButton(bare: true) }
+                // By itself it sits at the foot of an iPhone, over the pictures and the filters.
+                if !onMac { DefaultToolbarItem(kind: .search, placement: .topBarTrailing) }
             }
             .navigationDestination(for: Step.self) { step in
                 switch step {
@@ -216,7 +221,7 @@ struct TemplatesSheet: View {
                     .foregroundStyle(Color.onWalnut).solid(.rect(cornerRadius: 16)).padding(.top, 12)
             }
             .multilineTextAlignment(.leading).padding(onMac ? 32 : 20)
-            .frame(maxWidth: .infinity, minHeight: onMac ? 340 : 300, alignment: onMac ? .leading : .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: onMac ? 340 : shortPhone && textSize <= .xLarge ? 236 : 300, alignment: onMac ? .leading : .bottomLeading)
             .overlay(alignment: .bottomTrailing) { if onMac { Image(systemName: "play.fill").font(.title3).frame(width: 52, height: 52).background(.black.opacity(0.25), in: .circle).overlay { Circle().strokeBorder(.white.opacity(0.8), lineWidth: 1) }.padding(24).accessibilityHidden(true) } }
             .film(template, wide: true, dim: textSize.isAccessibilitySize)
         }
@@ -275,20 +280,25 @@ struct TemplatesSheet: View {
     }
 
     private var pills: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                // A Mac has room for Favorites at the top.
-                ForEach(Group.allCases.filter { !onMac || $0 != .saved }, id: \.self) { item in
-                    Button { withAnimation(.snappy) { group = item } } label: {
-                        Text(item.rawValue).font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(minHeight: 44)
-                            .foregroundStyle(group == item ? Color.onWalnut : Color.ink)
-                            .gloss(group == item, in: .capsule).contentShape(.capsule)
+        ScrollViewReader { row in
+            ScrollView(.horizontal) {
+                HStack(spacing: onMac ? 10 : 8) {
+                    // Close together on an iPhone, so all of them are in sight. A Mac has room for Favorites at the top.
+                    ForEach(Group.allCases.filter { !onMac || $0 != .saved }, id: \.self) { item in
+                        Button { withAnimation(.snappy) { group = item; row.scrollTo(item) } } label: {
+                            (item == .saved ? Text(Image(systemName: group == .saved ? "heart.fill" : "heart")) : Text(item.rawValue))
+                                .font(.subheadline.weight(.semibold)).padding(.horizontal, onMac ? 16 : 12).frame(minWidth: 44, minHeight: 44)
+                                .foregroundStyle(group == item ? Color.onWalnut : Color.ink)
+                                .gloss(group == item, in: .capsule).contentShape(.capsule)
+                        }
+                        .quietButton().accessibilityLabel(item.rawValue).accessibilityAddTraits(group == item ? .isSelected : [])
                     }
-                    .quietButton().accessibilityAddTraits(group == item ? .isSelected : [])
                 }
             }
+            // As wide as the screen: past its own edge a row is still drawn, but can't be tapped.
+            .contentMargins(.horizontal, onMac ? 0 : 20, for: .scrollContent).padding(.horizontal, onMac ? 0 : -20)
+            .scrollIndicators(.hidden).scrollClipDisabled().sensoryFeedback(.selection, trigger: group)
         }
-        .scrollIndicators(.hidden).scrollClipDisabled().sensoryFeedback(.selection, trigger: group)
     }
 
     /// Swiping stays within what the page lists, `among` when more than the grid belongs to it.
@@ -319,7 +329,7 @@ struct TemplatesSheet: View {
     }
 
     private enum Group: String, CaseIterable {
-        case all = "All", photos = "Photo sets", words = "Words", one = "One photo", saved = "Favorites"
+        case all = "All", saved = "Favorites", photos = "Photo sets", words = "Words", one = "One photo"
         func holds(_ template: Template) -> Bool {
             switch self {
             case .all, .saved: true
@@ -653,6 +663,7 @@ private struct TemplatePage: View {
     /// The line being typed, if any.
     @FocusState private var line: Int?
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(template: Template, first: [PhotosPickerItem], make: @escaping (TemplateOrder) -> Void) {
         self.template = template
@@ -666,7 +677,18 @@ private struct TemplatePage: View {
     private var most: Int { (template == .bigWords ? 10 : spots) + 3 }
     private var order: TemplateOrder { TemplateOrder(template: template, texts: texts, items: items, sound: sound, grain: grain, light: light, tune: tune) }
 
-    var body: some View {
+    var body: some View { ScrollViewReader { page($0) } }
+
+    /// The photos may have been picked from further down, with the button at the foot of the page.
+    private func showTrouble(_ list: ScrollViewProxy) {
+        guard missing > 0 else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(150)) // until its row is there
+            withAnimation(still ? nil : .snappy) { list.scrollTo("trouble", anchor: textSize.isAccessibilitySize ? .top : .center) }
+        }
+    }
+
+    private func page(_ list: ScrollViewProxy) -> some View {
         Form { Group {
             Section {
                 if !items.isEmpty {
@@ -675,10 +697,10 @@ private struct TemplatePage: View {
                         Button(previousOrder == nil ? "Pick for me" : "Restore order",
                                systemImage: previousOrder == nil ? "wand.and.stars" : "arrow.uturn.backward") {
                             arrange()
-                        }.dims().disabled(loading != nil || fixing != nil)
+                        }.dims(icon: true).disabled(loading != nil || fixing != nil)
                     }
                     Button("Preview with my media", systemImage: "play.rectangle") { player.stop(); previewing = true }
-                        .dims().disabled(loading != nil || fixing != nil)
+                        .dims(icon: true).disabled(loading != nil || fixing != nil)
                 }
                 PhotosPicker(selection: $picks, maxSelectionCount: most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
                     HStack {
@@ -687,8 +709,8 @@ private struct TemplatePage: View {
                     }
                     .frame(minHeight: 32)
                 }
-                .dims().disabled(loading != nil || fixing != nil)
-                if missing > 0, loading == nil { PickNotice(count: missing, error: trouble) }
+                .dims(icon: true).disabled(loading != nil || fixing != nil)
+                if missing > 0, loading == nil { PickNotice(count: missing, error: trouble).id("trouble") }
             } header: { Text("Photos and videos").foregroundStyle(Color.muted) } footer: { Text(count).foregroundStyle(Color.muted) }
             Section {
                 ForEach(template.lines.indices, id: \.self) { index in
@@ -711,7 +733,7 @@ private struct TemplatePage: View {
                     }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-            } header: { Text("Finish").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Look.").foregroundStyle(Color.muted) }
+            } header: { Text("Finish").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge. You can change both later under Speed, zoom, color.").foregroundStyle(Color.muted) }
             if items.contains(where: { !$0.isPhoto }) {
                 Section { Toggle("Keep the sound of your videos", isOn: $sound) }
             }
@@ -719,7 +741,7 @@ private struct TemplatePage: View {
                 music.onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
             } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
-        .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.title).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $previewing) {
@@ -739,9 +761,7 @@ private struct TemplatePage: View {
                     Text(empty ? (spots == 1 ? "Add your photo" : "Add your photos") : loading != nil ? "Getting your photos ready…" : "Make video").frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .mainButton().disabled(loading != nil || fixing != nil)
-                .padding(.horizontal, 20).padding(.vertical, 10).readable(760)
-                // The page fades out before the button, so no line of it is cut in half.
-                .background { LinearGradient(colors: [.paper.opacity(0), .paper], startPoint: .top, endPoint: .init(x: 0.5, y: 0.3)).padding(.top, -14).ignoresSafeArea().allowsHitTesting(false) }
+                .padding(.horizontal, 20).padding(.vertical, 10).readable(760).fadesPage()
             }
         }
         .photosPicker(isPresented: $choosing, selection: $picks, maxSelectionCount: most, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
@@ -749,7 +769,7 @@ private struct TemplatePage: View {
         .task(id: [items.first?.url.path ?? "", "\(grain)", "\(light)"]) { await showFinish() }
         .onChange(of: picks) { _, now in if !now.isEmpty { load(now) } }
         .onChange(of: items.map(\.id)) { if loading == nil { stamp() } }
-        .onChange(of: loading == nil) { _, done in if done { stamp() } }
+        .onChange(of: loading == nil) { _, done in if done { stamp(); showTrouble(list) } }
         .onAppear { if !first.isEmpty { load(first); first = [] } }
         .popup { $0.alert("Couldn't change this photo", isPresented: $fixFailed) { Button("OK", role: .cancel) {}.keyboardShortcut(.defaultAction) } message: { Text("The photo is as it was. Try again, or use another photo.") } }
         .onDisappear {

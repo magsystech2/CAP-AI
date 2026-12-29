@@ -668,7 +668,8 @@ struct EditorView: View {
             Spacer(minLength: 4)
             icon("Undo", "arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo)
             icon("Redo", "arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo)
-            Button { model.pause(); slide(true) } label: {
+            // The list would open behind a tool that is still there.
+            Button { model.pause(); tool = nil; slide(true) } label: {
                 Label("Tools", systemImage: "slider.horizontal.3").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brass).fixedSize()
                     .padding(.horizontal, 12).frame(height: 36).background(Color.chosen, in: .rect(cornerRadius: 10)).ownFace().frame(minHeight: 48).contentShape(.rect)
             }
@@ -736,27 +737,33 @@ struct EditorView: View {
     private var toolPanel: some View {
         ZStack(alignment: .bottomTrailing) {
             Color.black.opacity(0.18).ignoresSafeArea().onTapGesture { slide(false) }.accessibilityHidden(true)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        panelTitle("TOOLS")
-                        Spacer(minLength: 0)
-                        Button { slide(false) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Close")
-                    }
-                    panelRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }
-                    ForEach(Tool.list) { item in panelRow(item.title, item.icon) { openTool(item) } }
-                    panelRow("Cover", "photo.badge.plus") { showsCover = true }
-                }
-                .padding(.vertical, 8)
+            // Scrolls only where it is taller than the page, as below a message at the top of a small iPhone.
+            ViewThatFits(in: .vertical) {
+                toolNames
+                ScrollView { toolNames }
             }
-            .scrollBounceBehavior(.basedOnSize).quietButton().foregroundStyle(Color.ink)
-            .frame(width: 226).frame(maxHeight: 590).fixedSize(horizontal: false, vertical: true)
+            .quietButton().foregroundStyle(Color.ink)
+            .frame(width: textSize > .large ? 252 : 226) // the longest name in full
             .background { UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18).fill(Color.surface).stroke(Color.hairline, lineWidth: 0.75).shadow(color: .black.opacity(0.16), radius: 16, x: -4) }
             .padding(.bottom, 12)
             .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { slide(false) }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+    }
+
+    private var toolNames: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                panelTitle("TOOLS")
+                Spacer(minLength: 0)
+                Button { slide(false) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel("Close")
+            }
+            panelRow(Tool.ask.title, Tool.ask.icon) { openTool(.ask) }
+            ForEach(Tool.list) { item in panelRow(item.title, item.icon) { openTool(item) } }
+            panelRow("Cover", "photo.badge.plus") { showsCover = true }
+        }
+        .padding(.vertical, 8)
     }
 
     private func panelTitle(_ text: String) -> some View {

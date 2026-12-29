@@ -62,7 +62,7 @@ struct BatchStudio: View {
             Form { Group {
                 if jobs.isEmpty { options } else { queue }
             }.listRowBackground(Color.surface) }
-            .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
+            .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Multi export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Done") {
@@ -182,7 +182,7 @@ struct BatchStudio: View {
                     ForEach(urls, id: \.self) { url in
                         Button { preview = url } label: {
                             Label(url.lastPathComponent, systemImage: "play.circle")
-                        }.dims().disabled(task != nil)
+                        }.dims(icon: true).disabled(task != nil)
                     }
                 } else if active == id {
                     Text("Rendering · \(job.names.count) MP4")

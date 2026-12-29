@@ -248,7 +248,8 @@ struct HomeView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if selecting { manyButtons.floatingBar() }
-                else if !onMac { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
+                // Above the keyboard it would cover what a search found.
+                else if !onMac, !finding { WorkspaceBar(selection: $tab, busy: library.isWorking) { film() } }
             }
             .navigationDestination(isPresented: $showsCredits) { AcknowledgementsView() }
             .navigationDestination(for: UUID.self) { [opening] id in
@@ -686,26 +687,30 @@ struct HomeView: View {
     private var trendCard: some View { startCard("Templates", AppTool.templates.symbol, "Turn your photos and videos into a styled, moving story.", "Choose a template") { templates = TemplateChoice() } }
 
     /// One way to begin. The whole card is the button.
-    private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, _ act: @escaping () -> Void) -> some View {
+    /// One that is off keeps its `detail` readable, since that says why.
+    private func startCard(_ title: String, _ symbol: String, _ detail: String, _ action: String, off: Bool = false, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             VStack(alignment: .leading, spacing: 0) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(dark ? Color.brass : Color.onWalnut)
-                    .frame(width: 44, height: 44).background(dark ? .clear : Color.walnut, in: .circle)
-                    .overlay { if dark { Circle().strokeBorder(Color.brass, lineWidth: 1) } }.accessibilityHidden(true)
-                Text(title).font(onMac ? heading(20, dark: 18) : dark ? .title3.weight(.medium) : .display(.title3)).padding(.top, 16)
-                if !dark { Capsule().fill(Color.accentSoft).frame(width: 40, height: 2).padding(.top, 6).accessibilityHidden(true) }
+                Group {
+                    Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(dark ? Color.brass : Color.onWalnut)
+                        .frame(width: 44, height: 44).background(dark ? .clear : Color.walnut, in: .circle)
+                        .overlay { if dark { Circle().strokeBorder(Color.brass, lineWidth: 1) } }.accessibilityHidden(true)
+                    Text(title).font(onMac ? heading(20, dark: 18) : dark ? .title3.weight(.medium) : .display(.title3)).padding(.top, 16)
+                    if !dark { Capsule().fill(Color.accentSoft).frame(width: 40, height: 2).padding(.top, 6).accessibilityHidden(true) }
+                }
+                .opacity(off ? 0.4 : 1)
                 Text(detail).font(onMac ? .system(size: 14) : .subheadline).lineSpacing(3).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true).padding(.top, dark ? 8 : 12)
                 if dark {
                     Spacer(minLength: 16)
                     Text(action).font(onMac ? .system(size: 14, weight: .medium) : .subheadline.weight(.medium)).foregroundStyle(Color.onWalnut)
-                        .frame(maxWidth: .infinity, minHeight: 36).solid(.rect(cornerRadius: 8))
+                        .frame(maxWidth: .infinity, minHeight: 36).solid(.rect(cornerRadius: 8)).opacity(off ? 0.4 : 1)
                 }
             }
             .foregroundStyle(Color.ink).multilineTextAlignment(.leading)
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(HomeCard())
         }
-        .buttonStyle(SinkButton()).disabled(!canStart).opacity(library.isWorking ? 0.6 : 1)
+        .buttonStyle(SinkButton()).disabled(!canStart || off).opacity(library.isWorking ? 0.6 : 1)
     }
 
     private struct HomeCard: ViewModifier {
@@ -889,12 +894,12 @@ struct HomeView: View {
                 let layout = onMac ? AnyLayout(HStackLayout(alignment: .top, spacing: 20)) : AnyLayout(VStackLayout(spacing: 14))
                 layout {
                     startCard("Cut several videos", "scissors", "Pick up to 10. LineCut cuts them one after another.", "Choose videos") { add(.auto) }
-                    startCard("Export several cuts", "square.and.arrow.up.on.square", "Choose cuts to save or resize together.", "Choose cuts") { tab = .projects; selecting = true }
-                        .disabled(library.projects.isEmpty)
+                    startCard("Export several cuts", "square.and.arrow.up.on.square", library.projects.isEmpty ? "Once you have some cuts, save or resize them together here." : "Choose cuts to save or resize together.", "Choose cuts", off: library.projects.isEmpty) { tab = .projects; selecting = true }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if !textSize.isAccessibilitySize { progress }
-                if library.queue.isEmpty, library.newCuts == 0 { resting }
+                // The taller cards of the dark look leave no room for it on a small iPhone.
+                if library.queue.isEmpty, library.newCuts == 0, !(dark && shortPhone) { resting }
             }
             .padding(20).readable(1180)
         }
@@ -903,7 +908,8 @@ struct HomeView: View {
     /// What goes in the rest of the page, while there is nothing there yet.
     private var resting: some View {
         VStack(spacing: 8) {
-            Beaver(mood: .calm, height: onMac ? 110 : 90).padding(.bottom, 6)
+            // On a shorter iPhone it would push the words behind the tabs. The cards above are taller in the dark look.
+            if onMac || textSize <= .large && hasRoom(dark ? 910 : 840) { Beaver(mood: .calm, height: onMac ? 110 : 90).padding(.bottom, 6) }
             Text("Nothing being cut right now").font(.headline).foregroundStyle(Color.ink)
             Text("The videos you choose line up here, and you see how far each one is.").font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
         }

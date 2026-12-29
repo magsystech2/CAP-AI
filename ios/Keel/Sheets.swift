@@ -94,6 +94,7 @@ struct CaptionList: View {
                     Text(line(caption)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
                 }
             }
+            .listRowBackground(Color.frost)
         }
         .glassForm()
         .navigationTitle("Captions").navigationBarTitleDisplayMode(.inline)
@@ -121,6 +122,8 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("export4K") private var large = false
+    /// How tall everything on it is.
+    @State private var needs = 0.0
 
     var body: some View {
         ScrollView { VStack(spacing: 18) {
@@ -184,9 +187,12 @@ struct ExportSheet: View {
             }
         }
         .padding(24)
-        .frame(maxWidth: .infinity) }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { needs = $0 } }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .dimSheet()
+        // Half a screen, or as much more as it takes to show Done.
+        .presentationDetents(textSize.isAccessibilitySize ? [.large] : [!onMac && needs > halfPage ? .height(needs) : .medium, .large])
         .fitsMac(height: isDone ? 600 : 440)
         .onDisappear { if let subtitles { ProjectStore.removeExport(subtitles) } }
         .sensoryFeedback(trigger: model.export) { _, now in if case .done = now { .success } else { nil } }
@@ -230,7 +236,7 @@ struct ExportSheet: View {
             Spacer()
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.muted).accessibilityHidden(true)
         }
-        .padding(.horizontal, 14).padding(.vertical, textSize.isAccessibilitySize ? 10 : 0).frame(minHeight: 48).contentShape(.rect)
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 48).contentShape(.rect)
     }
 
     private func makeSubtitles() {

@@ -460,7 +460,8 @@ struct SurpriseView: View {
                     if maker.wide { picture.frame(maxHeight: .infinity).padding(.bottom, 210) }
                     // Its title sits at the very top, where the buttons would cover it.
                     else if maker.template == .photoDump { picture.clipShape(.rect(cornerRadius: 16)).frame(maxHeight: .infinity).padding(.top, 54).padding(.bottom, 268) }
-                    else { picture.ignoresSafeArea(edges: .top).frame(maxHeight: .infinity, alignment: .top) }
+                    // As tall as the whole screen, or a small iPhone would leave a black strip on both sides.
+                    else { picture.frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea(edges: .top) }
                 }
                 .accessibilityHidden(true)
                 // Keeps the title clear of a bright sky.
@@ -503,7 +504,7 @@ struct SurpriseView: View {
 
     private var controls: some View {
         VStack(spacing: 10) {
-            Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).frame(maxWidth: .infinity, alignment: .leading)
+            Text(facts).font(.subheadline).foregroundStyle(.white).shadow(color: .black, radius: 3).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             moods
             shapes
             saveButton

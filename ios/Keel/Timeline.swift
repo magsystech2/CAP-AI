@@ -308,8 +308,8 @@ struct FullPreview: View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
             PlayerLayer(player: model.player).ignoresSafeArea().contentShape(.rect).onTapGesture { model.toggle() }
-                .accessibilityLabel("Video preview").accessibilityAddTraits(.isButton)
-            Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(CircleIcon()).foregroundStyle(.white).padding(16)
+                .accessibilityElement().accessibilityLabel("Video preview").accessibilityAddTraits(.isButton).accessibilityAction { model.toggle() }
+            Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(CircleIcon()).accessibilityLabel("Close").foregroundStyle(.white).padding(16)
         }
         .background { if onMac { PageKeys(keys: model.playKeys + [KeyPress(key: KeyPress.escape) { dismiss() }]).accessibilityHidden(true) } }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)

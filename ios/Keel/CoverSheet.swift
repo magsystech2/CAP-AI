@@ -14,7 +14,10 @@ struct CoverSheet: View {
     @State private var problem: String?
     @State private var result: EditorModel.CoverResult?
     @State private var saving = false
+    /// What the bars and the keyboard leave of the page.
+    @State private var page = CGSize.zero
     @FocusState private var typing: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
     init(model: EditorModel) {
         self.model = model
@@ -26,11 +29,13 @@ struct CoverSheet: View {
             ScrollView {
                 VStack(spacing: 18) {
                     picture
-                    if source != nil { film }
+                    // The title is easier to place with the picture right above the keyboard.
+                    if source != nil, onMac || !typing { film }
                     titleTools
                 }
                 .padding(20)
             }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { page = $0 }
             .scrollDismissesKeyboard(.interactively)
             .backdrop()
             .safeAreaInset(edge: .bottom) { if !typing { actions } }
@@ -49,9 +54,18 @@ struct CoverSheet: View {
 
     // MARK: Picture
 
+    private var shape: Double { shown.map { Double($0.width) / Double($0.height) } ?? model.frame.width / model.frame.height }
+
+    /// Leaves the frames and the title in sight, on a small iPhone too.
+    private var height: Double {
+        guard page.height > 0 else { return 380 }
+        let most = onMac ? 380 : min(380, max(typing ? 130 : 200, page.height - (typing ? 142 : 270)))
+        return min(most, (page.width - 40) / shape)
+    }
+
     private var picture: some View {
         Color.clear
-            .aspectRatio(shown.map { Double($0.width) / Double($0.height) } ?? model.frame.width / model.frame.height, contentMode: .fit)
+            .aspectRatio(shape, contentMode: .fit)
             .overlay {
                 if let shown { Image(decorative: shown, scale: 1).resizable() }
                 else if let problem { Text(problem).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).padding() }
@@ -68,7 +82,7 @@ struct CoverSheet: View {
             }
             .clipShape(.rect(cornerRadius: 18))
             .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
-            .frame(height: 380)
+            .frame(height: height).animation(still ? nil : .snappy(duration: 0.25), value: height)
             .accessibilityElement().accessibilityLabel(cover.title.text.isEmpty ? "Cover preview" : "Cover preview with the title \(cover.title.text)").accessibilityAddTraits(.isImage)
     }
 

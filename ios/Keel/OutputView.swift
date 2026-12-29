@@ -58,7 +58,7 @@ struct OutputView: View {
                     options
                 }
             }.listRowBackground(Color.surface) }
-            .rowButtons().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
+            .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)
             .onDisappear {

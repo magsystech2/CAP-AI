@@ -5,11 +5,13 @@ import PhotosUI
 import SwiftUI
 
 /// The frame every tool sheet shares.
-struct ToolSheet<Content: View>: View {
+struct ToolSheet<Content: View, Next: View>: View {
     let title: String
     /// What just happened, in sight whichever section the tap was in.
     var message = ""
     @ViewBuilder let content: Content
+    /// What comes next, in sight however long the page is.
+    @ViewBuilder let next: Next
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closePanel) private var closePanel
     @Environment(\.docked) private var docked
@@ -19,6 +21,8 @@ struct ToolSheet<Content: View>: View {
             Form { Group { content }.listRowBackground(Color.frost) }.glassForm()
                 .toolPage(docked)
                 .messageBar(message)
+                // An empty view by itself would take the whole page.
+                .safeAreaInset(edge: .bottom) { if Next.self != EmptyView.self { next } }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { if !docked { DoneItem { if let closePanel { closePanel() } else { dismiss() } } } }
@@ -26,7 +30,21 @@ struct ToolSheet<Content: View>: View {
     }
 }
 
+extension ToolSheet where Next == EmptyView {
+    init(title: String, message: String = "", @ViewBuilder content: () -> Content) { self.init(title: title, message: message, content: content) { EmptyView() } }
+}
+
 extension View {
+    /// The same, said to VoiceOver too, and gone after a while.
+    func messageBar(_ message: Binding<String>) -> some View {
+        messageBar(message.wrappedValue).task(id: message.wrappedValue) {
+            guard !message.wrappedValue.isEmpty else { return }
+            AccessibilityNotification.Announcement(message.wrappedValue).post()
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { message.wrappedValue = "" }
+        }
+    }
+
     /// What just happened, above the bottom edge.
     func messageBar(_ message: String) -> some View {
         safeAreaInset(edge: .bottom) {
@@ -86,7 +104,7 @@ struct SceneSheet: View {
                         if adding { Spacer(); ProgressView() }
                     }
                 }
-                .dims().disabled(adding)
+                .dims(icon: true).disabled(adding)
                 if model.project.edits.scenes != nil {
                     Button("Put scenes back as filmed", systemImage: "arrow.counterclockwise") { model.change { $0.scenes = nil } }
                 }
@@ -165,7 +183,7 @@ struct BriefSheet: View {
             }
             Section {
                 LinesField(name: "Points you must keep, one per line", text: $draft, lines: 3...10)
-                Button("Save") { unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
+                Button("Save") { endTyping(); unsaid = []; model.update { $0.brief = draft.trimmingCharacters(in: .whitespacesAndNewlines) } }
                     .dims().disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == model.project.brief)
             } footer: { Text("LineCut looks for each point in your cut. It asks you to check one when a number, a day or a “not” is different, and can put a missing one back.").foregroundStyle(Color.muted) }
         }
@@ -309,12 +327,11 @@ struct OverlaySheet: View {
             else {
                 Section {
                     Button("Add text", systemImage: "textformat") { model.addText() }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
-                            ForEach(stickers, id: \.self) { face in
-                                Button { model.add(.sticker, face, size: 0.2) } label: { Text(face).font(.title).frame(minWidth: 48, minHeight: 48).contentShape(.rect) }
-                                    .accessibilityLabel("Add \(face) sticker")
-                            }
+                    // All eight at once. In one row the last ones were out of sight.
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
+                        ForEach(stickers, id: \.self) { face in
+                            Button { model.add(.sticker, face, size: 0.2) } label: { Text(face).font(.title).frame(maxWidth: .infinity, minHeight: 48).contentShape(.rect) }
+                                .accessibilityLabel("Add \(face) sticker")
                         }
                     }
                     .quietButton()
@@ -439,7 +456,7 @@ struct SoundSheet: View {
             Section {
                 NavigationLink { MusicList(model: model) } label: { Label("Music", systemImage: "music.note") }.dims().disabled(recorder != nil)
                 NavigationLink { EffectList(model: model) } label: { Label("Sound effects", systemImage: "waveform") }.dims().disabled(recorder != nil)
-                Button("Add music from Files", systemImage: "folder") { choosing = true }.dims().disabled(recorder != nil)
+                Button("Add music from Files", systemImage: "folder") { choosing = true }.dims(icon: true).disabled(recorder != nil)
                 Button(recorder == nil ? "Record a voiceover" : "Stop recording", systemImage: recorder == nil ? "mic" : "stop.circle.fill") {
                     if recorder == nil { Task { await record() } } else { finish() }
                 }
@@ -648,7 +665,7 @@ struct LayoutSheet: View {
                         let on = finish.shape == shape
                         Button { model.update { $0.finish.shape = shape } } label: {
                             VStack(spacing: 8) {
-                                preview(shape, whole: finish.whole).frame(height: 72)
+                                preview(shape, whole: finish.whole).frame(height: 72).padding(.horizontal, 8)
                                 Text(shape.rawValue).font(.footnote.weight(.medium)).foregroundStyle(on ? Color.brass : Color.ink)
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -841,7 +858,7 @@ struct StudioSheet: View {
                         message = ""
                     }
                 }
-            }.dims().disabled(busy)
+            }.dims(icon: true).disabled(busy)
             if !proposal.isEmpty {
                 ForEach(proposal, id: \.rawValue) { action in
                     Button { proposal.removeAll { $0 == action } } label: {
@@ -905,6 +922,7 @@ struct StudioSheet: View {
     }
 
     private func apply(_ actions: [StudioAction]) {
+        endTyping()
         model.update { project in
             for action in actions { action.apply(to: &project) }
         }

@@ -211,7 +211,7 @@ struct AllToolsView<Field: View>: View {
         let act: () -> Void
         var body: some View {
             Button(action: act) {
-                HStack(spacing: 12) {
+                HStack(spacing: onMac ? 12 : 10) {
                     Image(systemName: symbol).font(onMac ? .system(size: 18) : .body).foregroundStyle(Color.ink).frame(minWidth: 26, maxWidth: onMac ? 26 : nil).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).font(onMac ? .system(size: 15, weight: .medium) : .subheadline.weight(.medium)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6)
@@ -219,7 +219,7 @@ struct AllToolsView<Field: View>: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 14).padding(.vertical, onMac ? 12 : 6).frame(maxWidth: .infinity, minHeight: onMac && !detail.isEmpty ? 64 : 50, maxHeight: .infinity)
+                .padding(.leading, onMac ? 14 : 12).padding(.trailing, onMac ? 14 : 8).padding(.vertical, onMac ? 12 : 6).frame(maxWidth: .infinity, minHeight: onMac && !detail.isEmpty ? 64 : 50, maxHeight: .infinity)
                 .plate(.surface, 10, lit: .chosen)
                 .shadow(color: .black.opacity(0.05), radius: 1, y: 1).contentShape(.rect)
             }
@@ -292,7 +292,7 @@ struct ToolVideoSheet: View {
     private var videos: some View {
         List { Group {
             Section {
-                Button { run(nil) } label: { Label("New video", systemImage: "plus.circle.fill").font(.headline).frame(minHeight: 44) }.disabled(library.isWorking)
+                Button { run(nil) } label: { Label("New video", systemImage: "plus.circle.fill").font(.headline).frame(minHeight: 44) }.dims(icon: true).disabled(library.isWorking)
             } footer: { Text(tool.detail).foregroundStyle(Color.muted) }
             Section {
                 ForEach(library.projects) { project in
@@ -300,7 +300,7 @@ struct ToolVideoSheet: View {
                 }
             } header: { Text("Your projects").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
-        .scrollContentBackground(.hidden).tint(Color.brass)
+        .closeToTitle().scrollContentBackground(.hidden).tint(Color.brass)
     }
 
     private func row(_ project: Project) -> some View {
