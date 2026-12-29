@@ -93,11 +93,9 @@ struct LayerTools: View {
     private func addTitle() {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, start < model.cutLength else { return }
         endTyping()
-        let time = model.plan.source(at: start)
-        model.update { p in
-            let title = card.make(text, at: time, face: p.look.face)
-            p.overlays.append(title)
-        }
+        let title = card.make(text, at: model.plan.source(at: start), face: model.project.look.face)
+        model.update { $0.overlays.append(title) }
+        model.show(title.id)
         text = ""
         note = "Title added. Adjust it in Text and stickers."
     }

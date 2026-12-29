@@ -397,7 +397,7 @@ struct OverlaySheet: View {
                 pick("Color", overlay.color) { color in set(overlay.id, "tint") { $0.color = color } }
                 pick("Background", overlay.back) { back in set(overlay.id, "back") { $0.back = back } }
             }
-            pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion } }
+            pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion }; model.show(overlay.id) }
             Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.5 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
             Dial(title: "Position", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))% up") { y in set(overlay.id, "height") { $0.y = 1 - y } }
         } footer: { Text("Drag on the preview to move it.").foregroundStyle(Color.muted) }

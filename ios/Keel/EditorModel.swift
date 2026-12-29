@@ -499,15 +499,28 @@ final class EditorModel {
     func open(_ overlay: Overlay) {
         pause()
         placing = overlay.id
-        var to = cutTime
-        if let span = project.shown(overlay, in: plan), to < span.start - 0.001 || to >= span.end {
-            let arrived = switch overlay.motion { case .none: 0.0; case .words: span.length * 0.6; default: min(0.5, span.length / 2) }
-            to = span.start + arrived
-        }
+        let to = bestTime(for: overlay)
         if !showsCut {
             showsCut = true
             rebuild(from: plan.source(at: to))
         } else if to != cutTime { seek(to) }
+    }
+
+    /// Where the playhead shows it. One that fades or pops in is hardly there on its first frames.
+    private func bestTime(for overlay: Overlay) -> Double {
+        guard let span = project.shown(overlay, in: plan) else { return cutTime }
+        let arrived = switch overlay.motion { case .none: 0.0; case .words: span.length * 0.6; default: min(0.5, span.length / 2) }
+        return cutTime < span.start + arrived - 0.001 || cutTime >= span.end ? span.start + arrived : cutTime
+    }
+
+    /// Right after a change, so the preview shows what it did.
+    func show(_ id: Overlay.ID) {
+        guard let overlay = project.overlays.first(where: { $0.id == id }) else { return }
+        let to = bestTime(for: overlay)
+        guard !showsCut || to != cutTime else { return }
+        pause()
+        showsCut = true
+        rebuild(from: plan.source(at: to), wait: true)
     }
 
     /// The one on top at a point of the picture, as shares of its width and height. Words that fill the picture leave the point to playing.
