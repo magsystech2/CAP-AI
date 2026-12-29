@@ -21,12 +21,9 @@ struct CaptionSheet: View {
                 } footer: { Text("Pop lights up each word as it is said.").foregroundStyle(Color.muted) }
                 if model.project.look.style != .off {
                     Section {
-                        Picker("Animation", selection: Binding(get: { model.project.look.motion }, set: { motion in
+                        MotionPicker(title: "Animation", now: model.project.look.motion, choices: Motion.simple) { motion in
                             model.update { $0.look.motion = motion }
-                        })) {
-                            ForEach([Motion.none, .fade, .pop, .rise], id: \.self) { motion in
-                                Text(motion.rawValue.capitalized).tag(motion)
-                            }
+                            model.showCaption()
                         }
                         choice("Position", \.place) { $0.rawValue.capitalized }
                         choice("Size", \.size) { $0.rawValue.capitalized }

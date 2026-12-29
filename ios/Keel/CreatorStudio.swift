@@ -109,8 +109,10 @@ enum CreatorDefaults {
         let store = UserDefaults.standard
         guard let id = store.string(forKey: chosen), let data = store.data(forKey: kits),
               let kit = read(data).first(where: { $0.id.uuidString == id }) else { return }
+        let plain = project
         kit.apply(to: &project)
         try attachLogo(kit, project: &project, folder: folder)
+        project.setApart(since: plain)
     }
 }
 

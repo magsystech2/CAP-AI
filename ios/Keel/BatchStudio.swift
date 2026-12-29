@@ -50,6 +50,8 @@ struct BatchStudio: View {
                 copy.finish.saturation = first.finish.saturation
                 copy.finish.warmth = first.finish.warmth
             }
+            // In another shape, or with other captions, the titles make room as they do in the editor.
+            copy.setApart(since: source)
             return BatchOutput(project: copy, position: index + 1, split: split)
         }
     }

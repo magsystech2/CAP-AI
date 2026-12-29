@@ -272,24 +272,6 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     for overlay in wide.overlays { #expect(overlay.y - overlay.size / 2 > 0 && overlay.y + overlay.size / 2 < 1) }
 }
 
-@Test func newWordsGoBelowTheOnesOnScreen() {
-    let size = CGSize(width: 202, height: 360)
-    let first = Overlay(kind: .text, text: "Your text", size: 0.09, start: 0), next = Overlay(kind: .text, text: "Your text", size: 0.09, start: 1)
-    #expect(CaptionPainter.place(for: next, among: [], in: size) == next.y)
-    // A line is 1.2 times its size, and three lines need more room than one.
-    let below = CaptionPainter.place(for: next, among: [first], in: size)
-    var tall = first
-    tall.text = "one\ntwo\nthree"
-    #expect(below - first.y > 0.09 * 202 / 360 * 1.2)
-    #expect(CaptionPainter.place(for: next, among: [tall], in: size) > below)
-    // Beside it, or with no room left, it stays.
-    var aside = first
-    aside.x = 0.1
-    #expect(CaptionPainter.place(for: next, among: [aside], in: size) == next.y)
-    let full = stride(from: 0.05, through: 0.95, by: 0.05).map { y in var it = first; it.y = y; return it }
-    #expect(CaptionPainter.place(for: next, among: full, in: size) == next.y)
-}
-
 /// Where the letters are, or the box round them, as shares of the picture from its top left.
 private func ink(_ overlay: Overlay, _ size: CGSize) throws -> CGRect {
     var bare = overlay

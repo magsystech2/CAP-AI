@@ -183,18 +183,21 @@ private func said(_ p: Project) -> String { p.take.line(p.edits) }
     }
 
     @Test func textStaysInTheVideoAndApart() {
-        let size = CGSize(width: 203, height: 360)
         var p = project(Take.silent(20))
         p.overlays = [Overlay(kind: .text, text: "Title", size: 0.09, start: 0), Overlay(kind: .text, text: "Second", size: 0.09, start: 4),
                       Overlay(kind: .text, text: "Last", size: 0.09, start: 16)]
         let height = p.overlays[0].y
         #expect(p.overlays.allSatisfy { $0.y == height })
-        p.trim(to: .start, at: 8, in: size)
+        var before = p
+        p.trim(to: .start, at: 8)
+        p.setApart(since: before)
         let shown = p.overlays.map { p.shown($0, in: p.plan)! }
         #expect(shown[0].start == 0 && shown[1].start == 0 && near(shown[2].start, 8))
         #expect(p.overlays[0].y != p.overlays[1].y && p.overlays[2].y == height)
         // What stood after the new end stands before it now, for as long as it did.
-        p.trim(to: .end, at: 14, in: size)
+        before = p
+        p.trim(to: .end, at: 14)
+        p.setApart(since: before)
         let last = p.shown(p.overlays[2], in: p.plan)!
         #expect(near(last.end, p.plan.length) && near(last.length, p.overlays[2].length))
     }

@@ -117,11 +117,10 @@ struct LayerTools: View {
                 TextField("Title", text: $text, prompt: Text("Title").foregroundStyle(Color.muted))
                     .focused($typing).submitLabel(.done).onSubmit(addTitle)
                 Button("Add title", action: addTitle).id("add").dims().disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || start >= model.cutLength)
-                Picker("Caption animation", selection: Binding(get: { model.project.look.motion }, set: { value in
-                    model.update { $0.look.motion = value }
-                })) {
-                    ForEach(Motion.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
+                MotionPicker(title: "Caption animation", now: model.project.look.motion, choices: Motion.simple) { motion in
+                    model.update { $0.look.motion = motion }
+                    model.showCaption()
+                }.dims().disabled(model.project.look.style == .off)
                 Button("Use compact block captions") { model.update { $0.tidyCaptions() } }
                 Button("Highlight each spoken word") { model.update { $0.look.style = .pop; $0.look.perLine = 3 } }
             } header: { Text("Motion titles").foregroundStyle(Color.muted) }

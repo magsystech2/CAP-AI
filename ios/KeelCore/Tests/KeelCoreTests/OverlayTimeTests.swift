@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import Testing
 @testable import KeelCore
@@ -48,6 +49,21 @@ private func span(_ p: Project) -> Span? { p.shown(p.overlays[0], in: p.plan) }
     #expect(near(span(p)!.length, 0.5))
 }
 
+@Test func whatStaysToTheEndIsInTheVeryLastPicture() {
+    let frame = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 360, height: 640))
+    func seen(_ p: Project, at time: Double) -> Bool {
+        CaptionPainter(p, plan: p.plan, folder: .temporaryDirectory).paint(frame, at: time, size: frame.extent.size) !== frame
+    }
+    // Added with the playhead at the end, where the video stopped playing: the last seconds are its own, and it shows while it's typed.
+    var (p, id) = titled(at: 7)
+    #expect(near(p.plan.length, 10) && seen(p, at: 10) && seen(p, at: 10.03) && !seen(p, at: 6.9))
+    p.time(id, whole: true)
+    #expect(seen(p, at: 0) && seen(p, at: 10))
+    // One that is over before the end stays away.
+    let (early, _) = titled(at: 4)
+    #expect(seen(early, at: 5) && !seen(early, at: 7.1) && !seen(early, at: 10))
+}
+
 @Test func aHairAfterTheBeginningIsTheBeginning() {
     var (p, id) = titled()
     p.time(id, start: 0.04)
@@ -86,23 +102,26 @@ private func span(_ p: Project) -> Span? { p.shown(p.overlays[0], in: p.plan) }
 }
 
 @Test func aNewTimeMovesTextClearOfWordsItDidNotMeetBefore() {
-    let picture = CGSize(width: 202, height: 360)
     var (p, id) = titled(at: 0)
+    func timed(_ p: Project, _ id: UUID, start: Double? = nil, length: Double? = nil, whole: Bool? = nil) -> Project {
+        var next = p
+        next.time(id, start: start, length: length, whole: whole)
+        next.setApart(since: p)
+        return next
+    }
     let later = Overlay(kind: .text, text: "Later", size: 0.09, start: 6)
     p.overlays.append(later)
     let place = later.y
     // They never show together, so both stand in the same place.
-    p.time(id, length: 2, in: picture)
+    p = timed(p, id, length: 2)
     #expect(p.overlays.map(\.y) == [place, place])
     // For the whole video, or starting earlier, it meets the other one and goes below it. The other one stays.
-    var whole = p, early = p
-    whole.time(later.id, whole: true, in: picture)
-    early.time(later.id, start: 1, in: picture)
+    let whole = timed(p, later.id, whole: true), early = timed(p, later.id, start: 1)
     #expect(whole.overlays[0].y == place && whole.overlays[1].y > place + 0.04)
     #expect(early.overlays[1].y == whole.overlays[1].y)
     // Someone put these two on top of each other: they stay there.
     p.time(later.id, start: 1)
     let chosen = p
-    p.time(later.id, whole: true, in: picture)
+    p = timed(p, later.id, whole: true)
     #expect(p.overlays.map(\.y) == chosen.overlays.map(\.y))
 }

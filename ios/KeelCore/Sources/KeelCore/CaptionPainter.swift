@@ -17,6 +17,11 @@ public struct CaptionLook: Codable, Equatable, Sendable {
     public var face = Face.clean
     public init() {}
 
+    /// How tall the letters are, as a share of the picture's short side.
+    var share: Double { size == .small ? 0.055 : size == .medium ? 0.07 : 0.088 }
+    /// The middle of the captions, as a share from the top. At the bottom it's clear of the words that TikTok, Reels and Shorts write there.
+    var middle: Double { place == .top ? 0.18 : place == .middle ? 0.5 : 0.73 }
+
     public enum Accent: String, Codable, CaseIterable, Identifiable, Sendable {
         case gold, green, pink, blue
         public var id: Self { self }
@@ -40,7 +45,10 @@ public struct CaptionLook: Codable, Equatable, Sendable {
 
 /// Draws captions, text and stickers onto frames. Preview and export share it, so they always match.
 public final class CaptionPainter: @unchecked Sendable {
-    struct Layer { var overlay: Overlay; var start: Double; var end: Double }
+    /// Captions that show for less than this come in without their animation.
+    public static let shortest = 0.45
+    /// The last ones stay to the end. They are also in the very last picture, where the playhead rests after playing it all.
+    struct Layer { var overlay: Overlay; var start: Double; var end: Double; var last: Bool }
     let captions: [Caption]
     let look: CaptionLook
     let layers: [Layer]
@@ -51,7 +59,7 @@ public final class CaptionPainter: @unchecked Sendable {
     public init(_ project: Project, plan: CutPlan, folder: URL) {
         look = project.look
         captions = look.style == .off ? [] : project.captions(plan)
-        layers = project.overlays.compactMap { overlay in project.shown(overlay, in: plan).map { Layer(overlay: overlay, start: $0.start, end: $0.end) } }
+        layers = project.overlays.compactMap { overlay in project.shown(overlay, in: plan).map { Layer(overlay: overlay, start: $0.start, end: $0.end, last: plan.shows($0, at: plan.length)) } }
         self.folder = folder
     }
 
@@ -61,16 +69,15 @@ public final class CaptionPainter: @unchecked Sendable {
 
     func paint(_ frame: CIImage, at time: Double, size: CGSize) -> CIImage {
         var out = frame
-        for layer in layers where time >= layer.start - 0.001 && time < layer.end {
+        for layer in layers where time >= layer.start - 0.001 && (time < layer.end || layer.last) {
             let overlay = layer.overlay
             if overlay.kind == .text, overlay.back == .photo || overlay.motion == .words {
-                // The words share the first part of the time, so there is time left to read them all.
-                let count = overlay.text.split(whereSeparator: \.isWhitespace).count, each = min(0.35, (layer.end - layer.start) * 0.55 / Double(max(1, count)))
+                let (count, each) = overlay.pace(layer.end - layer.start)
                 let place = (time - layer.start) / max(0.01, each), number = overlay.motion == .words ? min(count, Int(place) + 1) : count
                 guard number > 0, let now = image(overlay, words: number, size: size) else { continue }
                 // The very first word is there from the first frame, which is also the cover people see.
                 let fresh = overlay.motion == .words && number == Int(place) + 1 && (number > 1 || layer.start > 0) ? min(1, (place - Double(number - 1)) * each / 0.12) : 1
-                let off = min(1, (layer.end - time) / 0.3)
+                let off = min(1, (layer.end - time) / Motion.quick(layer.end - layer.start))
                 var words = Self.clear(now, fresh)
                 if number > 1, fresh < 1, let old = image(overlay, words: number - 1, size: size) { words = words.composited(over: old) }
                 if overlay.back == .photo {
@@ -96,7 +103,7 @@ public final class CaptionPainter: @unchecked Sendable {
     private static func move(_ image: CIImage, motion: Motion, start: Double, end: Double, at time: Double, size: CGSize) -> CIImage {
         guard motion != .none else { return image }
         func ease(_ share: Double) -> Double { let x = min(1, max(0, share)); return 1 - (1 - x) * (1 - x) }
-        let quick = min(0.3, (end - start) / 3)
+        let quick = Motion.quick(end - start)
         let on = ease((time - start + 0.02) / quick), off = ease((end - time) / quick)
         var out = image
         let x = image.extent.midX, y = image.extent.midY
@@ -127,7 +134,7 @@ public final class CaptionPainter: @unchecked Sendable {
         let caption = captions[index]
         let word = look.style == .pop ? max(0, caption.parts.lastIndex { time >= $0.start - 0.001 } ?? 0) : 0
         let image = cached("caption \(index) \(word)") { draw(caption, word: word, size: size) }
-        guard let image, look.motion != .none, caption.end - caption.start >= 0.45 else { return image }
+        guard let image, look.motion != .none, caption.end - caption.start >= Self.shortest else { return image }
         return Self.move(image, motion: look.motion, start: caption.start, end: caption.end, at: time, size: size)
     }
 
@@ -135,29 +142,28 @@ public final class CaptionPainter: @unchecked Sendable {
         image(overlay, words: nil, size: size)
     }
 
-    /// How tall some text or a sticker gets in a picture of this size, with the room round it.
-    public static func height(of overlay: Overlay, in size: CGSize) -> Double {
-        if overlay.kind == .photo { return overlay.size * min(size.width, size.height) }
-        return Double(CaptionPainter().image(overlay, size: size)?.extent.height ?? 0)
+    /// The room some text, a sticker or a photo takes in a picture of this size, from the top left. Only measured, so it can be asked for all the time.
+    public static func room(of overlay: Overlay, in size: CGSize) -> CGRect {
+        let box = CaptionPainter().box(overlay, in: size)
+        return CGRect(x: overlay.x * size.width - box.width / 2, y: overlay.y * size.height - box.height / 2, width: box.width, height: box.height)
+    }
+
+    /// The room something takes in a picture of this size, with what stands round its letters. Only measured, not drawn.
+    func box(_ overlay: Overlay, in size: CGSize) -> CGSize {
+        let points = overlay.size * min(size.width, size.height)
+        if overlay.kind == .photo { return CGSize(width: points, height: points) }
+        if overlay.kind == .text, overlay.back == .photo { return image(overlay, size: size)?.extent.size ?? .zero }
+        return overlay.text.isEmpty ? .zero : Self.lines(Self.text(overlay, points), points: points, widest: size.width * 0.9).box
+    }
+    func box(_ caption: Caption, in size: CGSize) -> CGSize {
+        let points = min(size.width, size.height) * look.share
+        return Self.lines(text(caption, word: 0, points), points: points, widest: size.width * 0.78).box
     }
 
     /// Where text, a sticker or a photo stands in a picture of this size, from the top left, with the room round it.
     public static func frame(of overlay: Overlay, in size: CGSize, folder: URL) -> CGRect? {
         guard let box = CaptionPainter(folder: folder).image(overlay, size: size)?.extent else { return nil }
         return CGRect(x: box.minX, y: size.height - box.maxY, width: box.width, height: box.height)
-    }
-
-    /// How far down new text or a sticker goes so it doesn't cover what is on screen: below it while there is room, else where it was.
-    public static func place(for new: Overlay, among others: [Overlay], in size: CGSize) -> Double {
-        func half(_ overlay: Overlay) -> Double { height(of: overlay, in: size) / size.height / 2 }
-        let own = half(new)
-        var y = new.y
-        for other in others.filter({ abs($0.x - new.x) < 0.3 }).sorted(by: { $0.y < $1.y }) {
-            // The room round them may overlap, the words don't.
-            let apart = (half(other) + own) * 0.8
-            if abs(other.y - y) < apart { y = other.y + apart }
-        }
-        return y + own <= 1 ? y : new.y
     }
 
     /// With a number, only that many words are drawn, each in its final place.
@@ -173,12 +179,15 @@ public final class CaptionPainter: @unchecked Sendable {
             }
             if overlay.back == .photo, overlay.kind == .text { return Self.letters(overlay, words: words, size: size) }
             let points = overlay.size * short
-            let line = NSMutableAttributedString(string: overlay.text, attributes: [
-                NSAttributedString.Key(kCTFontAttributeName as String): Self.font(points, overlay.face),
-                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(srgbRed: overlay.color.rgb.0, green: overlay.color.rgb.1, blue: overlay.color.rgb.2, alpha: 1),
-            ])
-            return Self.render(line, points: points, back: overlay.kind == .sticker ? .shadow : overlay.back, widest: size.width * 0.9, middle: middle, shown: words.flatMap { Self.end(of: $0, in: overlay.text) })
+            return Self.render(Self.text(overlay, points), points: points, back: overlay.kind == .sticker ? .shadow : overlay.back, widest: size.width * 0.9, middle: middle, shown: words.flatMap { Self.end(of: $0, in: overlay.text) })
         }
+    }
+
+    private static func text(_ overlay: Overlay, _ points: Double) -> NSMutableAttributedString {
+        NSMutableAttributedString(string: overlay.text, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font(points, overlay.face),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(srgbRed: overlay.color.rgb.0, green: overlay.color.rgb.1, blue: overlay.color.rgb.2, alpha: 1),
+        ])
     }
 
     /// Every typeface is looked up once and then copied to size. On the Mac each lookup waits for a system service, which once left one unanswered.
@@ -191,9 +200,13 @@ public final class CaptionPainter: @unchecked Sendable {
         return CTFontCreateCopyWithAttributes(found, points * (face == .poster ? 1.1 : face == .script ? 1.15 : 1), nil, nil)
     }
 
-    private func draw(_ caption: Caption, word: Int, size: CGSize) -> CIImage? {
-        let short = min(size.width, size.height)
-        let points = short * (look.size == .small ? 0.055 : look.size == .medium ? 0.07 : 0.088)
+    func draw(_ caption: Caption, word: Int, size: CGSize) -> CIImage? {
+        let points = min(size.width, size.height) * look.share
+        // Clear of the buttons that TikTok, Reels and Shorts draw down the right side.
+        return Self.render(text(caption, word: word, points), points: points, back: look.style == .block ? .dark : .shadow, widest: size.width * 0.78, middle: CGPoint(x: size.width / 2, y: size.height * (1 - look.middle)))
+    }
+
+    private func text(_ caption: Caption, word: Int, _ points: Double) -> NSMutableAttributedString {
         let base = Self.font(points, look.face), rgb = look.accent.rgb
         let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), gold = CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
         let text = NSMutableAttributedString()
@@ -203,29 +216,14 @@ public final class CaptionPainter: @unchecked Sendable {
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): look.style == .pop && index == word ? gold : white,
             ]))
         }
-        // Clear of the buttons that TikTok, Reels and Shorts draw down the right side.
-        let middle = size.height * (look.place == .top ? 0.82 : look.place == .middle ? 0.5 : 0.27)
-        return Self.render(text, points: points, back: look.style == .block ? .dark : .shadow, widest: size.width * 0.78, middle: CGPoint(x: size.width / 2, y: middle))
+        return text
     }
 
     private static func render(_ text: NSMutableAttributedString, points: Double, back: Back, widest: Double, middle: CGPoint, shown: Int? = nil) -> CIImage? {
         guard text.length > 0 else { return nil }
         let shown = NSRange(location: 0, length: min(text.length, shown ?? text.length)), hidden = NSRange(location: shown.length, length: text.length - shown.length)
         if hidden.length > 0 { text.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: CGColor(gray: 0, alpha: 0), range: hidden) }
-        var align = CTTextAlignment.center
-        let paragraph = withUnsafePointer(to: &align) {
-            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: $0)], 1)
-        }
-        text.addAttribute(NSAttributedString.Key(kCTParagraphStyleAttributeName as String), value: paragraph, range: NSRange(location: 0, length: text.length))
-
-        let setter = CTFramesetterCreateWithAttributedString(text)
-        let fit = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, CGSize(width: widest, height: 10000), nil)
-        let pad = points * 0.45
-        let area = CGRect(x: pad, y: pad, width: ceil(fit.width), height: ceil(fit.height))
-        let frame = CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: area, transform: nil), nil)
-        // A script "j" swings out past its own room. The picture grows on both sides for it, so the words stay where they were.
-        let spill = max(0, (reach(frame) + points * 0.25 - area.width / 2 - pad).rounded(.up))
-        let box = CGSize(width: area.width + (pad + spill) * 2, height: area.height + pad * 2)
+        let lines = lines(text, points: points, widest: widest), (frame, area, box, pad) = (lines.frame, lines.area, lines.box, lines.area.minX)
         guard let context = CGContext(data: nil, width: Int(box.width), height: Int(box.height), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         if back == .dark || back == .light {
@@ -236,7 +234,7 @@ public final class CaptionPainter: @unchecked Sendable {
         } else if back == .shadow {
             context.setShadow(offset: CGSize(width: 0, height: -points * 0.03), blur: points * 0.22, color: CGColor(gray: 0, alpha: 0.95))
         }
-        context.translateBy(x: spill, y: 0)
+        context.translateBy(x: lines.spill, y: 0)
         if back == .outline {
             // The same letters drawn fat and black, then the real ones on top.
             let edge = NSMutableAttributedString(attributedString: text), all = shown
@@ -251,6 +249,23 @@ public final class CaptionPainter: @unchecked Sendable {
         guard let image = context.makeImage() else { return nil }
         return CIImage(cgImage: image).transformed(by: CGAffineTransform(
             translationX: (middle.x - box.width / 2).rounded(), y: (middle.y - box.height / 2).rounded()))
+    }
+
+    /// Text broken into lines, centered, and the room they need with what stands round the letters.
+    private static func lines(_ text: NSMutableAttributedString, points: Double, widest: Double) -> (frame: CTFrame, area: CGRect, spill: Double, box: CGSize) {
+        var align = CTTextAlignment.center
+        let paragraph = withUnsafePointer(to: &align) {
+            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: $0)], 1)
+        }
+        text.addAttribute(NSAttributedString.Key(kCTParagraphStyleAttributeName as String), value: paragraph, range: NSRange(location: 0, length: text.length))
+        let setter = CTFramesetterCreateWithAttributedString(text)
+        let fit = CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(), nil, CGSize(width: widest, height: 10000), nil)
+        let pad = points * 0.45
+        let area = CGRect(x: pad, y: pad, width: ceil(fit.width), height: ceil(fit.height))
+        let frame = CTFramesetterCreateFrame(setter, CFRange(), CGPath(rect: area, transform: nil), nil)
+        // A script "j" swings out past its own room. The picture grows on both sides for it, so the words stay where they were.
+        let spill = max(0, (reach(frame) + points * 0.25 - area.width / 2 - pad).rounded(.up))
+        return (frame, area, spill, CGSize(width: area.width + (pad + spill) * 2, height: area.height + pad * 2))
     }
 
     /// How far the letters go from the middle of their line, on the side they go furthest.

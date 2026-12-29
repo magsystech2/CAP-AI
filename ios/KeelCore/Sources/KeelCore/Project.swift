@@ -79,6 +79,33 @@ public enum Motion: String, Codable, CaseIterable, Identifiable, Sendable {
     /// One word after another.
     case words
     public var id: Self { self }
+
+    /// How long something that shows for this long takes to come in, and to go.
+    static func quick(_ length: Double) -> Double { min(0.3, length / 3) }
+    /// The seconds until it has come in and settled.
+    public func arrival(_ length: Double) -> Double { self == .none ? 0 : Self.quick(length) + 0.12 }
+}
+
+extension Span {
+    /// The part to play to see something come in that shows for this long: until a moment after it has settled, and before it goes again.
+    public func entrance(_ arrival: Double) -> Span {
+        Span(start, start + max(arrival, min(arrival + 0.4, length - Motion.quick(length) - 0.05)))
+    }
+}
+
+extension Overlay {
+    /// Words that come one after another share the first part of the time, so there is time left to read them all.
+    func pace(_ length: Double) -> (count: Int, each: Double) {
+        let count = text.split(whereSeparator: \.isWhitespace).count
+        return (count, min(0.35, length * 0.55 / Double(max(1, count))))
+    }
+
+    /// The seconds until all of it is there, when it shows for this long. Letters filled with the video only know words.
+    public func arrival(_ length: Double) -> Double {
+        guard kind == .text else { return motion.arrival(length) }
+        if motion == .words { let (count, each) = pace(length); return Double(count) * each }
+        return back == .photo ? 0 : motion.arrival(length)
+    }
 }
 
 public struct Sound: Codable, Identifiable, Equatable, Sendable {
@@ -534,6 +561,11 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+extension CutPlan {
+    /// Whether something with this time is in the picture now. What stays to the end is still there in the very last picture.
+    public func shows(_ span: Span, at time: Double) -> Bool { time >= span.start - 0.001 && (time < span.end || span.end >= length - 0.05) }
+}
+
 extension Project {
     /// When an overlay shows in the cut. Nothing when the clip it belongs to is gone.
     public func shown(_ overlay: Overlay, in plan: CutPlan) -> Span? {
@@ -559,24 +591,14 @@ extension Project {
 
     /// Gives an overlay another time in the cut, in the seconds it plays: a new start, a new end, a new length, or the whole video.
     /// One that stayed with its clip has a time of its own from then on. After the whole video it gets back the time it had before.
-    /// With the picture's size, it moves clear of words it didn't meet before. Where someone put two on top of each other, they stay.
-    public mutating func time(_ id: UUID, start: Double? = nil, end: Double? = nil, length: Double? = nil, whole: Bool? = nil, in picture: CGSize? = nil) {
+    public mutating func time(_ id: UUID, start: Double? = nil, end: Double? = nil, length: Double? = nil, whole: Bool? = nil) {
         guard let at = overlays.firstIndex(where: { $0.id == id }) else { return }
-        let plan = plan, now = shown(overlays[at], in: plan), met = Set(company(of: id, in: plan).map(\.id))
+        let plan = plan, now = shown(overlays[at], in: plan)
         if overlays[at].hold == .clip, let now { (overlays[at].start, overlays[at].length, overlays[at].delay) = (plan.source(at: now.start), now.length, nil) }
         overlays[at].hold = whole == true ? .all : nil
         // A hair after the beginning would leave it out of the very first picture.
         if let start { overlays[at].start = plan.source(at: start < 0.1 ? 0 : start) }
         if let end, let now { overlays[at].length = max(0.5, end - now.start) }
         if let length { overlays[at].length = max(0.5, length) }
-        guard let picture else { return }
-        let there = company(of: id, in: plan)
-        if there.contains(where: { !met.contains($0.id) }) { overlays[at].y = CaptionPainter.place(for: overlays[at], among: there, in: picture) }
-    }
-
-    /// The text, stickers and photos that show at some moment together with this one.
-    func company(of id: UUID, in plan: CutPlan) -> [Overlay] {
-        guard let own = overlays.first(where: { $0.id == id }).flatMap({ shown($0, in: plan) }) else { return [] }
-        return overlays.filter { other in other.id != id && shown(other, in: plan).map { $0.start < own.end - 0.001 && $0.end > own.start + 0.001 } ?? false }
     }
 }

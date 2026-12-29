@@ -6,19 +6,17 @@ extension Project {
     public enum End: Sendable { case start, end }
 
     /// Makes the video start or end at a moment of the source: everything the cut plays before it, or after it, goes, in whatever order the scenes are.
-    /// A word that has begun stays whole, silence is cut right there, and what is locked stays. With the picture's size, text that comes together because of it is set apart.
-    public mutating func trim(to end: End, at time: Double, in picture: CGSize? = nil) {
+    /// A word that has begun stays whole, silence is cut right there, and what is locked stays.
+    public mutating func trim(to end: End, at time: Double) {
         guard let there = piece(at: time, for: end) else { return }
-        guard there.divides else { return trim(to: end, there.id, going: there.goes, in: picture) }
-        let old = self
+        guard there.divides else { return trim(to: end, there.id, going: there.goes) }
         divide(at: time)
         // The half on the side that goes has a number of its own now.
-        trim(to: end, end == .start ? there.id + 1 : there.id, going: false, in: nil)
-        if let picture { setApart(since: old, in: picture) }
+        trim(to: end, end == .start ? there.id + 1 : there.id, going: false)
     }
 
     /// Makes the video start or end with this word.
-    public mutating func trim(to end: End, with word: Int, in picture: CGSize? = nil) { trim(to: end, word, going: false, in: picture) }
+    public mutating func trim(to end: End, with word: Int) { trim(to: end, word, going: false) }
 
     /// False when nothing would change, or nothing would be left to watch. The reach is that of this very cut.
     public func canTrim(to end: End, at time: Double, reach: Reach? = nil) -> Bool {
@@ -81,9 +79,9 @@ extension Project {
         return Set(end == .start ? reach.order[..<edge] : reach.order[edge...]).subtracting(edits.locked)
     }
 
-    private mutating func trim(to end: End, _ id: Int, going: Bool, in picture: CGSize?) {
+    private mutating func trim(to end: End, _ id: Int, going: Bool) {
         guard let out = beyond(id, end, going: going) else { return }
-        let old = self, plays = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
+        let plays = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
         // What was trimmed by hand belonged to the words that were first or last in their scene until now.
         if var list = edits.scenes {
             for index in list.indices where out.contains(where: { list[index].first <= $0 && $0 <= list[index].last && plays.contains($0) }) {
@@ -94,16 +92,6 @@ extension Project {
         for id in out { edits.keep[id] = false }
         // The person took these out, so nobody has to look at them any more.
         review?.made.subtract(out)
-        if let picture { setApart(since: old, in: picture) }
-    }
-
-    /// Text and stickers that show together now and didn't before move clear of each other.
-    private mutating func setApart(since old: Project, in picture: CGSize) {
-        let (then, now) = (old.plan, plan)
-        for index in overlays.indices {
-            let id = overlays[index].id, met = Set(old.company(of: id, in: then).map(\.id)), there = company(of: id, in: now)
-            if there.contains(where: { !met.contains($0.id) }) { overlays[index].y = CaptionPainter.place(for: overlays[index], among: there, in: picture) }
-        }
     }
 }
 

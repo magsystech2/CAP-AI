@@ -178,7 +178,11 @@ final class EditorModel {
         }
     }
 
-    private var stopAt: Double?
+    /// Where playing stops by itself. After that, or anything else that ends it, there is sound again.
+    private var stopAt: Double? { didSet { if stopAt == nil { player.volume = 1 } } }
+    private var once: Task<Void, Never>?
+    /// Words, a sticker or the captions were just changed. The play sign stays off them until the video plays or the tool closes.
+    var bare = false
     /// Plays from just before the cut to just after it. For two lines that begin the same, that is both of them.
     func hear(_ item: ReviewItem) { hear(item.span, room: 2) { [weak self] in self?.reviewItem?.id == item.id } }
 
@@ -190,13 +194,22 @@ final class EditorModel {
     }
 
     private func hear(_ span: Span, room: Double, while wanted: @escaping () -> Bool = { true }) {
+        playOnce { [weak self] in
+            guard let self, wanted() else { return nil }
+            return Span(playing.output(at: span.start) - room, playing.output(at: span.end) + room)
+        }
+    }
+
+    /// Plays one part and stops at its end.
+    private func playOnce(silently: Bool = false, _ part: @escaping () -> Span?) {
         pause()
-        Task {
-            // A cut that was just put back is still on its way into the preview.
+        once = Task {
+            // What was just changed is still on its way into the preview.
             while isOpen, let work = building { await work.value }
-            guard isOpen, wanted() else { return }
-            seek(max(0, playing.output(at: span.start) - room))
-            stopAt = min(length, playing.output(at: span.end) + room)
+            guard isOpen, !Task.isCancelled, let part = part() else { return }
+            seek(max(0, part.start))
+            stopAt = min(length, part.end)
+            if silently { player.volume = 0 }
             player.play()
             isPlaying = true
         }
@@ -253,14 +266,14 @@ final class EditorModel {
             let reason = note.userInfo?[AVPlayer.rateDidChangeReasonKey] as? AVPlayer.RateDidChangeReason
             MainActor.assumeIsolated {
                 guard let self, reason == .audioSessionInterrupted || reason == .appBackgrounded, self.player.rate == 0 else { return }
-                self.isPlaying = false
+                self.pause()
             }
         })
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
             MainActor.assumeIsolated {
                 guard let self, item === self.player.currentItem else { return }
-                self.isPlaying = false
+                self.pause()
             }
         })
         rebuild(from: nil)
@@ -285,8 +298,13 @@ final class EditorModel {
         library.letGo(exportOwner)
     }
 
+    /// Where the playhead was just sent. Until it gets there, the player still reports the old place, and a new preview its beginning.
+    private var landing: (at: Double, until: Date)?
+
     private func tick(_ seconds: Double) {
         guard seconds.isFinite, building == nil else { return }
+        if let landing, abs(seconds - landing.at) > 0.1, .now < landing.until { return }
+        landing = nil
         setPosition(seconds)
         if let stopAt, seconds >= stopAt { pause() }
     }
@@ -300,11 +318,13 @@ final class EditorModel {
         refreshPlace()
     }
 
-    func pause() { player.pause(); isPlaying = false; stopAt = nil }
+    func pause() { once?.cancel(); player.pause(); isPlaying = false; stopAt = nil }
 
     func toggle() {
         if isPlaying { pause(); return }
+        once?.cancel()
         if time >= length - 0.05 { seek(0) }
+        bare = false
         player.play()
         isPlaying = true
     }
@@ -322,6 +342,7 @@ final class EditorModel {
         guard to.isFinite else { return }
         stopAt = nil
         setPosition(to)
+        landing = (time, .now + 1)
         player.seek(to: CMTime(seconds: time, preferredTimescale: 48000), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
@@ -371,6 +392,8 @@ final class EditorModel {
         let before = project
         edit(&project)
         guard project != before else { return }
+        project.setApart(since: before)
+        if project.look != before.look || project.overlays != before.overlays { bare = true }
         project.noteCuts(since: before, by: maker)
         if let key, let last = lastChange, last.key == key, Date.now.timeIntervalSince(last.at) < 1 {} else { history.append(before) }
         lastChange = key.map { ($0, .now) }
@@ -438,8 +461,8 @@ final class EditorModel {
         guard word.map({ canTrim(end, with: $0) }) ?? canTrim(end) else { return }
         pause()
         showsCut = true
-        update(said: end == .start ? "The video starts here" : "The video ends here") { [smallPicture] in
-            if let word { $0.trim(to: end, with: word.id, in: smallPicture) } else { $0.trim(to: end, at: at, in: smallPicture) }
+        update(said: end == .start ? "The video starts here" : "The video ends here") {
+            if let word { $0.trim(to: end, with: word.id) } else { $0.trim(to: end, at: at) }
         }
         // On the first or the last picture, which is what was just chosen.
         rebuild(from: end == .start ? nil : plan.pieces.last.map { $0.span.end - 0.02 }, wait: true)
@@ -475,21 +498,16 @@ final class EditorModel {
     /// What new text says until something is typed.
     static let newText = "Your text"
 
-    /// The picture's shape at a small size, enough to measure where words stand.
-    var smallPicture: CGSize { CGSize(width: 360 * frame.width / max(1, frame.height), height: 360) }
-
     /// Where the playhead is in the cut, also while the original plays.
     var cutTime: Double { plan.output(at: sourceTime) }
 
-    /// At the playhead, clear of what is there, and ready to be changed.
+    /// At the playhead, and ready to be changed. Like every edit, it covers nothing that is there.
     func add(_ kind: Overlay.Kind, _ text: String = "", file: String? = nil, size: Double) {
         pause()
         // Right at the beginning is the beginning. At the very end, after playing it all, it gets the last seconds and not just the last picture.
         let time = cutTime, now = time < 0.1 ? 0 : time > plan.length - 0.5 ? max(0, plan.length - 3) : time
         showsCut = true
-        var overlay = Overlay(kind: kind, text: text, file: file, size: size, start: plan.source(at: now))
-        let there = project.overlays.filter { other in project.shown(other, in: plan).map { $0.start < now + overlay.length && $0.end > now } ?? false }
-        overlay.y = CaptionPainter.place(for: overlay, among: there, in: smallPicture)
+        let overlay = Overlay(kind: kind, text: text, file: file, size: size, start: plan.source(at: now))
         update { $0.overlays.append(overlay) }
         placing = overlay.id
     }
@@ -509,13 +527,14 @@ final class EditorModel {
     /// Where the playhead shows it. One that fades or pops in is hardly there on its first frames.
     private func bestTime(for overlay: Overlay) -> Double {
         guard let span = project.shown(overlay, in: plan) else { return cutTime }
-        let arrived = switch overlay.motion { case .none: 0.0; case .words: span.length * 0.6; default: min(0.5, span.length / 2) }
+        let arrived = overlay.arrival(span.length)
         return cutTime < span.start + arrived - 0.001 || cutTime >= span.end ? span.start + arrived : cutTime
     }
 
-    /// Right after a change, so the preview shows what it did.
+    /// Right after a change, so the preview shows what it did. Something with an animation plays it.
     func show(_ id: Overlay.ID) {
         guard let overlay = project.overlays.first(where: { $0.id == id }) else { return }
+        if let span = project.shown(overlay, in: plan), overlay.arrival(span.length) > 0 { return enter(span, overlay.arrival(span.length)) }
         let to = bestTime(for: overlay)
         guard !showsCut || to != cutTime else { return }
         pause()
@@ -523,15 +542,32 @@ final class EditorModel {
         rebuild(from: plan.source(at: to), wait: true)
     }
 
+    /// The same for the captions: the one at the playhead comes in, or the next that shows for long enough.
+    func showCaption() {
+        let look = project.look, now = cutTime, all = project.captions(plan).filter { $0.end - $0.start >= CaptionPainter.shortest }
+        guard look.style != .off, look.motion != .none, let one = all.first(where: { $0.end > now }) ?? all.last else { return }
+        enter(Span(one.start, one.end), look.motion.arrival(one.end - one.start))
+    }
+
+    /// Plays how something comes in, without sound, and stops when all of it is there.
+    private func enter(_ span: Span, _ arrival: Double) {
+        if building != nil || !showsCut {
+            showsCut = true
+            rebuild(from: plan.source(at: span.start), wait: true)
+        }
+        bare = true
+        playOnce(silently: true) { span.entrance(arrival) }
+    }
+
     /// The one on top at a point of the picture, as shares of its width and height. Words that fill the picture leave the point to playing.
     func overlay(at point: CGPoint) -> Overlay? {
         guard showsCut else { return nil }
-        let now = cutTime, size = smallPicture
+        let now = cutTime, size = project.picture
         return project.overlays.last { overlay in
-            guard let span = project.shown(overlay, in: plan), now >= span.start - 0.001, now < span.end,
+            guard let span = project.shown(overlay, in: plan), plan.shows(span, at: now),
                   let box = CaptionPainter.frame(of: overlay, in: size, folder: library.folder(project)),
                   box.width * box.height < size.width * size.height / 2 else { return false }
-            return box.insetBy(dx: -6, dy: -6).contains(CGPoint(x: point.x * size.width, y: point.y * size.height))
+            return box.insetBy(dx: -size.height / 60, dy: -size.height / 60).contains(CGPoint(x: point.x * size.width, y: point.y * size.height))
         }
     }
 

@@ -222,7 +222,7 @@ struct EditorView: View {
     /// Keys too short for the menu bar.
     private var keys: [KeyPress] { model.playKeys + reviewKeys + wordKeys + (tool == nil ? [] : [KeyPress(key: KeyPress.escape) { away { tool = nil } }]) }
 
-    private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil }
+    private func leaveTool() { model.placing = nil; start = nil; model.readingNote = nil; model.bare = false }
 
     @ViewBuilder private func page(_ tool: Tool) -> some View {
         switch tool {
@@ -784,6 +784,9 @@ struct EditorView: View {
     /// The largest text needs the room while the cuts are being looked at.
     private var tiny: Bool { tool == nil && (small || model.reviewAt != nil && textSize.isAccessibilitySize) }
 
+    /// Whether the big play sign is on the picture. It would cover what a tool has just changed there.
+    private var sign: Bool { !model.isPlaying && model.placing == nil && model.problem == nil && model.length > 0 && !(tool != nil && model.bare) }
+
     private var player: some View {
         // The picture grows back while a tool is open, since the tool changes it.
         Group {
@@ -792,7 +795,7 @@ struct EditorView: View {
         }.overlay {
             screen
                 .overlay {
-                    if !model.isPlaying && model.placing == nil && model.problem == nil && model.length > 0 {
+                    if sign {
                         Image(systemName: "play.fill").font(tiny && !byHand ? .footnote : .title2).dynamicTypeSize(...DynamicTypeSize.xLarge).foregroundStyle(.white)
                             .frame(width: tiny && !byHand ? 36 : 60, height: tiny && !byHand ? 36 : 60).background(.black.opacity(0.5), in: .circle)
                             .overlay { Circle().strokeBorder(.white.opacity(0.7), lineWidth: 1) }.allowsHitTesting(false).accessibilityHidden(true)
@@ -840,7 +843,7 @@ struct EditorView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { pictureSize = $0 }
         .onTapGesture { place in
             // Words, a sticker or a photo on the picture open for changes. While it plays, a tap anywhere stops it, and the play sign on an iPhone always plays.
-            let onSign = !onMac && model.placing == nil && hypot(place.x - pictureSize.width / 2, place.y - pictureSize.height / 2) < (tiny && !byHand ? 20 : 32)
+            let onSign = !onMac && sign && hypot(place.x - pictureSize.width / 2, place.y - pictureSize.height / 2) < (tiny && !byHand ? 20 : 32)
             if !model.isPlaying, !onSign, pictureSize.width > 0, let there = model.overlay(at: CGPoint(x: place.x / pictureSize.width, y: place.y / pictureSize.height)) { open(there) }
             else { model.toggle() }
         }
@@ -872,7 +875,7 @@ struct EditorView: View {
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                     .font(.footnote.weight(.bold)).foregroundStyle(.white).dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .padding(7).background(.black.opacity(0.85), in: .circle)
-                    .position(x: overlay.x * box.size.width, y: handleHeight(for: overlay, in: box.size))
+                    .position(handlePlace(for: overlay, in: box.size))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
@@ -886,13 +889,18 @@ struct EditorView: View {
         }
     }
 
-    /// Above it, or below when that would leave the picture or cover other words.
-    private func handleHeight(for overlay: Overlay, in size: CGSize) -> Double {
-        func half(_ item: Overlay) -> Double { CaptionPainter.height(of: item, in: size) / 2 }
-        let (project, plan, now, middle, away) = (model.project, model.plan, model.time, overlay.y * size.height, half(overlay) + 14)
-        let others = project.overlays.filter { other in other.id != overlay.id && project.shown(other, in: plan).map { $0.start <= now && $0.end > now } ?? false }
-        let spots = [middle - away, middle + away].filter { $0 >= 14 && $0 <= size.height - 14 }
-        return spots.first { spot in !others.contains { abs($0.y * size.height - spot) < half($0) + 6 } } ?? spots.first ?? min(middle + away, size.height - 14)
+    /// Above it or below, else to its right or left: inside the picture, and where it covers the least of the other words.
+    private func handlePlace(for overlay: Overlay, in size: CGSize) -> CGPoint {
+        let (project, plan, now, own) = (model.project, model.plan, model.time, CaptionPainter.room(of: overlay, in: size))
+        let others = project.overlays.filter { other in other.id != overlay.id && project.shown(other, in: plan).map { plan.shows($0, at: now) } ?? false }
+            .map { CaptionPainter.room(of: $0, in: size) }
+        func covered(_ spot: CGPoint) -> Double {
+            let handle = CGRect(x: spot.x - 16, y: spot.y - 16, width: 32, height: 32)
+            return others.map { $0.intersection(handle) }.reduce(0) { $1.isNull ? $0 : $0 + $1.width * $1.height }
+        }
+        let spots = [CGPoint(x: own.midX, y: own.minY - 14), CGPoint(x: own.midX, y: own.maxY + 14), CGPoint(x: own.maxX + 14, y: own.midY), CGPoint(x: own.minX - 14, y: own.midY)]
+            .filter(CGRect(origin: .zero, size: size).insetBy(dx: 14, dy: 14).contains)
+        return spots.min { covered($0) < covered($1) } ?? CGPoint(x: own.midX, y: min(own.maxY + 14, size.height - 14))
     }
 
     private var hasVisibleLanes: Bool {

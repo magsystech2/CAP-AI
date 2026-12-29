@@ -357,6 +357,8 @@ struct OverlaySheet: View {
                 }
             }
         }
+        // With the keyboard up the page covers the preview, and further down is how the text looks.
+        .scrollDismissesKeyboard(.immediately)
         .onChange(of: photo) { _, item in
             guard let item else { return }
             photo = nil
@@ -383,7 +385,7 @@ struct OverlaySheet: View {
 
     private func pick<Value: Hashable & CaseIterable & Identifiable & RawRepresentable>(_ title: String, _ now: Value, _ set: @escaping (Value) -> Void) -> some View
         where Value.AllCases: RandomAccessCollection, Value.RawValue == String {
-        Picker(title, selection: Binding(get: { now }, set: set)) { ForEach(Value.allCases) { Text($0.rawValue.capitalized).tag($0) } }
+        Picker(title, selection: Binding(get: { now }, set: { endTyping(); set($0) })) { ForEach(Value.allCases) { Text($0.rawValue.capitalized).tag($0) } }
     }
 
     @ViewBuilder private func editor(_ overlay: Overlay) -> some View {
@@ -392,7 +394,7 @@ struct OverlaySheet: View {
                 LinesField(name: "Text", text: Binding(get: { overlay.text }, set: { text in set(overlay.id, "text") { $0.text = text } }), lines: 1...5, unwritten: EditorModel.newText)
                     .id(overlay.id)
             }
-            Toggle("Show for the whole video", isOn: Binding(get: { overlay.hold == .all }, set: { on in endTyping(); model.update { $0.time(overlay.id, whole: on, in: model.smallPicture) } }))
+            Toggle("Show for the whole video", isOn: Binding(get: { overlay.hold == .all }, set: { on in endTyping(); model.update { $0.time(overlay.id, whole: on) } }))
             if overlay.hold != .all { OverlayTimes(model: model, overlay: overlay) }
         }
         Section {
@@ -401,7 +403,10 @@ struct OverlaySheet: View {
                 pick("Color", overlay.color) { color in set(overlay.id, "tint") { $0.color = color } }
                 pick("Background", overlay.back) { back in set(overlay.id, "back") { $0.back = back } }
             }
-            pick("Animation", overlay.motion) { motion in set(overlay.id, "motion") { $0.motion = motion }; model.show(overlay.id) }
+            MotionPicker(title: "Animation", now: overlay.motion, choices: overlay.kind != .text ? Motion.simple : overlay.back == .photo ? [.none, .words] : Motion.allCases) { motion in
+                set(overlay.id, "motion") { $0.motion = motion }
+                model.show(overlay.id)
+            }
             Dial(title: "Size", value: overlay.size, range: overlay.kind == .text ? 0.04...0.5 : 0.08...0.9, shown: "\(Int(overlay.size * 100))%") { size in set(overlay.id, "size") { $0.size = size } }
             Dial(title: "Position", value: 1 - overlay.y, range: 0.05...0.95, shown: "\(Int((1 - overlay.y) * 100))% up") { y in set(overlay.id, "height") { $0.y = 1 - y } }
         } footer: { Text("Drag on the preview to move it.").foregroundStyle(Color.muted) }
@@ -411,6 +416,19 @@ struct OverlaySheet: View {
         }
     }
 }
+
+/// The ways something can come in, with only those that do something for it.
+struct MotionPicker: View {
+    let title: String, now: Motion, choices: [Motion], set: (Motion) -> Void
+
+    var body: some View {
+        // Where words can't come one by one, they fade in.
+        Picker(title, selection: Binding(get: { choices.contains(now) ? now : now == .words ? .fade : .none }, set: { endTyping(); set($0) })) {
+            ForEach(choices) { Text($0.rawValue.capitalized).tag($0) }
+        }
+    }
+}
+extension Motion { static let simple: [Motion] = [.none, .fade, .pop, .rise] }
 
 /// How long it shows, and where it starts and ends. Apart from the rest, as it follows the playhead.
 private struct OverlayTimes: View {
@@ -423,11 +441,11 @@ private struct OverlayTimes: View {
         let end = min(model.plan.length, start + length), now = model.cutTime, last = max(0, model.plan.length - 0.5)
         // What really shows: less than its own length when the video ends first.
         Stepper(String(format: "Shows for %.1f seconds", end - start),
-                value: Binding(get: { end - start }, set: { length in endTyping(); model.update("length") { $0.time(overlay.id, length: length, in: model.smallPicture) } }),
+                value: Binding(get: { end - start }, set: { length in endTyping(); model.update("length") { $0.time(overlay.id, length: length) } }),
                 in: 0.5...max(0.5, model.plan.length - start), step: 0.5)
-        edge("Start", at: start, now: min(now, last)) { model.update { $0.time(overlay.id, start: now, in: model.smallPicture) } }
+        edge("Start", at: start, now: min(now, last)) { model.update { $0.time(overlay.id, start: now) } }
         let tooSoon = span == nil || now < start + 0.45
-        edge("End", at: end, now: now) { model.update { $0.time(overlay.id, end: now, in: model.smallPicture) } }.opacity(tooSoon ? 0.45 : 1).disabled(tooSoon)
+        edge("End", at: end, now: now) { model.update { $0.time(overlay.id, end: now) } }.opacity(tooSoon ? 0.45 : 1).disabled(tooSoon)
     }
 
     /// Always says where it is now, so a press that changes nothing doesn't look like one that did nothing.
