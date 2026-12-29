@@ -129,8 +129,8 @@ public enum Surprise {
         public func styles(wide: Bool = false) -> [Template] {
             let all: [Template] = switch self {
             case .calm: [.recap, .filmCuts]
-            case .lively: [.photoDump, .storyText]
-            case .together: [.peopleFirst, .recap]
+            case .lively: [.photoDump, .storyText, .moments]
+            case .together: [.peopleFirst, .recap, .moments]
             }
             return all.filter { !wide || $0.suitsWide }
         }

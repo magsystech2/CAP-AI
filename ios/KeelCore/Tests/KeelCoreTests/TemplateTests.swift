@@ -33,6 +33,7 @@ private func scenery(_ index: Int, _ width: Int = 1080, _ height: Int = 1440) ->
 /// x9lwjdZ7IO8 d8s13D29QiE poH6OvcEeXE leGZJdU9j90 1mBMX9lgWs0 HRfnyL6AO-A c7ceNXAOIh0
 private func photos(_ template: Template) -> [Int] {
     switch template {
+    case .moments: [2, 4, 6, 12, 7, 3]
     case .photoWords: [4, 0]
     case .storyText: [3, 1, 2, 0]
     case .photoDump: [0, 13, 6, 5, 1, 7, 4, 9, 2, 3]
@@ -118,7 +119,7 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     // At another speed the words still end with their pictures.
     var fast = made
     fast.finish.speed = 1.5
-    let endsEarly: [Template] = [.photoWords, .storyText, .filmCuts]
+    let endsEarly: [Template] = [.moments, .photoWords, .storyText, .filmCuts]
     if let last = fast.overlays.last, !endsEarly.contains(template) { #expect(abs((fast.shown(last, in: fast.plan)?.end ?? 0) - (template == .photoDump ? 1.6 / 1.5 : fast.plan.length)) < 0.05) }
     #expect(template.make(texts, media: Array(media.dropLast()), sound: true) == nil)
 }
@@ -244,6 +245,13 @@ private func filled(_ template: Template, _ folder: URL, texts: [String]? = nil,
     // The letters themselves stay inside the video.
     let used = (0..<wide).filter { ink($0) > 0 }, left = picture.extent.minX + Double(used.first ?? 0), right = picture.extent.minX + Double(used.last ?? 0)
     #expect(left >= 8 && right <= size.width - 8, "a letter leaves the picture: \(left) to \(right)")
+}
+
+/// The shade is there for words. A photo without any stays as bright as it is.
+@Test func threeDMomentsShadesOnlyBehindWords() {
+    func shaded(_ texts: [String]) -> [Int] { Template.moments.slots(texts).enumerated().filter { $1.dressing.wordsOnTop == true }.map(\.offset) }
+    #expect(shaded(["Hello", ""]) == [0] && shaded(["Hello", "Bye"]) == [0, 5] && shaded(["", "Bye"]) == [5] && shaded([" ", ""]) == [])
+    #expect(Template.moments.slots([]).allSatisfy { $0.dressing.move == .photo3D })
 }
 
 /// Makes the samples the app shows. Run by hand: SAMPLES=/some/folder PHOTOS=/folder/of/00.jpg... ONLY=birthday,list swift test --filter makeSamples

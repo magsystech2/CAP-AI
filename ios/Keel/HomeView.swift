@@ -385,7 +385,7 @@ struct HomeView: View {
     private func openFound() {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, canStart else { return }
-        if let tool = AppTool.found(query).first { open(tool) } else if let template = Template.allCases.first(where: { $0.matches(query) }) { templates = TemplateChoice(template: template) }
+        if let tool = AppTool.found(query).first { open(tool) } else if let template = Template.meant(by: query) { templates = TemplateChoice(template: template) }
     }
 
     /// Starts a tool, on a project or on a new video.
@@ -1016,7 +1016,7 @@ struct HomeView: View {
             TextField(tab == .tools ? "Find a tool" : "Search", text: $search, prompt: Text(tab == .tools ? "Find a tool or template" : "Name or words you said").foregroundStyle(Color.muted))
                 .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled().focused($finding).onSubmit { if onMac && tab == .tools { openFound() } }
             if !search.isEmpty {
-                Button { search = "" } label: { Label("Clear search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect) }
+                Button { search = "" } label: { Label("Clear search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.muted).dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(width: 44, height: 44).contentShape(.rect) }
             }
         }
         .padding(.leading, 14).padding(.trailing, search.isEmpty ? 14 : 0).frame(minHeight: 44)

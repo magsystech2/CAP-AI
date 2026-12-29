@@ -6,7 +6,8 @@ public struct Dressing: Codable, Equatable, Sendable {
     /// Filling the frame, as a printed photo, or as a small pile of them.
     /// Blur is a backdrop for words, inset puts color on black and white, and develop turns from one to the other.
     public enum Layout: String, Codable, Sendable { case full, card, stack, blur, inset, develop }
-    public enum Entrance: String, Codable, Sendable { case cut, fade, slide, rise, zoom, flash, spin, strips, sweep }
+    /// Through flies past whoever stands in front, into the next photo.
+    public enum Entrance: String, Codable, Sendable { case cut, fade, slide, rise, zoom, flash, spin, strips, sweep, through }
     public var layout: Layout
     public var entrance: Entrance
     /// Degrees.
@@ -23,13 +24,15 @@ public struct Dressing: Codable, Equatable, Sendable {
 
 /// A ready-made edit: a set of timed places for photos and videos, with words, a background and moves of its own.
 public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
-    case photoWords, storyText, photoDump, filmCuts, recap, oneDay, peopleFirst, threeWords, beforeAfter, list, quote, bigWords, birthday, holiday, product
+    case moments, photoWords, storyText, photoDump, filmCuts, recap, oneDay, peopleFirst, threeWords, beforeAfter, list, quote, bigWords, birthday, holiday, product
     /// One picture each, brought to life. From TrendFrame.
     case photo3D, reveal, glowUp, heartbeat, orbit, beatDrop, memory, starfall, spinDrop
     case spotlight, drift, slowBurn, goldenHour, moonrise, pulse, breathe, ripple, flashback, beatCut, handheld, dreamFloat, vertigo
     public var id: Self { self }
 
     public var move: PhotoMove? { PhotoMove(rawValue: rawValue) }
+    /// The camera moves through its photos, so it helps to know how near everything in them is.
+    public var isDeep: Bool { self == .photo3D || self == .moments }
 
     /// Behind the printed photos. The blur is made from the photo itself.
     enum Paper: Sendable { case blur, colors((Double, Double, Double), (Double, Double, Double)) }
@@ -65,7 +68,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .photoDump: "Photo dump"; case .recap: "Recap"; case .birthday: "Birthday"; case .holiday: "Holiday"; case .bigWords: "Big words"; case .product: "Product"
         case .photoWords: "Photo words"; case .storyText: "Story text"; case .quote: "Quote"; case .filmCuts: "Film cuts"
-        case .oneDay: "One day"; case .peopleFirst: "People first"; case .threeWords: "Three words"; case .beforeAfter: "Before & After"; case .list: "List"
+        case .oneDay: "One day"; case .peopleFirst: "People first"; case .threeWords: "Three words"; case .beforeAfter: "Before & After"; case .list: "List"; case .moments: "3D moments"
         case .photo3D: "3D photo"; case .reveal: "The reveal"; case .glowUp: "Glow up"; case .heartbeat: "Heartbeat"; case .orbit: "Orbit"
         case .beatDrop: "Beat drop"; case .memory: "Memory glow"; case .starfall: "Starfall"; case .spinDrop: "Spin drop"
         case .spotlight: "Spotlight"; case .drift: "Drift"; case .slowBurn: "Slow burn"; case .goldenHour: "Golden hour"; case .moonrise: "Moonrise"
@@ -75,6 +78,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     }
     public var detail: String {
         switch self {
+        case .moments: "Fly from photo to photo in 3D."
         case .photoDump: "Quick cuts and piles of prints."
         case .recap: "A calm look back at a year, a trip or a day."
         case .birthday: "Prints and confetti for someone you love."
@@ -117,7 +121,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var paper: Paper {
         switch self {
-        case .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .peopleFirst, .threeWords, .beforeAfter, .list, .photo3D, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
+        case .moments, .photoDump, .recap, .bigWords, .photoWords, .storyText, .quote, .filmCuts, .peopleFirst, .threeWords, .beforeAfter, .list, .photo3D, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
              .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo: .blur
         case .oneDay: .colors((0.97, 0.95, 0.91), (0.93, 0.89, 0.82))
         case .birthday: .colors((1, 0.62, 0.72), (0.99, 0.82, 0.55))
@@ -136,6 +140,9 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     public var lines: [Line] {
         let year = Calendar.current.component(.year, from: .now)
         return switch self {
+        case .moments: [
+            Line(prompt: "Title", text: "GOOD TIMES", from: 0, places: 1, y: 0.2, size: 0.2, face: .poster, color: .white, back: .shadow, motion: .rise, tall: 0.14, elsewhere: 0.17),
+            Line(prompt: "Ending, if you want one", text: "", from: -1, places: 1, y: 0.2, size: 0.2, face: .poster, color: .white, back: .shadow, motion: .rise, tall: 0.14, delay: 0.5, elsewhere: 0.17)]
         case .photoDump: [Line(prompt: "Title", text: "photo dump", from: 0, places: 1, y: 0.155, size: 0.15, face: .rounded, color: .white, back: .shadow, motion: .pop, tall: 0.1)]
         case .recap: [
             Line(prompt: "Title", text: "My \(year)", from: 0, places: 1, y: 0.48, size: 0.2, face: .serif, color: .white, back: .shadow, motion: .fade),
@@ -211,16 +218,25 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     private static func words(_ text: String) -> [String] { text.split(whereSeparator: \.isWhitespace).prefix(10).map(String.init) }
 
     /// Its words are near the top, so a cropped sample keeps that part.
-    public var startsAtTop: Bool { [.oneDay, .birthday, .holiday, .product, .beforeAfter, .list].contains(self) }
+    public var startsAtTop: Bool { [.moments, .oneDay, .birthday, .holiday, .product, .beforeAfter, .list].contains(self) }
 
     /// The places to fill. Big words has one for each word.
     public func slots(_ texts: [String]) -> [Slot] {
-        places(texts).enumerated().map { at, place in
+        let all = places(texts)
+        return all.enumerated().map { at, place in
             var slot = place
             // A white box reads well on any photo, and the list's own title stands in the middle.
             if startsAtTop { slot.dressing.wordsOnTop = [.card, .stack].contains(slot.dressing.layout) || self == .beforeAfter || (self == .list && at > 0) }
+            if self == .moments {
+                slot.dressing.move = .photo3D
+                // Only the photos that have words need the shade behind them.
+                slot.dressing.wordsOnTop = at == 0 ? says(0, texts) : at == all.count - 1 && says(1, texts)
+            }
             return slot
         }
+    }
+    private func says(_ line: Int, _ texts: [String]) -> Bool {
+        !(texts.indices.contains(line) ? texts[line] : lines[line].text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     private func places(_ texts: [String]) -> [Slot] {
         func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0, again: Bool = false) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim), again: again) }
@@ -232,6 +248,7 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .photo3D, .reveal, .glowUp, .heartbeat, .orbit, .beatDrop, .memory, .starfall, .spinDrop,
              .spotlight, .drift, .slowBurn, .goldenHour, .moonrise, .pulse, .breathe, .ripple, .flashback, .beatCut, .handheld, .dreamFloat, .vertigo: return []
+        case .moments: return [slot(2.6, .full, .cut)] + (0..<4).map { _ in slot(2.2, .full, .through) } + [slot(2.8, .full, .through)]
         case .photoDump: return [slot(1.6, .stack, .cut, -3), slot(0.5, .full, .flash), slot(0.5, .full, .cut), slot(0.5, .full, .cut), slot(0.9, .card, .spin, 5), slot(0.5, .full, .flash),
                                  slot(0.5, .full, .cut), slot(0.9, .card, .slide, -4), slot(0.5, .full, .flash), slot(1.6, .stack, .zoom, 3)]
         case .recap: return [slot(2.2, .full, .cut, dim: 0.35), slot(1.6, .full, .fade), slot(1.6, .full, .slide), slot(1.6, .full, .zoom), slot(1.6, .full, .rise), slot(1.6, .full, .fade), slot(2.4, .full, .fade, dim: 0.4)]

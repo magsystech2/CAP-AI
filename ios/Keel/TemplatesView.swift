@@ -333,7 +333,7 @@ struct TemplatesSheet: View {
         func holds(_ template: Template) -> Bool {
             switch self {
             case .all, .saved: true
-            case .photos: [.photoDump, .filmCuts, .recap, .oneDay, .peopleFirst, .beforeAfter, .birthday, .holiday, .product].contains(template)
+            case .photos: [.moments, .photoDump, .filmCuts, .recap, .oneDay, .peopleFirst, .beforeAfter, .birthday, .holiday, .product].contains(template)
             case .words: [.photoWords, .storyText, .threeWords, .list, .quote, .bigWords].contains(template)
             case .one: template.most == 1
             }
@@ -528,9 +528,13 @@ struct SavedTemplates {
 }
 
 extension Template {
+    /// The one someone means by these words: by its name first, then by what it does.
+    static func meant(by search: String) -> Template? {
+        allCases.first { $0.title.localizedStandardContains(search) } ?? allCases.first { $0.matches(search) }
+    }
     func matches(_ search: String) -> Bool {
         let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .beforeAfter ? "makeover change progress transformation" : self == .list ? "top five favorites tips countdown" : self == .product ? "shop sell ad" : self == .photo3D ? "depth parallax people pets" : "")".lowercased()
+        let text = "\(title) \(detail) \(self == .holiday ? "christmas new year winter" : self == .recap ? "2026 year memories" : self == .birthday ? "party" : self == .peopleFirst ? "family friends faces" : self == .oneDay ? "today diary trip" : self == .beforeAfter ? "makeover change progress transformation" : self == .list ? "top five favorites tips countdown" : self == .product ? "shop sell ad" : isDeep ? "depth parallax people pets" : "")".lowercased()
         return words.allSatisfy { text.contains($0) }
     }
 }
@@ -538,7 +542,7 @@ extension Template {
 private extension Template {
     var kind: String { most == 1 ? "One photo" : [.photoWords, .storyText, .threeWords, .list, .bigWords].contains(self) ? "Words" : "Photo set" }
     /// The newest ones, shown larger.
-    static let newest: [Template] = [.photo3D, .peopleFirst, .oneDay]
+    static let newest: [Template] = [.moments, .photo3D, .peopleFirst]
     var count: String { self == .bigWords ? "One per word" : most == 1 ? "1 photo" : "\(most) photos" }
     /// The most pictures to offer. Big words can grow with its sentence.
     var most: Int { self == .bigWords ? 10 : room(lines.map(\.text)) }
@@ -859,6 +863,7 @@ private struct TemplatePage: View {
         if template == .oneDay { text += " They go in the order they were taken." }
         if template == .beforeAfter { text += " The older one goes first." }
         if template == .peopleFirst { text += " Photos with faces go first." }
+        if template.isDeep { text += spots == 1 ? " A photo with a person or a pet in front looks best." : " Photos with a person or a pet in front look best." }
         if items.contains(where: \.isPhoto) { text += " \(onMac ? "Click" : "Tap") a photo to restore it, change its look or move it." } else if items.count > 1 { text += " \(onMac ? "Click" : "Tap") a video to move or remove it." }
         if items.count > 1, template != .beforeAfter { text += " Pick for me matches framing and clip length." }
         return text
@@ -886,7 +891,7 @@ private struct TemplatePage: View {
                 Button("Remove", systemImage: "trash", role: .destructive) { item.remove(); withAnimation { items.removeAll { $0.id == item.id } } }.tint(.red)
             } label: {
                 Image(uiImage: item.picture).resizable().scaledToFill().frame(width: 66, height: 88).clipShape(.rect(cornerRadius: 10))
-                    .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
+                    .overlay(alignment: .bottomTrailing) { if !item.isPhoto { Image(systemName: "video.fill").font(.caption2).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.white).padding(5).background(.black.opacity(0.55), in: .circle).padding(4) } }
                     .overlay(alignment: .bottomTrailing) { if !item.fixes.isEmpty { Image(systemName: "wand.and.stars").font(.caption2).foregroundStyle(.white).padding(5).background(Color.accentColor, in: .circle).padding(4).dynamicTypeSize(...DynamicTypeSize.xLarge) } }
                     .overlay { if fixing == item.id { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.5), in: .rect(cornerRadius: 10)) } }
                     .opacity(index < spots ? 1 : 0.35).litEdge(.rect(cornerRadius: 10))

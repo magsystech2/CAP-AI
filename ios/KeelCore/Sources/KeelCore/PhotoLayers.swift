@@ -9,7 +9,7 @@ struct PhotoLayers: @unchecked Sendable {
     private let back: CIImage, front: CIImage?
     private let relief: Relief
     /// What the camera closes in on, in shares of the picture from the top left.
-    private let toward: CGPoint
+    let toward: CGPoint
 
     private static let space = CGColorSpace(name: CGColorSpace.itur_709)!
     private static let context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, .cacheIntermediates: false])
@@ -41,22 +41,31 @@ struct PhotoLayers: @unchecked Sendable {
     /// The camera goes from one side to the other and comes a little closer. The subject holds still, and the rest moves by how near it is.
     /// Nil where the graphics chip can't draw it.
     func draw(_ share: Double, zoom: Double = 1) -> CIImage? {
-        let t = min(1, max(0, share)), ease = 0.5 - 0.5 * cos(.pi * t), whole = CGRect(origin: .zero, size: size)
+        let ease = 0.5 - 0.5 * cos(.pi * min(1, max(0, share)))
+        return seen(from: 2 * ease - 1, near: ease, closer: 1 + 0.08 * ease, zoom).map { parts in parts.front?.composited(over: parts.back) ?? parts.back }
+    }
+
+    /// One of several photos. The camera never stops: it comes in fast, slows down to look, and leaves fast. `turn` is 1 or -1, the side it goes to.
+    /// The two parts come apart, so whoever stands in front can go by on their own. Past the end it goes on, for as long as the photo is still seen.
+    func pass(_ share: Double, turn: Double, zoom: Double = 1) -> (back: CIImage, front: CIImage?)? {
+        let half = 2 * max(0, share) - 1, way = 0.55 * half + 0.45 * half * half * half
+        return seen(from: turn * way, near: way, closer: 1.04 + 0.04 * way, zoom)
+    }
+
+    /// Both parts from one place: `side` is how far to the left or right, `near` how much closer the camera came, from -1 to 1.
+    private func seen(from side: Double, near: Double, closer: Double, _ zoom: Double) -> (back: CIImage, front: CIImage?)? {
         // As far in a wide picture as in a tall one.
-        let reach = 0.03375 * (size.height / size.width).squareRoot(), push = 0.05
-        let camera = Relief.Camera(x: reach * (2 * ease - 1), push: push * ease, toward: toward)
-        guard var out = bent(back, relief.bend(front: false, camera)) else { return nil }
-        if let front {
-            guard let moved = bent(front, relief.bend(front: true, camera)) else { return nil }
-            out = moved.composited(over: out)
-        }
+        let reach = 0.03375 * (size.height / size.width).squareRoot(), push = 0.05, whole = CGRect(origin: .zero, size: size)
+        let camera = Relief.Camera(x: reach * side, push: push * near, toward: toward)
         // Close enough that no edge shows, then slowly closer to the subject.
-        func closer(_ scale: Double, _ x: Double, _ y: Double) {
-            out = out.transformed(by: CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x * size.width * (1 - scale), ty: y * size.height * (1 - scale)))
+        func scaled(_ scale: Double, _ x: Double, _ y: Double) -> CGAffineTransform {
+            CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x * size.width * (1 - scale), ty: y * size.height * (1 - scale))
         }
-        closer(relief.cover(x: reach, push: push), 0.5, 0.5)
-        closer((1 + 0.08 * ease) * max(1, zoom), toward.x, 1 - toward.y)
-        return out.cropped(to: whole)
+        let place = scaled(relief.cover(x: reach, push: push), 0.5, 0.5).concatenating(scaled(closer * max(1, zoom), toward.x, 1 - toward.y))
+        guard let back = bent(back, relief.bend(front: false, camera)) else { return nil }
+        guard let front else { return (back.transformed(by: place).cropped(to: whole), nil) }
+        guard let moved = bent(front, relief.bend(front: true, camera)) else { return nil }
+        return (back.transformed(by: place).cropped(to: whole), moved.transformed(by: place).cropped(to: whole))
     }
 
     // MARK: Moving the parts
@@ -148,19 +157,19 @@ struct PhotoLayers: @unchecked Sendable {
 
 extension PhotoLayers {
     /// What a set of layers was made from.
-    private struct Source: Equatable { var file: URL; var size: CGSize; var focus: CGPoint; var whole: Bool, mirror: Bool; var hidden: Int }
+    private struct Source {
+        var file: URL; var size: CGSize; var focus: CGPoint; var whole: Bool, mirror: Bool; var hidden: Int
+        var name: NSString { "\(file.path) \(size) \(focus) \(whole) \(mirror) \(hidden)" as NSString }
+    }
 
-    /// The last ones made: every change in the editor builds the video again.
+    /// The last ones made, enough for a whole set: every change in the editor builds the video again.
+    /// One takes up to 18 MB, so the system may let go of them when memory runs low.
     private final class Recent: @unchecked Sendable {
-        private let lock = NSLock()
-        private var made: [(source: Source, layers: PhotoLayers)] = []
-        func of(_ source: Source) -> PhotoLayers? { lock.withLock { made.first { $0.source == source }?.layers } }
-        func keep(_ layers: PhotoLayers, for source: Source) {
-            lock.withLock {
-                made.append((source, layers))
-                if made.count > 2 { made.removeFirst() }
-            }
-        }
+        private final class Kept { let layers: PhotoLayers; init(_ layers: PhotoLayers) { self.layers = layers } }
+        private let made = NSCache<NSString, Kept>()
+        init() { made.countLimit = 8 }
+        func of(_ source: Source) -> PhotoLayers? { made.object(forKey: source.name)?.layers }
+        func keep(_ layers: PhotoLayers, for source: Source) { made.setObject(Kept(layers), forKey: source.name) }
     }
     private static let recent = Recent()
 

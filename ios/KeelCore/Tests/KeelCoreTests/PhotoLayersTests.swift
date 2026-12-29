@@ -101,3 +101,53 @@ private func mark(_ pixels: [UInt8], _ width: Int, _ height: Int, from: Double, 
     }
     for row in [256, 384] { for (one, other) in zip(color(deep[0], row), color(plain[0], row)) { #expect(abs(one - other) < 4, "\(color(deep[0], row)) instead of \(color(plain[0], row))") } }
 }
+
+/// In a set the camera never stops: it leaves a photo as fast as it comes in, and slows down to look. The next photo goes the other way.
+@Test func theCameraPassesThroughAPhoto() throws {
+    let layers = try #require(PhotoLayers(CIImage(cgImage: scene(360, 640)), size: CGSize(width: 360, height: 640), near: nil))
+    func apart(_ share: Double, _ turn: Double) throws -> Double {
+        let parts = try #require(layers.pass(share, turn: turn)), seen = pixels(parts.front?.composited(over: parts.back) ?? parts.back, 360, 640)
+        // No edge ever shows.
+        #expect(stride(from: 3, to: seen.count, by: 4).allSatisfy { seen[$0] > 250 })
+        return try #require(mark(seen, 360, 640, from: 0.6, to: 1)) - #require(mark(seen, 360, 640, from: 0.1, to: 0.5))
+    }
+    let right = try [0, 0.2, 0.4, 0.6, 0.8, 1].map { try apart($0, 1) }, left = try [0, 1].map { try apart($0, -1) }
+    #expect(abs(right[5] - right[0]) > 0.04 && (right[5] - right[0]) * (left[1] - left[0]) < 0, "\(right), \(left)")
+    #expect(abs(right[1] - right[0]) > 1.5 * abs(right[3] - right[2]) && abs(right[5] - right[4]) > 1.5 * abs(right[3] - right[2]), "\(right)")
+}
+
+/// The next photo is behind the one before while the camera flies through it, and then alone. Fewer photos come round again, and a video goes along.
+@Test(arguments: [Finish.Shape.tall, .wide, .square]) func aSetFliesFromPhotoToPhoto(_ shape: Finish.Shape) async throws {
+    let folder = try workspace(), texts = ["", ""], template = Template.moments, length = template.filmLength(texts)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func plain(_ red: Double, _ green: Double, _ blue: Double) -> CGImage {
+        let context = CGContext(data: nil, width: 720, height: 1280, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 720, height: 1280))
+        return context.makeImage()!
+    }
+    let red = try await Still.film(plain(0.8, 0.1, 0.1), to: folder.appending(path: "red.mp4"), length: length), green = try await Still.film(plain(0.1, 0.8, 0.1), to: folder.appending(path: "green.mp4"), length: length)
+    try await film(folder.appending(path: "blue.mp4"), red: 25, green: 25, blue: 205, seconds: 3)
+    let blue = try await Media.info(AVURLAsset(url: folder.appending(path: "blue.mp4")))
+    let three = [Template.Media(file: "red.mp4", info: red), .init(file: "green.mp4", info: green), .init(file: "blue.mp4", info: blue)]
+    var project = try #require(template.make(texts, media: template.pictures(texts).map { three[$0 % 3] }, sound: false))
+    project.finish.shape = shape
+    let plan = project.plan, cut = try await CutVideo.build(project, plan: plan, folder: folder, painter: CaptionPainter(project, plan: plan, folder: folder), finish: project.finish, shortSide: 360)
+    let maker = AVAssetImageGenerator(asset: cut.asset), width = Int(cut.size.width), height = Int(cut.size.height)
+    (maker.videoComposition, maker.requestedTimeToleranceBefore, maker.requestedTimeToleranceAfter) = (cut.video, .zero, .zero)
+    func middle(_ second: Double) async throws -> [Int] {
+        let seen = pixels(CIImage(cgImage: try await maker.image(at: CMTime(seconds: second, preferredTimescale: 600)).image), width, height), at = (height / 2 * width + width / 2) * 4
+        return seen[at..<at + 3].map(Int.init)
+    }
+    var start = 0.0
+    for (at, slot) in template.slots(texts).enumerated() {
+        let now = try await middle(start + slot.length * 0.6), before = (at + 2) % 3
+        #expect(now[at % 3] > 150 && now[(at + 1) % 3] < 90 && now[before] < 90, "photo \(at): \(now)")
+        if at > 0 {
+            let first = try await middle(start + 0.04), halfway = try await middle(start + 0.2)
+            #expect(first[before] > 150 && first[at % 3] < 100, "just after the cut to \(at): \(first)")
+            #expect(halfway[before] > 40 && halfway[at % 3] > 60, "on the way to \(at): \(halfway)")
+        }
+        start += slot.length
+    }
+    #expect(abs(cut.duration - start) < 0.1 && start < 15)
+}
