@@ -14,6 +14,7 @@ struct CameraView: View {
     let done: (Recording) -> Void
     let files: () -> Void
     let photos: ([PhotosPickerItem]) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @AppStorage("script") private var script = ""
     @AppStorage("scriptSpeed") private var speed = 40.0
@@ -98,7 +99,7 @@ struct CameraView: View {
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
         .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: keys).accessibilityHidden(true) } }
-        .statusBarHidden(light && isFront)
+        .statusBarHidden() // the clock was hard to read over a bright picture
         .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
@@ -272,18 +273,31 @@ struct CameraView: View {
                 if script.isEmpty { Spacer(minLength: 0) } else { prompter.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scriptBox = $0; clearScript() } }
                 if shown && !railOnLeft { rail.padding(.top, duo == nil ? 0 : -56) } else if !shown { Color.clear.frame(width: 52, height: 1) }
             }
-            .animation(.snappy, value: railOnLeft)
+            .animation(reduceMotion ? nil : .snappy, value: railOnLeft)
             .padding(.top, 8)
             Spacer(minLength: 0)
             if state == .counting { Text("\(countdown)").font(.system(size: 96, weight: .bold)).foregroundStyle(.white).shadow(radius: 8) }
             Spacer(minLength: 0)
-            if lens.steps.count > 1 { zoomSteps.padding(.bottom, 10) }
-            if state != .recording && state != .counting && parts.isEmpty { lengths.padding(.bottom, 38) } else { meter.padding(.bottom, 38) }
+            Group {
+                if lens.steps.count > 1 { zoomSteps.padding(.bottom, 10) }
+                if state != .recording && state != .counting && parts.isEmpty { lengths.padding(.bottom, 38) } else { meter.padding(.bottom, 38) }
+            }
+            .frame(maxWidth: .infinity, alignment: rows)
             bottom
         }
+        .animation(reduceMotion ? nil : .snappy, value: rows)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
         .padding(.horizontal, 16).padding(.vertical, onMac ? 12 : 0)
+        .padding(.top, !onMac && screen.width > 0 && screen.minY < 20 ? 10 : 0) // an iPhone with a Home button has no edge of its own up there
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// The zoom and what's below it step aside too, when the small picture comes under them.
+    private var rows: Alignment {
+        guard duo != nil, screen.width > 0 else { return .center }
+        let width = screen.width + 32, place = inset.rect(in: CGSize(width: width, height: width * 16 / 9)), end = screen.maxY - 110
+        guard place.minY - 22 < end, place.maxY + 22 > end - 98, abs(place.midX - width / 2) < place.width / 2 + 14 + 122 else { return .center }
+        return place.midX > width / 2 ? .leading : .trailing
     }
 
     /// The tools step aside when the small picture comes under them.
@@ -395,7 +409,7 @@ struct CameraView: View {
             ForEach([(60.0, "60s"), (180, "3m"), (900, "15m"), (3595, "60m")], id: \.0) { seconds, name in
                 Button { limit = seconds } label: {
                     Text(name).font(.subheadline.bold()).foregroundStyle(limit == seconds ? .black : .white).shadow(color: .black.opacity(limit == seconds ? 0 : 0.6), radius: 3)
-                        .frame(minWidth: 56, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule).ownFace()
+                        .frame(minWidth: rows == .center ? 56 : 48, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule).ownFace()
                         .padding(.vertical, 4).contentShape(.rect)
                 }
                 .quietButton().accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
@@ -684,15 +698,16 @@ struct CameraSettings: View {
     @Binding var bright: Double
     @State private var mics: [Mic] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
             Form { Group {
                 if DuoCamera.isSupported {
                     Section {
-                        Toggle(isOn: $duo) { Label("Two cameras", systemImage: "pip") }
+                        Toggle(isOn: $duo) { name("Two cameras", "pip") }
                         if duo {
-                            Toggle(isOn: $follows) { Label("Keep my face centered", systemImage: "face.dashed") }
+                            Toggle(isOn: $follows) { name("Keep my face centered", "face.dashed") }
                             if follows {
                                 Picker("Face zoom", selection: $framing) { Text("Wide").tag(Framing.wide); Text("Medium").tag(Framing.medium); Text("Close").tag(Framing.close) }.pickerStyle(.segmented)
                             }
@@ -702,23 +717,23 @@ struct CameraSettings: View {
                                 Button("Upper right") { corner(0.81, 0.2) }
                                 Button("Lower left") { corner(0.19, 0.72) }
                                 Button("Lower right") { corner(0.81, 0.72) }
-                            } label: { Label("Move to a corner", systemImage: "arrow.up.left.and.arrow.down.right") }
+                            } label: { name("Move to a corner", "arrow.up.left.and.arrow.down.right") }
                         }
                     } footer: { Group { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }.foregroundStyle(Color.muted) }
                 }
                 Section {
                     LabeledContent { Picker("Quality", selection: $uhd) { Text("HD").tag(false); Text("4K").tag(true) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has4K || duo) }
-                        label: { Label("Quality", systemImage: "4k.tv") }
+                        label: { name("Quality", "4k.tv") }
                     LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60 || duo) }
-                        label: { Label("Frame rate", systemImage: "speedometer") }
-                    Toggle(isOn: $steady) { Label("Stabilization", systemImage: "gyroscope") }
+                        label: { name("Frame rate", "speedometer") }
+                    Toggle(isOn: $steady) { name("Steady video", "gyroscope") }
                 } header: { Text("Video").foregroundStyle(Color.muted) } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.").foregroundStyle(Color.muted) }
                 Section {
                     Picker(selection: $mic) {
                         Text("Automatic").tag("")
                         ForEach(mics) { Text($0.name).tag($0.id) }
                         if !mic.isEmpty, !mics.contains(where: { $0.id == mic }) { Text("Not connected").tag(mic) }
-                    } label: { Label("Microphone", systemImage: "mic") }
+                    } label: { name("Microphone", "mic") }
                 } header: { Text("Sound").foregroundStyle(Color.muted) }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
                     footer: { Text(onMac ? "While filming, click to focus, hold to lock, drag up or down for brightness, and pinch to zoom." : "While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
@@ -729,6 +744,11 @@ struct CameraSettings: View {
         .tint(Color.onFilm).presentationBackground(Color(white: 0.11))
         .presentationDetents([.medium, .large])
         .onAppear { mics = Camera.mics }
+    }
+
+    /// A row's name. It leaves its picture out at the largest text sizes, so that no word has to break.
+    @ViewBuilder private func name(_ title: String, _ symbol: String) -> some View {
+        if textSize.isAccessibilitySize { Text(title) } else { Label(title, systemImage: symbol) }
     }
 
     private func corner(_ x: Double, _ y: Double) { inset = Inset(x: x, y: y, width: inset.width) }
