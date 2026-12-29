@@ -651,7 +651,8 @@ final class EditorModel {
         if case .working = export {} else { export = .idle }
         project.exported = exported
         loadThumbs()
-        let at = sourceTime
+        // Another tune can start the first photo earlier. Someone at the start stays there, or Play would leave out the first beat.
+        let at = project.template != nil && time < 0.02 ? nil : sourceTime
         refresh()
         cutNote = nil
         library.save(project)

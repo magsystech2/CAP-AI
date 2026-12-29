@@ -370,7 +370,7 @@ final class Library {
     /// Build the same timed composition for the preview and the saved project.
     static func assemble(_ order: TemplateOrder, in home: URL, preview: Bool,
                          progress: (Int, Int) -> Void = { _, _ in }) async throws -> Project {
-        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), length = order.template.filmLength(order.texts), deep = order.template.isDeep, items = Array(order.items.prefix(spots))
+        let places = order.template.pictures(order.texts), spots = order.template.room(order.texts), beat = order.tune?.beat, length = order.template.filmLength(order.texts, beat: beat), deep = order.template.isDeep, items = Array(order.items.prefix(spots))
         guard !items.isEmpty else { throw MediaError.unreadable }
         var ready: [Template.Media] = []
         for (index, item) in items.enumerated() {
@@ -406,7 +406,7 @@ final class Library {
             }
         }
         // Fewer than the design has places for: they come round again.
-        guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound, wide: order.wide) else { throw MediaError.unreadable }
+        guard var project = order.template.make(order.texts, media: places.map { ready[$0 % ready.count] }, sound: order.sound, wide: order.wide, beat: beat) else { throw MediaError.unreadable }
         if order.grain { project.finish.grain = true }
         if order.light { project.finish.light = true }
         // Under the sound of the videos when that stays, else on its own.

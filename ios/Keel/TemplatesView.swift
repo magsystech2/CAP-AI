@@ -744,7 +744,7 @@ private struct TemplatePage: View {
             }
             Section {
                 music.onChange(of: tune) { _, now in if let now { player.play(now) } else { player.stop() } }
-            } footer: { Text("Made for LineCut, so you can post videos with it. You can add your own music in the editor.").foregroundStyle(Color.muted) }
+            } footer: { Text((template == .moments ? "Pick a tune and your photos land on its beat. The tunes were made for LineCut, so you can post videos with them." : "Made for LineCut, so you can post videos with it.") + " You can add your own music in the editor.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).readableForm(760).backdrop()
         .scrollDismissesKeyboard(.interactively)
@@ -851,7 +851,7 @@ private struct TemplatePage: View {
             return (item.isPhoto ? nil : item.length, Double(size.width / max(1, size.height)))
         }
         previousOrder = items.map(\.id)
-        let order = template.arrangement(texts, candidates: candidates)
+        let order = template.arrangement(texts, candidates: candidates, beat: tune?.beat)
         let original = items
         items = order.map { original[$0] }
     }

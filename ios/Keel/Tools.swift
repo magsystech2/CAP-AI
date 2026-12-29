@@ -495,7 +495,7 @@ struct SoundSheet: View {
             ForEach(model.project.sounds) { sound in
                 Section(sound.title) {
                     VolumeDial(model: model, sound: sound)
-                    Button("Remove", role: .destructive) { model.update { $0.sounds.removeAll { $0.id == sound.id } } }
+                    Button("Remove", role: .destructive) { model.update { $0.sounds.removeAll { $0.id == sound.id }; if sound.isTune { $0.land(on: nil) } } }
                 }
             }
         }
@@ -599,7 +599,11 @@ struct MusicList: View {
 
     var body: some View {
         ScrollViewReader { scroll in List { Group {
-            Section { rows(Tune.everyday) }
+            Section { rows(Tune.everyday) } header: {
+                if model.project.keepsBeat {
+                    Text("Photos land on the beat, so the length of your video changes with the tune.").font(.footnote).foregroundStyle(Color.muted).textCase(nil)
+                }
+            }
             Section { rows(Tune.southIndian) } header: { Text("South Indian").foregroundStyle(Color.muted) } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
         // Its volume is under it, so the tune in the video is in sight right away.
@@ -624,11 +628,12 @@ struct MusicList: View {
     }
 
     private func choose(_ tune: Tune?) {
-        guard let tune else { model.update { $0.setTune(nil) }; return }
-        // Quiet under someone talking, and louder where there is only a picture.
-        let volume = model.project.template == nil ? 0.15 : model.project.mutesClips == true ? 1 : 0.3
         var changed = model.project
-        do { try tune.add(to: &changed, in: model.file(""), volume: volume); model.update { $0.sounds = changed.sounds }; failed = false } catch { failed = true }
+        // Quiet under someone talking, and louder where there is only a picture.
+        let volume = changed.template == nil ? 0.15 : changed.mutesClips == true ? 1 : 0.3
+        do { if let tune { try tune.add(to: &changed, in: model.file(""), volume: volume) } else { changed.setTune(nil) }; failed = false } catch { failed = true; return }
+        changed.land(on: tune?.beat)
+        model.update(said: changed.keepsBeat ? "The video is \(Int(changed.plan.length.rounded())) seconds long" : nil) { ($0.sounds, $0.take) = (changed.sounds, changed.take) }
     }
 }
 

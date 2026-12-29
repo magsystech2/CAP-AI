@@ -40,7 +40,10 @@ public enum Setting: Equatable, Sendable {
         case .captionStyle(let style): p.look.style = style
         case .capitals(let on): p.look.capitals = on; p.look.show()
         case .music(let times): for at in p.sounds.indices where p.sounds[at].kind == .music { p.sounds[at].volume = Self.louder(p.sounds[at].volume, times) }
-        case .noMusic: p.sounds.removeAll { $0.kind == .music }
+        case .noMusic:
+            let hadTune = p.sounds.contains(where: \.isTune)
+            p.sounds.removeAll { $0.kind == .music }
+            if hadTune { p.land(on: nil) }
         }
     }
 

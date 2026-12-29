@@ -220,23 +220,24 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Its words are near the top, so a cropped sample keeps that part.
     public var startsAtTop: Bool { [.moments, .oneDay, .birthday, .holiday, .product, .beforeAfter, .list].contains(self) }
 
-    /// The places to fill. Big words has one for each word.
-    public func slots(_ texts: [String]) -> [Slot] {
-        let all = places(texts)
+    /// The places to fill. Big words has one for each word. With a tune, 3D moments keeps to its beat.
+    public func slots(_ texts: [String], beat: Beat? = nil, held: [Double] = []) -> [Slot] {
+        let all = places(texts), stays = self == .moments ? beat?.stays(all.count, title: said(0, texts), ending: said(1, texts), held: held) : nil
         return all.enumerated().map { at, place in
             var slot = place
+            if let stays { slot.length = stays[at] }
             // A white box reads well on any photo, and the list's own title stands in the middle.
             if startsAtTop { slot.dressing.wordsOnTop = [.card, .stack].contains(slot.dressing.layout) || self == .beforeAfter || (self == .list && at > 0) }
             if self == .moments {
                 slot.dressing.move = .photo3D
                 // Only the photos that have words need the shade behind them.
-                slot.dressing.wordsOnTop = at == 0 ? says(0, texts) : at == all.count - 1 && says(1, texts)
+                slot.dressing.wordsOnTop = at == 0 ? !said(0, texts).isEmpty : at == all.count - 1 && !said(1, texts).isEmpty
             }
             return slot
         }
     }
-    private func says(_ line: Int, _ texts: [String]) -> Bool {
-        !(texts.indices.contains(line) ? texts[line] : lines[line].text).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func said(_ line: Int, _ texts: [String]) -> String {
+        (texts.indices.contains(line) ? texts[line] : lines[line].text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private func places(_ texts: [String]) -> [Slot] {
         func slot(_ length: Double, _ layout: Dressing.Layout, _ entrance: Dressing.Entrance, _ tilt: Double = 0, dim: Double = 0, again: Bool = false) -> Slot { Slot(length: length, dressing: Dressing(layout, entrance, tilt: tilt, dim: dim), again: again) }
@@ -277,15 +278,17 @@ public enum Template: String, Codable, CaseIterable, Identifiable, Sendable {
     }
     /// How many different pictures there is room for.
     public func room(_ texts: [String]) -> Int { (pictures(texts).last ?? 0) + 1 }
-    /// Photos become films this long, so every place can be filled.
-    public func filmLength(_ texts: [String]) -> Double { max(Still.length, (slots(texts).map(\.length).max() ?? 0) + 0.5) }
+    /// Photos become films this long, so every place can be filled, and 3D moments has room for a slower tune later.
+    public func filmLength(_ texts: [String], beat: Beat? = nil) -> Double { max(self == .moments ? 5 : Still.length, (slots(texts, beat: beat).map(\.length).max() ?? 0) + 0.5) }
 
     /// A normal project with everything in place. There is one clip for each place, in order.
-    public func make(_ texts: [String], media: [Media], sound: Bool, wide: Bool = false) -> Project? {
-        let slots = slots(texts)
+    public func make(_ texts: [String], media: [Media], sound: Bool, wide: Bool = false, beat: Beat? = nil) -> Project? {
+        let slots = slots(texts, beat: beat, held: media.map { Beat.room($0.info) })
         guard media.count == slots.count, !media.isEmpty else { return nil }
+        let exact = self == .moments ? Beat.parts(of: media.map(\.info), texts: texts, beat: beat) : nil
         /// The part of a clip that plays: from its middle, or all of a shorter one.
         func part(_ at: Int) -> Span {
+            if let exact { return exact[at] }
             let room = media[at].info.duration - slots[at].length
             guard room > 0.1 else { return Span(0, media[at].info.duration) }
             let fps = media[at].info.fps, from = (room / 2 * fps).rounded(.down) / fps
@@ -389,13 +392,13 @@ extension Project {
 extension Template {
     /// Match the longest places first. Repeated pictures share a source, so it
     /// must fit the longest appearance. Unused candidates remain available.
-    public func arrangement(_ texts: [String], candidates: [(duration: Double?, aspect: Double)]) -> [Int] {
+    public func arrangement(_ texts: [String], candidates: [(duration: Double?, aspect: Double)], beat: Beat? = nil) -> [Int] {
         guard !candidates.isEmpty else { return [] }
         let places = pictures(texts)
         let count = min(room(texts), candidates.count)
         guard count > 0 else { return Array(candidates.indices) }
         var needs = Array(repeating: 0.0, count: count)
-        for (place, slot) in zip(places, slots(texts)) {
+        for (place, slot) in zip(places, slots(texts, beat: beat)) {
             let i = place % count
             needs[i] = max(needs[i], slot.length)
         }
