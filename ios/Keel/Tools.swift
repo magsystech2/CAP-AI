@@ -9,6 +9,8 @@ struct ToolSheet<Content: View, Next: View>: View {
     let title: String
     /// What just happened, in sight whichever section the tap was in.
     var message = ""
+    /// Changes when the sheet turns to something else, which then starts at its top.
+    var page: AnyHashable?
     @ViewBuilder let content: Content
     /// What comes next, in sight however long the page is.
     @ViewBuilder let next: Next
@@ -18,7 +20,7 @@ struct ToolSheet<Content: View, Next: View>: View {
     var body: some View {
         NavigationStack {
             // Without its own gray page, the sheet stays glass over the video.
-            Form { Group { content }.listRowBackground(Color.frost) }.glassForm()
+            Form { Group { content }.listRowBackground(Color.frost) }.id(page).glassForm()
                 .toolPage(docked)
                 .messageBar(message)
                 // An empty view by itself would take the whole page.
@@ -31,7 +33,9 @@ struct ToolSheet<Content: View, Next: View>: View {
 }
 
 extension ToolSheet where Next == EmptyView {
-    init(title: String, message: String = "", @ViewBuilder content: () -> Content) { self.init(title: title, message: message, content: content) { EmptyView() } }
+    init(title: String, message: String = "", page: AnyHashable? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, message: message, page: page, content: content) { EmptyView() }
+    }
 }
 
 extension View {
@@ -322,7 +326,7 @@ struct OverlaySheet: View {
     private let stickers = ["🔥", "👇", "✅", "❤️", "😂", "⭐️", "👀", "🛒"]
 
     var body: some View {
-        ToolSheet(title: "Text and stickers", message: message) {
+        ToolSheet(title: "Text and stickers", message: message, page: model.placing) {
             if let overlay = model.project.overlays.first(where: { $0.id == model.placing }) { editor(overlay) }
             else {
                 Section {
