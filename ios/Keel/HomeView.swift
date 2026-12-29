@@ -13,9 +13,9 @@ struct HomeView: View {
     @State private var opening: EditorStart?
     /// The tool the next video is for.
     @State private var pending: AppTool?
-    @State private var showsTools = false
     @State private var showsKeys = false
     @FocusState private var finding: Bool
+    /// The tool that needs a video, while the person picks one.
     @State private var choosing: AppTool?
     @State private var afterTools: (() -> Void)?
     @State private var prompting = false
@@ -90,15 +90,15 @@ struct HomeView: View {
                     .padding(12).allowsHitTesting(false)
             }
         }
-        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, templates: { templates = TemplateChoice() }, tools: { showsTools = true }, show: { showsCredits = false; tab = $0 }, find: find, keys: { showsKeys = true },
+        .focusedSceneValue(\.home, canStart ? HomeActions(open: openFromFinder, film: { film() }, findTitle: tab == .tools ? "Find a Tool" : "Find a Project", find: find, keys: { showsKeys = true },
                                                             add: { add($0) }, last: lastProject.map { id in { opening = nil; path = [id] } }, pick: library.projects.isEmpty ? nil : { tab = .projects; (selecting, chosen, search) = (true, [], "") }, layout: { tab = .projects; asGrid.toggle() }, sidebar: { withAnimation(reduceMotion ? nil : .default) { sidebarVisible.toggle() } }) : nil)
         .focusedSceneValue(\.picks, picks)
-        .focusedSceneValue(\.go, canGo ? GoActions(show: { page in go(to: page) { } }, templates: library.isWorking ? nil : { if templates == nil, !library.isWorking { go { templates = TemplateChoice() } } }, tools: library.isWorking ? nil : { if !showsTools, !library.isWorking { go { showsTools = true } } }, add: library.isWorking ? nil : { kind in if adding != kind, !library.isWorking { go { add(kind) } } }) : nil)
+        .focusedSceneValue(\.go, canGo ? GoActions(show: { page in go(to: page) { if page == .tools { typeSoon() } } }, templates: library.isWorking ? nil : { if templates == nil, !library.isWorking { go { templates = TemplateChoice() } } }, add: library.isWorking ? nil : { kind in if adding != kind, !library.isWorking { go { add(kind) } } }) : nil)
         .keyHints(leading: path.isEmpty && sidebarVisible ? 240 : 0)
-        .overlay { if onMac && showsTools { toolsWindow.transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showsTools || adding != nil)
+        .overlay { if onMac, let tool = choosing { videoWindow(tool).transition(.opacity) } else if onMac, let kind = adding { addWindow(kind).transition(.opacity) } }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: choosing != nil || adding != nil)
         .onChange(of: adding) { _, kind in if onMac && kind == nil { afterAdding?(); afterAdding = nil } }
-        .onChange(of: showsTools) { _, shown in if onMac && !shown { afterTools?(); afterTools = nil } }
+        .onChange(of: choosing) { _, tool in if onMac && tool == nil { afterTools?(); afterTools = nil } }
         .sheet(isPresented: $showsKeys) { ShortcutsSheet() }
     }
 
@@ -118,16 +118,17 @@ struct HomeView: View {
     private func saveChosen() { library.exportAll(library.projects.map(\.id).filter(chosen.contains)); (chosen, selecting) = ([], false) }
 
     private func find() {
-        tab = .projects
-        // Once the field is on the page.
-        Task { try? await Task.sleep(for: .seconds(0.15)); finding = true }
+        if tab != .tools { tab = .projects }
+        typeSoon()
     }
+    /// Puts the cursor in the search, once the field is on the page.
+    private func typeSoon() { Task { try? await Task.sleep(for: .seconds(0.15)); finding = true } }
 
     /// Nothing else is open or being made.
-    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsTools && !showsKeys && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+    private var canStart: Bool { path.isEmpty && !library.isWorking && importing == nil && !filming && templates == nil && !showsKeys && adding == nil && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && !selecting && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     /// Leaving loses nothing: no filming, no template being filled in, and no question waiting for an answer.
-    private var canGo: Bool { onMac && !fillingTemplate && importing == nil && !filming && !showsKeys && introduced && !choosingFile && !arranging && !exportingBatch && choosing == nil && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
+    private var canGo: Bool { onMac && !fillingTemplate && importing == nil && !filming && !showsKeys && introduced && !choosingFile && !arranging && !exportingBatch && waiting == nil && renaming == nil && moving == nil && deleting == nil && !deletingMany && library.saving == nil }
 
     /// Closes whatever lies over the pages, then does the next thing once it is gone.
     private func go(to page: Workspace? = nil, _ next: @escaping () -> Void) {
@@ -141,7 +142,7 @@ struct HomeView: View {
     }
     private func close(then next: @escaping () -> Void) {
         if templates != nil { afterTools = next; templates = nil }
-        else if showsTools { afterTools = next; showsTools = false }
+        else if choosing != nil { afterTools = next; choosing = nil }
         else if adding != nil { afterAdding = next; adding = nil }
         else if !path.isEmpty { path = []; Task { try? await Task.sleep(for: .seconds(0.6)); if path.isEmpty { next() } } }
         else { next() }
@@ -227,6 +228,7 @@ struct HomeView: View {
                 case .projects: projects.sealed()
                 case .batch: batchTab.sealed()
                 case .surprise: SurpriseView(maker: maker, finish: make).sealed()
+                case .tools: AllToolsView(search: search, open: open, preview: { templates = TemplateChoice(template: $0) }) { if !onMac { searchField } }.sealed()
                 default: if onMac { desktopHome.sealed() } else { home.sealed() }
                 }
             }
@@ -262,7 +264,7 @@ struct HomeView: View {
             // Its tools are pages with a stack of their own, and beside the video they can't sit inside this one.
             if onMac, let project = library.projects.first(where: { $0.id == path.last }) {
                 EditorView(project: project, library: library, start: opening) { path = [] }.id(project.id)
-            } else { pages.sealed().environment(\.keysAway, adding != nil || showsTools) }
+            } else { pages.sealed().environment(\.keysAway, adding != nil || choosing != nil) }
         }
         .sealed()
         .onChange(of: library.wantsAnother) { _, wants in
@@ -310,19 +312,12 @@ struct HomeView: View {
             Button("Move") { assign(project, to: folderName) }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Enter a new or existing name. Leave blank to remove the folder label.") } }
-        .sheet(isPresented: onMac ? .constant(false) : $showsTools, onDismiss: { afterTools?(); afterTools = nil }) {
-            AllToolsSheet(preview: { template in
-                afterTools = { templates = TemplateChoice(template: template) }
-                showsTools = false
-            }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
-            .sharing(library)
-        }
-        .sheet(item: $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
-            AllToolsSheet(tool: tool) { tool, project in afterTools = { use(tool, on: project) }; choosing = nil }
+        .sheet(item: onMac ? .constant(nil) : $choosing, onDismiss: { afterTools?(); afterTools = nil }) { tool in
+            ToolVideoSheet(tool: tool) { project in afterTools = { use(tool, on: project) }; choosing = nil }
             .sharing(library)
         }
         .fullScreenCover(item: $templates, onDismiss: { afterTools?(); afterTools = nil }) { choice in
-            TemplatesSheet(first: choice.template, filling: $fillingTemplate) { order, save in afterTools = { make(order, save: save) }; templates = nil }
+            TemplatesSheet(first: choice.template, filling: $fillingTemplate, home: { go(to: .home) { } }) { order, save in afterTools = { make(order, save: save) }; templates = nil }
             .environment(\.popped, false).environment(\.around, scheme)
             .sharing(library)
         }
@@ -381,6 +376,16 @@ struct HomeView: View {
     private var plain: Bool { intent == .manual && pending == nil }
 
     private func film(script: Bool = false) { (intent, pending, prompting) = (.auto, nil, script); filming = true }
+
+    /// From All tools. One that works on a video asks for which, unless there is none to choose from.
+    private func open(_ tool: AppTool) { if tool.start != nil && !library.projects.isEmpty { choosing = tool } else { use(tool, on: nil) } }
+
+    /// Return in the search of All tools opens what it found first.
+    private func openFound() {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, canStart else { return }
+        if let tool = AppTool.found(query).first { open(tool) } else if let template = Template.allCases.first(where: { $0.matches(query) }) { templates = TemplateChoice(template: template) }
+    }
 
     /// Starts a tool, on a project or on a new video.
     private func use(_ tool: AppTool, on project: Project?) {
@@ -485,12 +490,9 @@ struct HomeView: View {
         .ignoresSafeArea()
     }
 
-    private var toolsWindow: some View {
-        popup(width: 720) { showsTools = false } _: {
-            AllToolsSheet(preview: { template in
-                afterTools = { templates = TemplateChoice(template: template) }
-                showsTools = false
-            }, close: { showsTools = false }) { tool, project in afterTools = { use(tool, on: project) }; showsTools = false }
+    private func videoWindow(_ tool: AppTool) -> some View {
+        popup(width: 520) { choosing = nil } _: {
+            ToolVideoSheet(tool: tool, close: { choosing = nil }) { project in afterTools = { use(tool, on: project) }; choosing = nil }
         }
     }
 
@@ -506,9 +508,10 @@ struct HomeView: View {
             sidebarRow("Home", "house", .home) { tab = .home }.keyTag("⌘1")
             sidebarRow("Projects", "folder", .projects) { tab = .projects }.keyTag("⌘2")
             sidebarRow("Templates", AppTool.templates.symbol) { templates = TemplateChoice() }.keyTag("⌘T")
-                .disabled(!canStart)
+                // Behind an open window no row can be pressed, so this one shouldn't be the only gray one.
+                .disabled(!canStart && adding == nil && choosing == nil)
             sidebarRow("Multi", Workspace.batch.icon, .batch) { tab = .batch }.keyTag("⌘3")
-            sidebarRow("All tools", "square.grid.2x2") { showsTools = true }.keyTag("⌘K").disabled(!canStart)
+            sidebarRow("All tools", Workspace.tools.icon, .tools) { tab = .tools }.keyTag("⌘K")
             sidebarRow("Surprise", "gift", .surprise) { tab = .surprise }.keyTag("⌘4")
             Spacer(minLength: 12)
             sidebarRow("Settings", "gearshape", .profile) { tab = .profile }.keyTag("⌘,")
@@ -792,8 +795,8 @@ struct HomeView: View {
             Group {
                 HStack(spacing: 8) {
                     LookButton()
-                    Button { showsTools = true } label: {
-                        Label("All tools", systemImage: "square.grid.2x2").font(.subheadline.weight(.semibold)).fixedSize()
+                    Button { tab = .tools } label: {
+                        Label("All tools", systemImage: Workspace.tools.icon).font(.subheadline.weight(.semibold)).fixedSize()
                             .padding(.horizontal, 14).frame(height: 44).gloss(false, in: .capsule).contentShape(.capsule)
                     }
                 }
@@ -1004,8 +1007,8 @@ struct HomeView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Color.muted).accessibilityHidden(true)
-            TextField("Search", text: $search, prompt: Text("Name or words you said").foregroundStyle(Color.muted))
-                .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled().focused($finding)
+            TextField(tab == .tools ? "Find a tool" : "Search", text: $search, prompt: Text(tab == .tools ? "Find a tool or template" : "Name or words you said").foregroundStyle(Color.muted))
+                .foregroundStyle(Color.ink).submitLabel(.search).autocorrectionDisabled().focused($finding).onSubmit { if onMac && tab == .tools { openFound() } }
             if !search.isEmpty {
                 Button { search = "" } label: { Label("Clear search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(Color.muted).frame(width: 44, height: 44).contentShape(.rect) }
             }
@@ -1021,10 +1024,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(selecting ? (chosen.isEmpty ? "Choose videos" : "\(chosen.count) chosen") : tab == .profile ? "Settings" : tab.rawValue).font(onMac ? heading(34, dark: 30) : .display(.largeTitle)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 if tab == .projects && !selecting { Text("Create, manage and revisit your videos.").font(.subheadline).foregroundStyle(Color.muted) }
+                if tab == .tools { Text("Everything LineCut can do, in one place.").font(.subheadline).foregroundStyle(Color.muted) }
                 if tab == .batch { Text("Several videos in one go.").font(.subheadline).foregroundStyle(Color.muted) }
                 if tab == .surprise { Text("A video made from your own photos. Nothing is saved until you say so.").font(.subheadline).foregroundStyle(Color.muted) }
             }
             Spacer()
+            if tab == .tools { searchField.frame(maxWidth: 280).keyTag(search.isEmpty ? "⌘F" : nil) }
             if tab == .projects {
                 if !selecting && !library.projects.isEmpty { searchField.frame(maxWidth: 280).keyTag(search.isEmpty ? "⌘F" : nil) }
                 if !library.projects.isEmpty { Button(selecting ? "Done" : "Select") { selecting.toggle(); chosen = []; search = "" }.plainButton().keyTag("⌥⌘S", .corner) }
@@ -1033,7 +1038,7 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, tab == .projects ? 6 : 0).frame(maxWidth: 1180).frame(maxWidth: .infinity)
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, tab == .projects || tab == .tools ? 6 : 0).frame(maxWidth: 1180).frame(maxWidth: .infinity)
     }
 
     private var arrangeMenu: some View {

@@ -101,6 +101,8 @@ struct TemplatesSheet: View {
     let make: (TemplateOrder, _ save: Bool) -> Void
     /// Photos and words are being put into a template.
     @Binding private var filling: Bool
+    /// Leaves for Home, whatever page lies behind.
+    let home: () -> Void
     @State private var maker = SurpriseMaker(week: true)
     private enum Step: Hashable { case week, look(Template, [Template]), fill(Template, [PhotosPickerItem]) }
     @State private var path: [Step]
@@ -110,11 +112,11 @@ struct TemplatesSheet: View {
     private var found: [Template] { Template.allCases.filter { search.isEmpty ? (group == .saved ? saved.has($0) : group.holds($0)) : $0.matches(search) } }
     @AppStorage(Appearance.key) private var look = Appearance.light
     @Environment(\.around) private var around
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(first: Template?, filling: Binding<Bool> = .constant(false), make: @escaping (TemplateOrder, _ save: Bool) -> Void) {
+    init(first: Template?, filling: Binding<Bool> = .constant(false), home: @escaping () -> Void, make: @escaping (TemplateOrder, _ save: Bool) -> Void) {
         self.make = make
+        self.home = home
         _filling = filling
         _path = State(initialValue: first.map { [.look($0, Template.allCases)] } ?? [])
     }
@@ -144,7 +146,7 @@ struct TemplatesSheet: View {
             .searchToolbarBehavior(onMac ? .automatic : .minimize)
             .navigationTitle(onMac ? "" : "Templates")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.keyboardShortcut(path.isEmpty ? .cancelAction : nil) }
+                ToolbarItem(placement: .topBarLeading) { Button(action: home) { Image(systemName: Workspace.home.icon) }.keyboardShortcut(path.isEmpty ? .cancelAction : nil).accessibilityLabel("Home").help("Home (Esc)") }
                 ToolbarItem(placement: .primaryAction) { LookButton(bare: true) }
             }
             .navigationDestination(for: Step.self) { step in

@@ -4,9 +4,9 @@ import SwiftUI
 import KeelCore
 
 enum Workspace: String, CaseIterable {
-    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You", surprise = "Surprise"
-    /// An iPhone opens Surprise from Home, as its bar is full.
-    static let bar = allCases.filter { $0 != .surprise }
+    case home = "Home", projects = "Projects", camera = "Film", batch = "Multi", profile = "You", surprise = "Surprise", tools = "All tools"
+    /// An iPhone opens Surprise and All tools from Home, as its bar is full.
+    static let bar = allCases.filter { $0 != .surprise && $0 != .tools }
     var icon: String {
         switch self {
         case .home: "house"
@@ -15,6 +15,7 @@ enum Workspace: String, CaseIterable {
         case .batch: "square.3.layers.3d"
         case .profile: "person"
         case .surprise: "gift"
+        case .tools: "square.grid.2x2"
         }
     }
 }
@@ -23,6 +24,8 @@ struct WorkspaceBar: View {
     @Binding var selection: Workspace
     let busy: Bool
     let record: () -> Void
+    /// All tools belongs to Home, so Home stays lit and leads back.
+    private var lit: Workspace { selection == .tools ? .home : selection }
     @Namespace private var marks
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -38,19 +41,19 @@ struct WorkspaceBar: View {
                             .frame(maxWidth: .infinity).contentShape(.rect)
                     } else {
                         VStack(spacing: 3) {
-                            Image(systemName: item.icon).symbolVariant(selection == item ? .fill : .none).font(.body.weight(.semibold)).frame(height: 24)
+                            Image(systemName: item.icon).symbolVariant(lit == item ? .fill : .none).font(.body.weight(.semibold)).frame(height: 24)
                             Text(item.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }
                         .frame(maxWidth: .infinity, minHeight: 54)
-                        .background { if selection == item { Capsule().fill(Color.chosen) } }
+                        .background { if lit == item { Capsule().fill(Color.chosen) } }
                         .contentShape(.rect)
                     }
                 }
                 .disabled(busy && item == .camera)
-                .foregroundStyle(selection == item ? Color.brass : Color.ink)
+                .foregroundStyle(lit == item ? Color.brass : Color.ink)
                 .quietButton()
                 .accessibilityLabel(item == .camera ? "Film a take" : item.rawValue)
-                .accessibilityAddTraits(selection == item ? .isSelected : [])
+                .accessibilityAddTraits(lit == item ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Label(item.rawValue, systemImage: item.icon) }
             }
         }.padding(5)

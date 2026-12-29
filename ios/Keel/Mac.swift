@@ -16,9 +16,8 @@ let thisDevice = "iPhone"
 struct HomeActions {
     let open: () -> Void
     let film: () -> Void
-    let templates: () -> Void
-    let tools: () -> Void
-    let show: (Workspace) -> Void
+    /// A project, or a tool on the page with all of them.
+    let findTitle: String
     let find: () -> Void
     let keys: () -> Void
     let add: (Intent) -> Void
@@ -33,7 +32,7 @@ struct HomeActions {
 struct GoActions {
     let show: (Workspace) -> Void
     /// Nil while Multi is working, like their buttons.
-    let templates, tools: (() -> Void)?
+    let templates: (() -> Void)?
     let add: ((Intent) -> Void)?
 }
 
@@ -152,10 +151,10 @@ struct MenuCommands: Commands {
             Button("Multi") { go?.show(.batch) }.keyboardShortcut("3").disabled(stays)
             Button("Surprise") { go?.show(.surprise) }.keyboardShortcut("4").disabled(stays)
             Button("Templates") { go?.templates?() }.keyboardShortcut("t").disabled(stays || go?.templates == nil)
-            Button("All Tools") { go?.tools?() }.keyboardShortcut("k").disabled(stays || go?.tools == nil)
+            Button("All Tools") { go?.show(.tools) }.keyboardShortcut("k").disabled(stays)
             Button("Settings") { go?.show(.profile) }.keyboardShortcut(",").disabled(stays)
             Divider()
-            Button(page == nil ? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
+            Button(page == nil ? home?.findTitle ?? "Find a Project" : "Find a Word") { if let page { page.find?() } else { home?.find() } }.keyboardShortcut("f").disabled(home == nil && page?.find == nil)
             Button(picks == nil ? "Choose Projects" : "Stop Choosing") { if let picks { picks.done() } else { home?.pick?() } }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(picks == nil && home?.pick == nil)
             Button("Choose All or None") { picks?.all() }.keyboardShortcut("a", modifiers: [.command, .option]).disabled(picks == nil)
             Button("Grid or List") { home?.layout() }.keyboardShortcut("g", modifiers: [.command, .option]).disabled(home == nil)
