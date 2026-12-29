@@ -1,11 +1,11 @@
 # App Store wording
 
-Draft. Nothing has been submitted. Only App Store Connect can confirm that the name is free.
+Draft. Nothing has been sent for review. Name and subtitle are in App Store Connect since December 29, 2026; the other texts are not entered yet.
 
 | Field | Text | Length | Limit |
 | --- | --- | --- | --- |
-| Name | LineCut: Silence Remover | 24 | 30 |
-| Subtitle | Edit video by text & captions | 29 | 30 |
+| Name | Edit Video by Text: LineCut | 27 | 30 |
+| Subtitle | Silence Remover & Captions | 26 | 30 |
 | Keywords | auto,cut,transcript,filler,words,pause,jumpcut,teleprompter,talking,head,reels,shorts,subtitles,trim | 100 | 100 |
 | Promotional text | Delete a word and the video cuts itself. LineCut finds the pauses, the ums and the retakes, and you approve every cut. | 118 | 170 |
 
