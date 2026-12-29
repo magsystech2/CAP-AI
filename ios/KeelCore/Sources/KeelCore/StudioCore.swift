@@ -181,7 +181,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         \(menu)
         """)
         let prompt = String(prompt.prefix(500))
-        let response = try await session.respond(to: prompt, generating: Proposal.self, options: GenerationOptions(samplingMode: .greedy))
+        let response = try await session.respond(to: prompt, generating: Proposal.self, options: Assistant.options)
         return settle(response.content.indices.compactMap { allCases.indices.contains($0) ? allCases[$0] : nil }, for: prompt)
     }
 }

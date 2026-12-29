@@ -63,7 +63,12 @@ public enum Assistant {
         @Guide(description: "The lines that match, or empty when none do", .maximumCount(30)) var lines: [Pick]
     }
 
-    private static let options = GenerationOptions(samplingMode: .greedy)
+    // Xcode 27 renamed this setting; Xcode 26, which checks pull requests on GitHub, only knows the old name.
+    #if compiler(>=6.4)
+    static let options = GenerationOptions(samplingMode: .greedy)
+    #else
+    static let options = GenerationOptions(sampling: .greedy)
+    #endif
     /// Apple's filter for guided answers sometimes stops harmless requests. Its setting for working on a person's own text
     /// covers plain text only, so a stopped question is asked again that way.
     private static func plainly(_ prompt: String, _ instructions: String) async throws -> String {
