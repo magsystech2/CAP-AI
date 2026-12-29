@@ -17,7 +17,7 @@ struct CameraView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @AppStorage("script") private var script = ""
-    @AppStorage("scriptSpeed") private var speed = 40.0
+    @AppStorage("scriptPace") private var pace = Pace.normal
     @AppStorage("scriptSize") private var scriptSize = 22.0
     @AppStorage("frontCamera") private var front = true
     @AppStorage("cameraGrid") private var grid = false
@@ -43,6 +43,8 @@ struct CameraView: View {
     @State private var parts: [Part] = []
     @State private var countdown = 0
     @State private var scriptHeight = 0.0
+    /// How long it takes to say the whole script.
+    @State private var reading = 1.0
     @State private var began = Date.now
     /// Stopped right after it began, so nothing could be filmed.
     @State private var tooShort = false
@@ -120,7 +122,7 @@ struct CameraView: View {
         .onChange(of: picked) { _, items in if !items.isEmpty { closed = true; photos(items); dismiss() } }
         .sheet(item: $sheet) { kind in
             switch kind {
-            case .script: ScriptSheet(script: $script, speed: $speed, size: $scriptSize)
+            case .script: ScriptSheet(script: $script, pace: $pace, size: $scriptSize)
             case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, framing: $framing, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
             }
         }
@@ -160,7 +162,7 @@ struct CameraView: View {
             .id(ObjectIdentifier(camera))
             .overlay { if grid { gridLines } }
             .overlay(alignment: .topLeading) { focusMark }
-            .overlay { if light && isFront { RoundedRectangle(cornerRadius: 28).strokeBorder(.white, lineWidth: 34).allowsHitTesting(false) } }
+            .overlay { if light && isFront { ScreenLight(gap: duo == nil ? nil : inset.rect(in: size)).fill(.white).allowsHitTesting(false) } }
             .frame(width: size.width, height: size.height)
             .clipShape(.rect(cornerRadius: 28))
             .accessibilityHidden(true)
@@ -374,15 +376,17 @@ struct CameraView: View {
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
                         .padding(.top, 16).padding(.horizontal, 10)
                         .onGeometryChange(for: Double.self) { $0.size.height } action: { scriptHeight = $0 }
-                        // The last line stays in sight.
-                        .offset(y: -min(read * speed, max(0, scriptHeight - 60)))
+                        // The line to say by now stays near the lens, and the last one in sight.
+                        .offset(y: -min(max(0, scriptHeight * min(1, read / reading) - 45), max(0, scriptHeight - 60)))
                 }
                 .clipped()
         }
-        .background(.black.opacity(0.45), in: .rect(cornerRadius: 16))
+        .background(.black.opacity(0.6), in: .rect(cornerRadius: 16))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Script")
+        .onChange(of: script, initial: true) { _, now in reading = Pace.seconds(for: now, at: pace) }
+        .onChange(of: pace) { _, now in reading = Pace.seconds(for: script, at: now) }
     }
 
     private var zoomSteps: some View {
@@ -675,7 +679,7 @@ private extension Image {
 
 private extension Glass {
     /// Dark enough that white icons read over a bright picture.
-    static var filming: Glass { .regular.tint(.black.opacity(0.4)) }
+    static var filming: Glass { .regular.tint(.black.opacity(0.58)) }
 }
 
 struct CircleIcon: LabelStyle {
@@ -754,10 +758,25 @@ struct CameraSettings: View {
     private func corner(_ x: Double, _ y: Double) { inset = Inset(x: x, y: y, width: inset.width) }
 }
 
+/// How fast someone speaks, in words a minute. The size of the text doesn't change it.
+enum Pace {
+    static let normal = 140.0
+    static let range = 80.0...220.0
+
+    static func name(_ pace: Double) -> String { pace < 115 ? "Slow" : pace < 165 ? "Normal" : "Fast" }
+
+    static func seconds(for script: String, at pace: Double) -> Double {
+        var words = 0
+        // Also counts in languages that write without spaces.
+        script.enumerateSubstrings(in: script.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in words += 1 }
+        return Double(max(1, words)) / pace * 60
+    }
+}
+
 struct ScriptSheet: View {
     @FocusState private var typing: Bool
     @Binding var saved: String
-    @Binding var speed: Double
+    @Binding var pace: Double
     @Binding var size: Double
     /// The saved script comes back late, which dropped letters while typing, so it is only read once.
     @State private var script: String
@@ -766,8 +785,8 @@ struct ScriptSheet: View {
     @State private var old: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(script: Binding<String>, speed: Binding<Double>, size: Binding<Double>) {
-        (_saved, _speed, _size) = (script, speed, size)
+    init(script: Binding<String>, pace: Binding<Double>, size: Binding<Double>) {
+        (_saved, _pace, _size) = (script, pace, size)
         _script = State(initialValue: script.wrappedValue)
     }
 
@@ -777,12 +796,12 @@ struct ScriptSheet: View {
                 Section { LinesField(name: "Paste or write what you want to say", text: $script, lines: 6...12).focused($typing).onAppear { typing = script.isEmpty } }
                     footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.").foregroundStyle(Color.muted) }
                 Section {
-                    Button("Bring in a script file", systemImage: "doc.text") { choosing = true }
-                    if !script.isEmpty { Button("Clear script", systemImage: "xmark.circle", role: .destructive) { old = script; script = "" } }
+                    Button("Bring in a script file", systemImage: "doc.text") { (typing, choosing) = (false, true) }
+                    if !script.isEmpty { Button("Clear script", systemImage: "xmark.circle", role: .destructive) { old = script; script = "" }.listItemTint(.red) }
                     if let old { Button("Undo", systemImage: "arrow.uturn.backward") { script = old; self.old = nil } }
                 } footer: { Text("Text, RTF or PDF. It replaces the script above.").foregroundStyle(Color.muted) }
                 Section {
-                    Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }
+                    Dial(title: "Rolling speed", value: pace, range: Pace.range, shown: Pace.name(pace) + (script.isEmpty ? "" : ", takes " + Duration.seconds(Pace.seconds(for: script, at: pace)).formatted(.time(pattern: .minuteSecond)))) { pace = $0 }
                     Dial(title: "Text size", value: size, range: 16...40, shown: size < 20 ? "Small" : size < 28 ? "Normal" : "Large") { size = $0 }
                 }
             }.listRowBackground(Color.surface) }
@@ -799,5 +818,18 @@ struct ScriptSheet: View {
         }
         .tint(Color.onFilm).presentationBackground(Color(white: 0.11))
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The white frame that lights a selfie. It leaves the small picture free.
+struct ScreenLight: Shape {
+    var corner: CGFloat = 28
+    var width: CGFloat = 34
+    let gap: CGRect?
+
+    func path(in rect: CGRect) -> Path {
+        let frame = Path(roundedRect: rect, cornerRadius: corner, style: .continuous).subtracting(Path(rect.insetBy(dx: width, dy: width)))
+        guard let gap else { return frame }
+        return frame.subtracting(Path(roundedRect: gap, cornerRadius: gap.width * 0.12))
     }
 }
