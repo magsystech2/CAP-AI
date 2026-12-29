@@ -25,12 +25,12 @@ enum KeyPlace: String, CaseIterable, Identifiable {
         case .surprise: [("⌘S", "Save the video"), ("⌘↩", "Open it in the editor"), ("⌥⌘N", "Surprise me again"), ("⌥⌘K", "Another style"), ("⌥⌘P", "Choose other photos"), ("⌥⌘R", "Tall or wide"), ("Space", "Play or pause")]
         case .playing: [("Space", "Play or pause"), ("←  →", "Back or forward 1 second"), ("⇧←  ⇧→", "Back or forward 5 seconds"), (",  .", "One frame back or forward"),
                         ("↑  ↓", "Previous or next cut"), ("⌘←  ⌘→", "Start or end"), ("⌥⌘F", "Full screen preview"), ("⌥⌘U", "Sound on or off")]
-        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌥⌘T", "Add text"), ("⌘⌫", "Remove this part or text"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌥⌘O", "Original or cut"), ("⌥⌘C", "Compare cuts"),
-                        ("⌥⌘X", "First pass"), ("⌥⌘P", "Next pause length"), ("⌥⌘R", "Next shape"), ("⌥⌘=", "Faster"), ("⌥⌘−", "Slower"),
+        case .editing: [("⌘J", "Ask LineCut"), ("⌘B", "Split at the playhead"), ("⌥⌘[", "Start the video here"), ("⌥⌘]", "End the video here"), ("⌥⌘T", "Add text"), ("⌘⌫", "Remove this part or text"), ("⌘Z", "Undo"), ("⇧⌘Z", "Redo"), ("⌥⌘O", "Original or cut"), ("⌥⌘C", "Compare cuts"),
+                        ("⌥⌘X", "Cut pauses and ums"), ("⌥⌘P", "Next pause length"), ("⌥⌘R", "Next shape"), ("⌥⌘=", "Faster"), ("⌥⌘−", "Slower"),
                         ("⌘=", "Zoom in"), ("⌘−", "Zoom out"), ("⌘0", "Whole video"), ("⌘E", "Review, or export"), ("⌘[", "Close the project")]
-        case .words: [("⌘F", "Find a word"), ("⌘D", "Cut or put back this line"), ("⌥↩", "Cut or put back this word"), ("⌥←  ⌥→", "Previous or next word"), ("⌥↑  ⌥↓", "Previous or next line"), ("⌥⌘V", "Show or hide the picture")]
-        case .review: [("⌥←  ⌥→", "Previous or next cut"), ("⌥↩", "Put back, or cut again"), ("⌥H", "Hear it"), ("⌥⌘↩", "Looks right")]
-        case .tools: [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.rawValue.capitalized) }
+        case .words: [("⌘F", "Find a word"), ("⌘D", "Cut or put back this line"), ("⇧⌘D", "Cut or put back this sentence"), ("⌥↩", "Cut or put back this word"), ("⌥←  ⌥→", "Previous or next word"), ("⌥↑  ⌥↓", "Previous or next line"), ("⌥⌘V", "Show or hide the picture")]
+        case .review: [("⌥←  ⌥→", "Previous or next cut"), ("⌥↩", "Put back, or cut again"), ("⌥H", "Hear it"), ("⌥⌘↩", "Looks right, save")]
+        case .tools: [("⌥⌘1", "Words")] + EditorView.Tool.rail.enumerated().map { ("⌥⌘\($0.offset + 2)", $0.element.title) }
                      + [("⌥⌘0", "Cover"), ("⌥⌘Y", "Layouts"), ("⌥⌘B", "Brand"), ("⌥⌘I", "Shrink or show the tools"), ("Esc", "Close the tool")]
         case .trend: [("→  ↓", "Next template"), ("←  ↑", "Previous template"), ("Return", "Add your photos"), ("S", "Save the template"), ("Esc", "Back")]
         case .camera: [("Space", "Start or pause filming"), ("Return", "Done"), ("⌫", "Delete the last part"), ("F", "Switch camera"), ("L", "Light"), ("T", "Timer"), ("S", "Script"), ("G", "Grid"), (",", "Camera settings"), ("Esc", "Close")]

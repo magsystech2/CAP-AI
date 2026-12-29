@@ -14,7 +14,7 @@ extension Project {
     /// True while most of what goes by itself is still in, so the offer doesn't come back after a word or two is put back.
     public var wantsFirstPass: Bool {
         guard template == nil, deferredSpeech != true, !take.isQuiet else { return false }
-        let marked = take.words.filter { edits.dropsByItself($0) && !edits.locked.contains($0.id) }
+        let out = insideOwnCuts, marked = take.words.filter { edits.dropsByItself($0) && !edits.locked.contains($0.id) && !out.contains($0.id) }
         return !marked.isEmpty && marked.count { edits.keep[$0.id] == true } * 2 > marked.count
     }
 
@@ -35,8 +35,9 @@ extension Project {
     }
 
     /// Brings a whole line back as it was said, even where the first pass would cut it.
-    public mutating func restore(_ scene: Scene) {
-        for word in take.words(in: scene) where !edits.locked.contains(word.id) {
+    public mutating func restore(_ scene: Scene) { restore(take.words(in: scene)) }
+    mutating func restore(_ words: [Word]) {
+        for word in words where !edits.locked.contains(word.id) {
             edits.keep[word.id] = word.kind == .pause || word.auto != nil ? true : nil
         }
     }

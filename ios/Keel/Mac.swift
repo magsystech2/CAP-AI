@@ -66,6 +66,9 @@ struct EditorActions {
     let keys: () -> Void
     let find, cutLine, picture: (() -> Void)?
     let addText: () -> Void
+    let trim: (Project.End) -> Void
+    /// Cuts the sentence under the playhead, or brings it back.
+    let sentence: (() -> Void)?
     let mute, fold, shape: () -> Void
     let pauses, pass: (() -> Void)?
     /// Looks right, or cuts what the first pass marked.
@@ -173,14 +176,17 @@ struct MenuCommands: Commands {
             Button("Compare Cuts") { page?.compare?() }.keyboardShortcut("c", modifiers: [.command, .option]).disabled(page?.compare == nil)
             Divider()
             Button("Ask LineCut…") { page?.tool(.ask) }.keyboardShortcut("j").disabled(page == nil)
-            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.canSplit != true || typing.isOn)
+            Button("Start the Video Here") { page?.trim(.start) }.keyboardShortcut("[", modifiers: [.command, .option]).disabled(page == nil || editor?.able.start != true || typing.isOn)
+            Button("Split") { editor?.split() }.keyboardShortcut("b").disabled(page == nil || editor?.able.split != true || typing.isOn)
+            Button("End the Video Here") { page?.trim(.end) }.keyboardShortcut("]", modifiers: [.command, .option]).disabled(page == nil || editor?.able.end != true || typing.isOn)
             Button("Add Text") { page?.addText() }.keyboardShortcut("t", modifiers: [.command, .option]).disabled(page == nil)
             Button(picks == nil ? "Remove \(editor?.placed?.capitalized ?? "Part")" : "Delete the Chosen…") { if let picks { picks.delete?() } else { editor?.remove() } }.keyboardShortcut(.delete).disabled(picks?.delete == nil && (page == nil || editor?.canRemove != true) || typing.isOn)
             Button("Cut or Put Back This Line") { page?.cutLine?() }.keyboardShortcut("d").disabled(page?.cutLine == nil || typing.isOn)
+            Button("Cut or Put Back This Sentence") { page?.sentence?() }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(page?.sentence == nil || typing.isOn)
             Divider()
             Group {
-                Button("First Pass") { page?.pass?() }.keyboardShortcut("x", modifiers: [.command, .option]).disabled(page?.pass == nil)
-                Button(editor?.isPreviewing == true ? "Cut These" : "Looks Right") { page?.confirm?() }.keyboardShortcut(.return, modifiers: [.command, .option]).disabled(page?.confirm == nil)
+                Button("Cut Pauses and Ums") { page?.pass?() }.keyboardShortcut("x", modifiers: [.command, .option]).disabled(page?.pass == nil)
+                Button(editor?.isPreviewing == true ? "Cut These" : "Looks Right, Save…") { page?.confirm?() }.keyboardShortcut(.return, modifiers: [.command, .option]).disabled(page?.confirm == nil)
                 Button(surprise == nil ? "Next Pause Length" : "Choose Other Photos…") { if let surprise { surprise.photos() } else { page?.pauses?() } }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(page?.pauses == nil && surprise == nil)
                 Button(surprise == nil ? "Next Shape" : "Tall or Wide") { if let surprise { surprise.turn() } else { page?.shape() } }.keyboardShortcut("r", modifiers: [.command, .option]).disabled(page == nil && surprise == nil)
                 Button("Faster") { page?.speed(0.25) }.keyboardShortcut("=", modifiers: [.command, .option]).disabled(page == nil)
@@ -197,7 +203,7 @@ struct MenuCommands: Commands {
             Group {
                 Button("Words") { page?.words() }.keyboardShortcut("1", modifiers: [.command, .option])
                 ForEach(EditorView.Tool.rail.enumerated(), id: \.element) { place, tool in
-                    Button(tool.rawValue.capitalized) { page?.tool(tool) }.keyboardShortcut(KeyEquivalent(Character("\(place + 2)")), modifiers: [.command, .option])
+                    Button(tool.title.capitalized) { page?.tool(tool) }.keyboardShortcut(KeyEquivalent(Character("\(place + 2)")), modifiers: [.command, .option])
                 }
                 Button("Cover") { page?.cover() }.keyboardShortcut("0", modifiers: [.command, .option])
                 Button("Layouts") { page?.tool(.layouts) }.keyboardShortcut("y", modifiers: [.command, .option])

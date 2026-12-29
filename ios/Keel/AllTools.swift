@@ -6,21 +6,21 @@ enum EditorStart: Equatable { case tool(EditorView.Tool), describe, shorts, back
 
 /// Everything LineCut can do, by the name people look for.
 enum AppTool: String, CaseIterable, Identifiable {
-    case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, music, voiceover, check
+    case teleprompter, camera, templates, auto, manual, describe, bulk, captions, titles, cover, shorts, length, speed, background, zoom, shape, music, check
     var id: Self { self }
 
     static let groups: [(name: String, symbol: String, tools: [AppTool])] = [
         ("Start", "arrow.right", [.teleprompter, .camera, .templates]),
         ("Cut", "scissors", [.auto, .manual, .describe, .bulk, .shorts, .length]),
         ("Words and cover", "textformat", [.captions, .titles, .cover]),
-        ("Picture and sound", "music.note", [.speed, .background, .zoom, .music, .voiceover, .check]),
+        ("Picture and sound", "music.note", [.shape, .speed, .zoom, .background, .music, .check]),
     ]
 
     var title: String {
         switch self {
         case .teleprompter: "Teleprompter"; case .camera: "Camera"; case .templates: "Templates"; case .auto: "Auto cut"; case .manual: "Manual edit"; case .describe: "Describe"
         case .bulk: "Multi"; case .captions: "Captions"; case .titles: "Text"; case .cover: "Cover"; case .shorts: "Shorts"; case .length: "Fit length"
-        case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .music: "Music"; case .voiceover: "Voiceover"; case .check: "Check"
+        case .speed: "Speed"; case .background: "Background"; case .zoom: "Zoom, color"; case .shape: "Shape"; case .music: "Music, voice"; case .check: "Check"
         }
     }
     /// The one icon it has everywhere in the app.
@@ -29,7 +29,7 @@ enum AppTool: String, CaseIterable, Identifiable {
         case .teleprompter: "text.viewfinder"; case .camera: "video"; case .templates: "rectangle.on.rectangle.angled"; case .auto: "scissors"; case .manual: "pencil.line"; case .describe: "sparkles"
         case .bulk: Workspace.batch.icon; case .captions: "captions.bubble"; case .titles: "textformat"; case .cover: "photo.badge.plus"; case .shorts: "iphone"
         case .length: "timer"; case .speed: "gauge.with.dots.needle.67percent"; case .background: "person.crop.rectangle"; case .zoom: "slider.horizontal.3"
-        case .music: "music.note"; case .voiceover: "mic"; case .check: "checkmark.seal"
+        case .shape: "aspectratio"; case .music: "music.note"; case .check: "checkmark.seal"
         }
     }
     /// Said when choosing the video to use it on.
@@ -42,11 +42,23 @@ enum AppTool: String, CaseIterable, Identifiable {
         case .length: "Shorten a video to 15, 30, 45 or 60 seconds."
         case .speed: "Make it faster or slower."
         case .background: "Blur or darken what is behind you."
-        case .zoom: "Zoom at cuts, change the shape and correct color."
-        case .music: "Add music or sound effects."
-        case .voiceover: "Speak over your video."
+        case .zoom: "Zoom at cuts and correct color."
+        case .shape: "Make it vertical, square or wide."
+        case .music: "Add music, speak over your video, or add sound effects."
         case .check: "Look for problems before you post."
         default: ""
+        }
+    }
+    /// Other names people type for it.
+    var aliases: [String] {
+        switch self {
+        case .auto: ["silence", "pauses", "ums", "first pass"]
+        case .manual: ["trim", "split", "timeline"]
+        case .bulk: ["bulk", "batch"]
+        case .captions: ["subtitles"]
+        case .shape: ["aspect ratio", "9:16", "16:9", "1:1", "size"]
+        case .music: ["voiceover", "voice over", "song", "tunes"]
+        default: []
         }
     }
     /// The place in the editor, for tools that work on a video.
@@ -54,7 +66,7 @@ enum AppTool: String, CaseIterable, Identifiable {
         switch self {
         case .teleprompter, .camera, .templates, .auto, .manual, .describe, .bulk: nil
         case .captions: .tool(.captions); case .titles: .tool(.text); case .length: .tool(.length); case .zoom: .tool(.look)
-        case .music, .voiceover: .tool(.sound)
+        case .music: .tool(.sound); case .shape: .tool(.layouts)
         case .cover: .cover; case .shorts: .shorts; case .speed: .speed; case .background: .background; case .check: .check
         }
     }
@@ -225,8 +237,7 @@ struct AllToolsSheet: View {
         return AppTool.allCases.filter { tool in
             query.isEmpty || tool.title.localizedCaseInsensitiveContains(query)
                 || tool.detail.localizedCaseInsensitiveContains(query)
-                || (tool == .bulk && ["bulk", "batch"].contains { $0.localizedCaseInsensitiveContains(query) })
-                || (tool == .templates && "templates".localizedCaseInsensitiveContains(query))
+                || tool.aliases.contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 

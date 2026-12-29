@@ -52,6 +52,19 @@ struct Dial: View {
     }
 }
 
+/// How loud one sound is in the video.
+struct VolumeDial: View {
+    let model: EditorModel
+    let sound: Sound
+    var body: some View {
+        Dial(title: "Volume", value: sound.volume, range: 0...1, shown: "\(Int((sound.volume * 100).rounded()))%") { volume in
+            model.update("volume") { project in
+                if let index = project.sounds.firstIndex(where: { $0.id == sound.id }) { project.sounds[index].volume = volume }
+            }
+        }
+    }
+}
+
 // MARK: Scenes
 
 struct SceneSheet: View {
@@ -438,11 +451,7 @@ struct SoundSheet: View {
             }
             ForEach(model.project.sounds) { sound in
                 Section(sound.title) {
-                    Dial(title: "Volume", value: sound.volume, range: 0...1, shown: "\(Int(sound.volume * 100))%") { volume in
-                        model.update("volume") { project in
-                            if let index = project.sounds.firstIndex(where: { $0.id == sound.id }) { project.sounds[index].volume = volume }
-                        }
-                    }
+                    VolumeDial(model: model, sound: sound)
                     Button("Remove", role: .destructive) { model.update { $0.sounds.removeAll { $0.id == sound.id } } }
                 }
             }
@@ -546,22 +555,28 @@ struct MusicList: View {
     private var chosen: String? { model.project.sounds.first(where: \.isTune)?.file }
 
     var body: some View {
-        List { Group {
+        ScrollViewReader { scroll in List { Group {
             Section { rows(Tune.everyday) }
             Section { rows(Tune.southIndian) } header: { Text("South Indian").foregroundStyle(Color.muted) } footer: { Text(failed ? "That tune couldn't be added. Check the space on your device." : "\(onMac ? "Click" : "Tap") a name to hear it. Add puts it under the whole video, in place of the last one. These tunes were made for LineCut, so you can post videos with them.").foregroundStyle(Color.muted) }
         }.listRowBackground(Color.surface) }
+        // Its volume is under it, so the tune in the video is in sight right away.
+        .onAppear { if let on = Tune.allCases.first(where: isOn) { scroll.scrollTo(on.id, anchor: .center) } } }
         .glassForm()
         .navigationTitle("Music").navigationBarTitleDisplayMode(.inline)
         .onAppear { model.pause() }
         .onDisappear { player.stop() }
     }
 
+    private func isOn(_ tune: Tune) -> Bool { chosen == Sound.tunePrefix + tune.rawValue + ".m4a" }
+
     private func rows(_ tunes: [Tune]) -> some View {
         ForEach(tunes) { tune in
-            let isOn = chosen == Sound.tunePrefix + tune.rawValue + ".m4a", plays = player.playing == tune
+            let isOn = isOn(tune), plays = player.playing == tune
             SoundRow(name: tune.name, mood: tune.mood, plays: plays, action: isOn ? "Remove" : "Add") {
                 if plays { player.stop() } else { player.play(tune) }
             } act: { choose(isOn ? nil : tune) }
+            .id(tune.id)
+            if isOn, let sound = model.project.sounds.first(where: \.isTune) { VolumeDial(model: model, sound: sound) }
         }
     }
 
@@ -622,7 +637,7 @@ struct LayoutSheet: View {
 
     var body: some View {
         let finish = model.project.finish
-        ToolSheet(title: "Layouts") {
+        ToolSheet(title: EditorView.Tool.layouts.title) {
             Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
                     ForEach(Finish.Shape.allCases) { shape in
@@ -640,7 +655,7 @@ struct LayoutSheet: View {
                     }
                 }
                 .padding(.vertical, 6)
-            } header: { Text("Shape").foregroundStyle(Color.muted) } footer: { Text("9:16 suits TikTok, Reels and Shorts. 16:9 suits YouTube.").foregroundStyle(Color.muted) }
+            } header: { if onMac { Text("Shape").foregroundStyle(Color.muted) } } footer: { Text("9:16 suits TikTok, Reels and Shorts. 16:9 suits YouTube.").foregroundStyle(Color.muted) }
             Section {
                 Picker("Picture", selection: set(\.whole)) { Text("Fill").tag(false); Text("Fit, with bars").tag(true) }
                     .pickerStyle(.segmented).disabled(finish.shape == .original)
@@ -669,25 +684,16 @@ struct LookSheet: View {
 
     var body: some View {
         let finish = model.project.finish
-        ToolSheet(title: "Look") {
-            if focus == .speed { speed }
+        ToolSheet(title: EditorView.Tool.look.title) {
             if focus == .background { background }
+            speed
             Section {
                 Picker("Zoom", selection: bind(\.zoom)) {
                     Text("Off").tag(Finish.Zoom.off); Text("Punch").tag(Finish.Zoom.punch); Text("Smooth").tag(Finish.Zoom.smooth)
                     Text("Push in").tag(Finish.Zoom.push); Text("Punch and push").tag(Finish.Zoom.both)
                 }
                 if finish.zoom != .off { Toggle("Stronger zoom", isOn: bind(\.strongZoom)) }
-                Picker("Shape", selection: bind(\.shape)) { ForEach(Finish.Shape.allCases) { Text($0.rawValue).tag($0) } }
-                if finish.shape != .original { Toggle("Show the whole picture, with bars", isOn: bind(\.whole)) }
-                Toggle("Mirror", isOn: bind(\.mirror))
             } footer: { Text("Punch jumps closer at cuts and Smooth eases in, which both hide jumps. Push in moves closer during each shot. Zoom stays on your face.").foregroundStyle(Color.muted) }
-            if focus != .background { background }
-            if focus != .speed { speed }
-            Section {
-                Toggle("Grain", isOn: film(\.grain))
-                Toggle("Light", isOn: film(\.light))
-            } header: { Text("Film").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge.").foregroundStyle(Color.muted) }
             Section {
                 Dial(title: "Brightness", value: finish.brightness, range: -0.2...0.2, shown: "\(Int((finish.brightness * 500).rounded()))") { value in model.update("bright") { $0.finish.brightness = value } }
                 Dial(title: "Contrast", value: finish.contrast, range: 0.75...1.25, shown: "\(Int(((finish.contrast - 1) * 400).rounded()))") { value in model.update("contrast") { $0.finish.contrast = value } }
@@ -695,6 +701,11 @@ struct LookSheet: View {
                 Button("Reset color") { model.update { ($0.finish.brightness, $0.finish.contrast, $0.finish.saturation) = (0, 1, 1) } }
                     .dims().disabled(finish.brightness == 0 && finish.contrast == 1 && finish.saturation == 1)
             } header: { Text("Color").foregroundStyle(Color.muted) }
+            Section {
+                Toggle("Grain", isOn: film(\.grain))
+                Toggle("Light", isOn: film(\.light))
+            } header: { Text("Film").foregroundStyle(Color.muted) } footer: { Text("Grain adds the texture of film. Light adds a warm glow at the edge.").foregroundStyle(Color.muted) }
+            if focus != .background { background }
         }
     }
 

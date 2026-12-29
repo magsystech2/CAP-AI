@@ -13,7 +13,26 @@ public struct Removed: Equatable, Sendable {
 
 extension Project {
     private func cut(for reason: Reason) -> [Word] {
-        zip(take.words, take.kept(edits)).filter { $0.auto == reason && !$1 }.map(\.0)
+        let gone = zip(take.words, take.kept(edits)).filter { $0.auto == reason && !$1 }.map(\.0), missed = insideOwnCuts
+        return missed.isEmpty ? gone : gone.filter { !missed.contains($0.id) }
+    }
+
+    /// Pauses and fillers that went with a part the person took out. Brought back alone they would play as silence
+    /// where that part was, or before the start and after the end the person chose.
+    var insideOwnCuts: Set<Int> {
+        let plays = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
+        var inside = Set<Int>(), run: [Word] = [], begun = false
+        func close(ended: Bool) {
+            // Nothing but a person cuts a word without a reason.
+            let own = run.indices.filter { run[$0].kind != .pause && run[$0].auto == nil }
+            if let first = own.first, let last = own.last { inside.formUnion((begun && ended ? run[first...last] : run[...]).map(\.id)) }
+            (run, begun) = ([], true)
+        }
+        for word in scenes.flatMap({ take.words(in: $0) }) {
+            if word.kind != .pause && word.auto == nil && plays.contains(word.id) { close(ended: true) } else { run.append(word) }
+        }
+        close(ended: false)
+        return inside
     }
 
     /// Fillers, pauses and retakes that are out of the cut now. Words the person cut by hand have no reason, so they are not here.

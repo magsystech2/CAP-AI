@@ -478,6 +478,8 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     public mutating func divide(at time: Double) {
         guard let index = divisible(at: time) else { return }
         let id = take.words[index].id, stays = take.kept(edits)[index]
+        // Cuts from before there was a review were never asked about. Their new numbers mustn't make them look new.
+        if review == nil, !automaticCuts.isEmpty { review = SeenCuts(seen: automaticCuts) }
         var list = scenes
         // Scenes are ranges of ids, so the ids after this one move up to keep the order.
         func moved(_ old: Int) -> Int { old > id ? old + 1 : old }
@@ -545,7 +547,9 @@ extension Project {
             if let delay = overlay.delay { span.start += min(delay, span.length / 2) }
             return Span(span.start / plan.speed, span.end / plan.speed)
         case nil:
-            let start = min(plan.output(at: overlay.start), max(0, plan.length - 0.5))
+            let at = plan.output(at: overlay.start)
+            // One whose moment was cut from the end comes along to the new end.
+            let start = at >= plan.length - 0.001 ? max(0, plan.length - overlay.length) : min(at, max(0, plan.length - 0.5))
             return Span(start, start + overlay.length)
         }
     }
@@ -568,7 +572,7 @@ extension Project {
     }
 
     /// The text, stickers and photos that show at some moment together with this one.
-    private func company(of id: UUID, in plan: CutPlan) -> [Overlay] {
+    func company(of id: UUID, in plan: CutPlan) -> [Overlay] {
         guard let own = overlays.first(where: { $0.id == id }).flatMap({ shown($0, in: plan) }) else { return [] }
         return overlays.filter { other in other.id != id && shown(other, in: plan).map { $0.start < own.end - 0.001 && $0.end > own.start + 0.001 } ?? false }
     }

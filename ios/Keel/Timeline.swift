@@ -32,10 +32,21 @@ struct Timeline: View {
     @State private var peaks: [String: [Float]] = [:]
 
     private func left(_ width: Double) -> Double {
-        let middle = width / 2 - model.time * scale
-        guard onMac else { return middle }
-        let edge = 12.0
-        return held ?? min(edge, max(middle, width - edge - max(model.length * scale, width - edge * 2)))
+        guard onMac else { return width / 2 - model.time * scale }
+        if let held { return held }
+        let edge = 12.0, long = model.length * scale
+        // A film that fits stays where it is, so it isn't drawn again while the line moves over it.
+        guard long > width - edge * 2 else { return edge }
+        return min(edge, max(width / 2 - model.time * scale, width - edge - long))
+    }
+
+    private struct Playhead: View {
+        let model: EditorModel
+        let left, scale, height: Double
+        var body: some View {
+            Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: height).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
+                .position(x: left + model.time * scale, y: 0).allowsHitTesting(false)
+        }
     }
 
     private func show(_ width: Double, atMost most: Double) {
@@ -54,6 +65,18 @@ struct Timeline: View {
             let gap = next.flatMap { $0.clip == piece.clip && $0.span.start - piece.span.end > 0.05 ? Span(piece.span.end, $0.span.start) : nil }
             return Shot(id: index, clip: piece.clip, start: at, length: piece.span.length / plan.speed, span: piece.span, gap: gap)
         }
+    }
+
+    /// Where the piece that Remove takes lies in the cut, with the breath round its words. While the video plays, nothing is about to go.
+    private func goes(_ shots: [Shot]) -> Span? {
+        guard !model.isPlaying, model.placed == nil, let scene = model.removableScene, let line = model.lines.first(where: { $0.id == scene.id }) else { return nil }
+        let words = line.words.filter { model.kept.contains($0.id) }, plan = model.playing, breath = 0.2
+        guard let first = words.first, let last = words.last else { return nil }
+        var (from, to) = (plan.output(at: first.start), plan.output(at: last.end - 0.01))
+        // The piece's own edge, unless another scene follows in the same piece.
+        if let shot = shots.first(where: { from >= $0.start - 0.001 && from < $0.start + $0.length }), (from - shot.start) * plan.speed < breath { from = shot.start }
+        if let shot = shots.first(where: { to >= $0.start && to < $0.start + $0.length + 0.001 }), (shot.start + shot.length - to) * plan.speed < breath { to = shot.start + shot.length }
+        return to > from ? Span(from, to) : nil
     }
 
     var body: some View {
@@ -103,23 +126,29 @@ struct Timeline: View {
             let left = left(box.size.width)
             ZStack(alignment: .topLeading) {
                 strip(shots, left: left).frame(height: film)
+                if let part = goes(shots) {
+                    // Two lines, so it shows on dark and on light pictures.
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 4.5).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.brass, lineWidth: 3) }
+                        .frame(width: max(8, part.length * scale - 2), height: film).offset(x: left + part.start * scale).allowsHitTesting(false).accessibilityHidden(true)
+                }
                 if model.showsCut {
-                    ForEach(shots.filter { $0.gap != nil }) { shot in
+                    let cuts = shots.filter { shot in
                         let x = left + (shot.start + shot.length) * scale
-                        if x > -30, x < box.size.width + 30 { cut(shot.gap!).position(x: x, y: film / 2) }
+                        return shot.gap != nil && x > -30 && x < box.size.width + 30
                     }
+                    ForEach(cuts) { shot in cut(shot.gap!).position(x: left + (shot.start + shot.length) * scale, y: film / 2) }
                     if rows > 0 { lane(left: left, width: box.size.width).offset(y: film + (tall ? 10 : 4)) }
                 }
                 if onMac, tall { HStack(spacing: 10) { add("Add text", addText); add("Add sound", openSound) }.offset(x: 12, y: film + 10 + step * Double(lanes)) }
-                Capsule().fill(onMac ? Color.brass : Color.ink).frame(width: 3, height: film + 8 + down).overlay { Capsule().stroke(Color.paper, lineWidth: 1) }
-                    .position(x: left + model.time * scale, y: film / 2 + down / 2).allowsHitTesting(false)
+                Playhead(model: model, left: left, scale: scale, height: film + 8 + down).offset(y: film / 2 + down / 2)
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
             .contentShape(.rect)
             .clipped()
             .gesture(scrub(box.size.width), isEnabled: onMac)
-            .gesture(DragGesture(minimumDistance: 4).onChanged { drag in
-                if dragFrom == nil { dragFrom = model.time; model.pause(); model.scrubbing = true }
+            // Before the marks and bars on the film: a finger that starts on one moves the film, and only a tap presses it.
+            .highPriorityGesture(DragGesture().onChanged { drag in
+                if dragFrom == nil { dragFrom = model.time + drag.translation.width / scale; model.pause(); model.scrubbing = true }
                 model.seek((dragFrom ?? 0) - drag.translation.width / scale)
             }.onEnded { _ in dragFrom = nil; model.scrubbing = false }, isEnabled: !onMac)
             .simultaneousGesture(MagnifyGesture().onChanged { pinch in

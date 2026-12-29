@@ -4,13 +4,16 @@ import SwiftUI
 
 @MainActor @Observable
 final class EditorModel {
-    struct Line: Identifiable { var id: Int; var number: Int; var words: [Word] }
+    struct Line: Identifiable { var id: Int; var number: Int; var words: [Word]; var scene: KeelCore.Scene }
     enum Export: Equatable { case idle, working(Double), done(URL, inPhotos: Library.InPhotos), failed(String) }
 
     private(set) var project: Project
     private(set) var plan = CutPlan(pieces: [])
     private(set) var kept: Set<Int> = []
     private(set) var lines: [Line] = []
+    /// What the cut leaves out by itself, and how far its start and end can move. Asked for all the time while the video plays.
+    private(set) var removed: [Removed] = []
+    @ObservationIgnored private var reach = Project.Reach()
     /// The picture's shape in the preview.
     private(set) var frame: CGSize
     /// The text or sticker being placed by dragging on the preview.
@@ -18,7 +21,7 @@ final class EditorModel {
     /// True while a finger moves the timeline.
     var scrubbing = false
     let player = AVPlayer().plain()
-    var showsCut = true { didSet { if showsCut != oldValue { rebuild(from: sourceTime) } } }
+    var showsCut = true { didSet { if showsCut != oldValue { rebuild(from: sourceTime); refreshPlace() } } }
     private(set) var isPlaying = false
     private(set) var time = 0.0
     private(set) var length = 0.0
@@ -220,9 +223,24 @@ final class EditorModel {
         plan = project.plan
         let take = project.take
         kept = Set(zip(take.words, take.kept(edits)).filter(\.1).map(\.0.id))
-        lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1)) }
+        lines = project.scenes.enumerated().map { Line(id: $1.id, number: $0 + 1, words: take.words(in: $1), scene: $1) }
+        (removed, reach) = (project.removed, project.reach)
         refreshPass()
         refreshReview()
+        refreshPlace()
+    }
+
+    /// The line under the playhead, which changes far less often than the word.
+    private(set) var currentLine: Int?
+    /// What the buttons under the film can do at the playhead. This changes now and then and the playhead twenty times a second,
+    /// so the page and the menu bar ask here and are left alone while the video plays.
+    struct Able: Equatable { var start = false, end = false, split = false, remove = false }
+    private(set) var able = Able()
+    private func refreshPlace() {
+        let now = Able(start: canTrim(.start), end: canTrim(.end), split: canSplit, remove: removableScene != nil)
+        if now != able { able = now }
+        let line = current.flatMap { id in lines.first { $0.scene.first <= id && id <= $0.scene.last }?.id }
+        if line != currentLine { currentLine = line }
     }
 
     func open() {
@@ -279,6 +297,7 @@ final class EditorModel {
         let at = sourceTime
         let next = project.take.words.last { $0.start <= at + 0.02 }?.id
         if next != current { current = next }
+        refreshPlace()
     }
 
     func pause() { player.pause(); isPlaying = false; stopAt = nil }
@@ -347,7 +366,8 @@ final class EditorModel {
     // MARK: Editing
 
     /// Every edit goes through here, so everything can be undone. Changes that share a key, like one drag of a slider, undo together.
-    func update(_ key: String? = nil, by maker: Project.Maker = .rule, _ edit: (inout Project) -> Void) {
+    /// VoiceOver hears `said` first, for an edit that has a name.
+    func update(_ key: String? = nil, by maker: Project.Maker = .rule, said: String? = nil, _ edit: (inout Project) -> Void) {
         let before = project
         edit(&project)
         guard project != before else { return }
@@ -357,7 +377,7 @@ final class EditorModel {
         undone = []
         let (had, long) = (kept, cutLength)
         changed()
-        if key == nil { tell(before, had, long) }
+        if key == nil, !tell(before, had, long, first: said.map { "\($0). " } ?? ""), let said { Spoken.say(said) }
         // Dragging a slider changes many things at once and says enough by itself.
         let gone = had.subtracting(kept)
         if key == nil, !gone.isEmpty, cutLength < long { cutNote = CutNote(words: gone, saved: long - cutLength) }
@@ -395,7 +415,12 @@ final class EditorModel {
         step(to: next, "Redone")
     }
 
-    var canSplit: Bool { showsCut && (project.canDivide(at: sourceTime) || startsWord) }
+    var canSplit: Bool {
+        let at = sourceTime
+        guard showsCut, let current, let words = lines.first(where: { $0.words.contains { $0.id == current } })?.words.filter({ kept.contains($0.id) }) else { return false }
+        // With nothing to see on one side, the film looks the same afterwards.
+        return words.contains { $0.start < at - 0.05 } && words.contains { $0.end > at + 0.05 } && (project.canDivide(at: at) || startsWord)
+    }
     private var startsWord: Bool { current.map { id in !lines.contains { $0.id == id } } ?? false }
     func split() {
         guard canSplit else { return }
@@ -403,12 +428,45 @@ final class EditorModel {
         if project.canDivide(at: at) { update { $0.divide(at: at) } } else if let current { update { $0.split(at: current) } }
     }
 
+    /// Whether the video can start or end at the playhead: something goes, and something is left.
+    func canTrim(_ end: Project.End) -> Bool { length > 0 && project.canTrim(to: end, at: sourceTime, reach: reach) }
+    func canTrim(_ end: Project.End, with word: Word) -> Bool { project.canTrim(to: end, with: word.id, reach: reach) }
+
+    /// Makes the video start or end at the playhead, or with a word. The original has no start of its own, so it makes room for the cut.
+    func trim(_ end: Project.End, with word: Word? = nil) {
+        let at = sourceTime
+        guard word.map({ canTrim(end, with: $0) }) ?? canTrim(end) else { return }
+        pause()
+        showsCut = true
+        update(said: end == .start ? "The video starts here" : "The video ends here") { [smallPicture] in
+            if let word { $0.trim(to: end, with: word.id, in: smallPicture) } else { $0.trim(to: end, at: at, in: smallPicture) }
+        }
+        // On the first or the last picture, which is what was just chosen.
+        rebuild(from: end == .start ? nil : plan.pieces.last.map { $0.span.end - 0.02 }, wait: true)
+    }
+
+    /// Whether any of the sentence a word is in still plays.
+    func playsSentence(of word: Word) -> Bool { project.plays(sentence: project.sentence(around: word.id)) }
+    /// Cuts the whole sentence, or brings it back.
+    func flipSentence(of word: Word) {
+        let sentence = project.sentence(around: word.id), plays = project.plays(sentence: sentence)
+        update { $0.keep(sentence: sentence, !plays) }
+    }
+    /// The word that was just cut, while more of its sentence is still there to go with it.
+    var cutFromSentence: Word? {
+        guard let note = cutNote, note.words.count <= 3, project.template == nil else { return nil }
+        let words = project.take.words.filter { $0.kind == .word && note.words.contains($0.id) }
+        return words.count == 1 && playsSentence(of: words[0]) ? words[0] : nil
+    }
+
     /// The scene under the playhead, when removing it would leave something to watch.
     var removableScene: KeelCore.Scene? {
-        guard showsCut, let current, let id = lines.first(where: { $0.words.contains { $0.id == current } })?.id else { return nil }
-        let playing = lines.filter { $0.words.contains { kept.contains($0.id) } }
-        guard playing.count > 1, playing.contains(where: { $0.id == id }) else { return nil }
-        return project.scenes.first { $0.id == id }
+        // A piece starts and ends with a breath, which is counted with the words before it. What is seen there is this piece.
+        let at = sourceTime, here = plan.pieces.first { $0.span.start <= at + 0.001 && $0.span.end > at } ?? plan.pieces.last { $0.span.end <= at + 0.05 && $0.span.end > at - 0.05 }
+        let near = here.flatMap { piece in project.take.words.filter { $0.start < piece.span.end && $0.end > piece.span.start && kept.contains($0.id) }.min { $0.away(from: at) < $1.away(from: at) } }
+        guard showsCut, let current = near?.id ?? current, let line = lines.first(where: { $0.scene.first <= current && current <= $0.scene.last }) else { return nil }
+        func plays(_ line: Line) -> Bool { line.words.contains { kept.contains($0.id) } }
+        return plays(line) && lines.contains { $0.id != line.id && plays($0) } ? line.scene : nil
     }
     func removeScene() { if let scene = removableScene { update { $0.keep(scene, false) } } }
 
@@ -469,7 +527,7 @@ final class EditorModel {
         guard let placing, let kind = project.overlays.first(where: { $0.id == placing })?.kind else { return nil }
         return kind.rawValue
     }
-    var canRemove: Bool { placed != nil || removableScene != nil }
+    var canRemove: Bool { placed != nil || able.remove }
     func remove() {
         guard placed != nil, let id = placing else { return removeScene() }
         placing = nil
@@ -708,6 +766,7 @@ final class EditorModel {
                 player.replaceCurrentItem(with: nil)
                 (playing, length, time, isPlaying, building) = (next, 0, 0, false, nil)
                 current = nil
+                refreshPlace()
                 problem = "Everything is cut. \(onMac ? "Click" : "Tap") a word to bring it back."
                 return
             }
@@ -793,4 +852,9 @@ final class EditorModel {
         export = .idle
         UIApplication.shared.isIdleTimerDisabled = false
     }
+}
+
+private extension Word {
+    /// How far a moment is from it. Zero inside.
+    func away(from time: Double) -> Double { max(start - time, time - end, 0) }
 }

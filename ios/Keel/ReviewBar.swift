@@ -27,6 +27,8 @@ extension ReviewItem {
 /// Steps through what LineCut cut, one at a time. The video can be exported once the person says it looks right.
 struct CutReviewBar: View {
     let model: EditorModel
+    /// Saving is what the review was opened for, so it comes right after.
+    let save: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -61,12 +63,12 @@ struct CutReviewBar: View {
                 }
                 HStack(spacing: 10) {
                     quiet("Not now") { move { model.leaveReview() } }.accessibilityHint("Closes the review. You can't export until it's done")
-                    Button { move { model.confirmReview() } } label: {
-                        Text(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip \(left)").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
+                    Button { move { model.confirmReview() }; save() } label: {
+                        Text(!model.needsReview ? "Save video" : left == 0 ? "Looks right, save" : "Skip \(left) and save").fontWeight(.semibold).foregroundStyle(Color.onWalnut).lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: onMac ? 36 : 48).solid(.rect(cornerRadius: 11)).contentShape(.rect)
                     }
-                    .keyTag("⌥⌘↩", .corner).accessibilityLabel(!model.needsReview ? "Done" : left == 0 ? "Looks right" : "Looks right, skip the \(left) you haven't opened")
-                    .accessibilityHint("Confirms the cuts so you can export")
+                    .keyTag("⌥⌘↩", .corner).accessibilityLabel(!model.needsReview ? "Save video" : left == 0 ? "Looks right, save" : "Looks right, skip the \(left) you haven't opened and save")
+                    .accessibilityHint("Confirms the cuts and opens the page that saves the video").help(left == 0 ? "The cuts are right. Go on to saving (⌥⌘↩)" : "Trust the \(left) you haven't looked at, and go on to saving (⌥⌘↩)")
                 }
             }
             .quietButton(11)

@@ -134,7 +134,7 @@ extension Take {
                 count = 0
             } else { out[out.count - 1].last = word.id }
             count += 1
-            if word.kind == .word { ended = word.text.last { !"\"'”’)".contains($0) }.map { ".!?…".contains($0) } == true }
+            if word.kind == .word { ended = Project.endsSentence(word.text) }
         }
         return out
     }

@@ -1296,8 +1296,9 @@ struct HomeView: View {
 }
 
 /// Nothing was cut to make a template, so it only says how long it is.
-func cutLine(_ project: Project) -> String {
-    project.template == nil ? cutLine(project.original.length, project.plan.length) : "\(clock(project.plan.length)), template"
+func cutLine(_ project: Project, long: Double? = nil) -> String {
+    let long = long ?? project.plan.length
+    return project.template == nil ? cutLine(project.original.length, long) : "\(clock(long)), template"
 }
 
 extension View {
