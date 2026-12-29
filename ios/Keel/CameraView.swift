@@ -43,6 +43,8 @@ struct CameraView: View {
     @State private var countdown = 0
     @State private var scriptHeight = 0.0
     @State private var began = Date.now
+    /// Stopped right after it began, so nothing could be filmed.
+    @State private var tooShort = false
     @State private var zoom = 1.0
     @State private var zoomStart = 1.0
     @State private var bright = 0.0
@@ -164,12 +166,18 @@ struct CameraView: View {
             .overlay(alignment: .topLeading) { if duo != nil { smallPicture(size) } }
             .frame(maxWidth: .infinity, maxHeight: onMac ? .infinity : nil)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge) // the marks on the picture keep their place
         .ignoresSafeArea()
     }
 
     /// The handles of the small picture. The camera draws the picture itself, so what shows is what gets filmed.
     private func smallPicture(_ size: CGSize) -> some View {
         let place = inset.rect(in: size), still = isReady && parts.isEmpty
+        // Wider or narrower, while the upper right corner stays where it is.
+        func stretch(_ old: CGRect, to width: Double) {
+            let across = min(max(width, Inset.widths.lowerBound * size.width), Inset.widths.upperBound * size.width)
+            inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
+        }
         return Color.clear.contentShape(.rect)
             .overlay(alignment: .topTrailing) {
                 if isReady { Button("Turn off the second camera", systemImage: "xmark") { wantsDuo = false }.buttonStyle(CornerButton()).offset(x: 14, y: -14) }
@@ -183,11 +191,15 @@ struct CameraView: View {
                         .gesture(DragGesture(coordinateSpace: .global).onChanged { move in
                             let from = insetStart ?? inset.settled(in: size)
                             insetStart = from
-                            // The upper right corner stays where it is.
-                            let old = from.rect(in: size), across = min(max(old.width - move.translation.width, Inset.widths.lowerBound * size.width), Inset.widths.upperBound * size.width)
-                            inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
+                            let old = from.rect(in: size)
+                            stretch(old, to: old.width - move.translation.width)
                         }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
-                        .accessibilityHidden(true)
+                        .accessibilityElement()
+                        .accessibilityLabel("Size of the small picture").accessibilityValue("\(Int((inset.width * 100).rounded())) percent")
+                        .accessibilityAdjustableAction { way in
+                            stretch(place, to: place.width + (way == .increment ? 0.05 : -0.05) * size.width)
+                            inset = inset.settled(in: size)
+                        }
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -577,7 +589,10 @@ struct CameraView: View {
         }
     }
 
-    private func stop() { state = .saving; camera.stopRecording() }
+    private func stop() {
+        (tooShort, state) = (Date.now.timeIntervalSince(began) < 1, .saving)
+        camera.stopRecording()
+    }
 
     private func keep(_ url: URL?) async {
         guard !closed else { if let url { try? FileManager.default.removeItem(at: url) }; return }
@@ -590,7 +605,7 @@ struct CameraView: View {
         else {
             // A good film that couldn't be put away stays, and is found again when LineCut opens the next time.
             if let url, length <= 0.2 { try? FileManager.default.removeItem(at: url) }
-            notice = parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
+            notice = tooShort ? "It was too short. Film for at least a second." : parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
         }
         state = .ready
     }
