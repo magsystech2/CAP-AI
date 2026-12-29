@@ -1,12 +1,12 @@
 # App Store wording
 
-Draft. Nothing has been sent for review. Name and subtitle are in App Store Connect since December 29, 2026; the other texts are not entered yet.
+Draft. Nothing has been sent for review. Name, subtitle and keywords are in App Store Connect since December 29, 2026; the other texts are not entered yet.
 
 | Field | Text | Length | Limit |
 | --- | --- | --- | --- |
-| Name | Edit Video by Text: LineCut | 27 | 30 |
-| Subtitle | Silence Remover & Captions | 26 | 30 |
-| Keywords | auto,cut,transcript,filler,words,pause,jumpcut,teleprompter,talking,head,reels,shorts,subtitles,trim | 100 | 100 |
+| Name | LineCut: Edit by Text | 21 | 30 |
+| Subtitle | Auto cuts, captions, prompter | 29 | 30 |
+| Keywords | transcript,delete,words,filler,silence,teleprompter,talking,head,device,privacy,video,remover,reels | 99 | 100 |
 | Promotional text | Delete a word and the video cuts itself. LineCut finds the pauses, the ums and the retakes, and you approve every cut. | 118 | 170 |
 
 - Category: Photo & Video. Second category: Productivity.
