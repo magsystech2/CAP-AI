@@ -1,5 +1,10 @@
 import Foundation
 
+// Product pipeline (see SPEECH-PIPELINE.md):
+// SpeechAnalyzer transcribes on device. This file marks safe fillers, long pauses,
+// and clear retakes so the editor can propose cuts. The person must review and
+// confirm before export. Do not treat the automatic marks as the final cut.
+
 public enum Reason: String, Codable, Sendable { case pause, filler, retake, shot }
 public enum Kind: String, Codable, Sendable { case word, pause, sound }
 
