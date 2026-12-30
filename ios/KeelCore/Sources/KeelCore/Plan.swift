@@ -18,10 +18,27 @@ public struct Clip: Codable, Equatable, Sendable {
     /// Where the face is, from the top left. Zooms and crops stay on it.
     public var focusX = 0.5
     public var focusY = 0.4
+    /// The faces seen along the clip. Someone can sit left in one shot and right in the next.
+    public var faces: [Face]?
     /// How a template shows this clip.
     public var dressing: Dressing?
     public var end: Double { start + info.duration }
     public init(file: String, info: SourceInfo, start: Double = 0) { self.file = file; self.info = info; self.start = start }
+
+    /// A face, at a time counted from the clip's own start.
+    public struct Face: Codable, Equatable, Sendable {
+        public var at: Double, x: Double, y: Double
+        public init(at: Double, x: Double, y: Double) { (self.at, self.x, self.y) = (at, x, y) }
+    }
+
+    var focus: CGPoint { CGPoint(x: focusX, y: focusY) }
+
+    /// Where the face is in one part, or nothing when none was seen there.
+    func focus(in span: Span) -> CGPoint? {
+        let seen = (faces ?? []).filter { $0.at + start >= span.start && $0.at + start <= span.end }
+        guard !seen.isEmpty else { return nil }
+        return CGPoint(x: seen.map(\.x).sorted()[seen.count / 2], y: seen.map(\.y).sorted()[seen.count / 2])
+    }
 }
 
 public struct Piece: Equatable, Sendable {
@@ -84,6 +101,7 @@ extension Take {
             word.end += duration
             return word
         }
+        if let more = other.unread { unread = (unread ?? []) + more.map { Span($0.start + duration, $0.end + duration) } }
         duration += other.duration
     }
 
@@ -105,15 +123,18 @@ extension Take {
 
     /// Scenes as filmed: a new one after each pause worth seeing, at each clip, or when one gets long.
     public func filmedScenes(clips: [Clip]) -> [Scene] {
-        var out: [Scene] = [], count = 0
+        var out: [Scene] = [], count = 0, ended = false
+        // A long one waits for its sentence to end, then for a comma or a pause, but not for ever.
+        func full(_ before: Word) -> Bool { count >= 24 && ended || count >= 40 && (before.kind != .word || before.text.last.map { ",;:".contains($0) } == true) || count >= 60 }
         for (index, word) in words.enumerated() {
             let before = index > 0 ? words[index - 1] : nil
             let newClip = before.map { before in clips.contains { $0.start > 0 && before.start < $0.start && word.start >= $0.start - 0.001 } } ?? true
-            if newClip || count >= 24 || (before!.kind == .pause && before!.length >= 0.5) {
+            if newClip || full(before!) || (before!.kind == .pause && before!.length >= 0.5) {
                 out.append(Scene(word.id, word.id))
                 count = 0
             } else { out[out.count - 1].last = word.id }
             count += 1
+            if word.kind == .word { ended = Project.endsSentence(word.text) }
         }
         return out
     }

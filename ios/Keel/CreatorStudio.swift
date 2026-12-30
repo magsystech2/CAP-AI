@@ -9,29 +9,30 @@ struct StoryStudio: View {
     @State private var candidates: [StoryIdea] = []
     @State private var snapshot: Project?
     @State private var status = ""
+    @State private var trouble = ""
     @State private var ranking = false
     @State private var saved = Set<Int>()
 
     var body: some View {
-        Form {
+        Form { Group {
             Section {
                 Picker("Approximate duration", selection: $seconds) {
                     ForEach([15, 30, 60], id: \.self) { Text("\($0)s").tag($0) }
                 }.pickerStyle(.segmented).disabled(ranking)
                 if !candidates.isEmpty {
                     Button(ranking ? "Ranking…" : "Choose up to three with on-device AI") { ranking = true }
-                        .disabled(ranking || candidates.count < 2)
+                        .dims().disabled(ranking || candidates.count < 2)
                 }
                 if !status.isEmpty { Text(status) }
             } footer: {
-                Text("Local suggestions favor questions, numbers and complete sentences. AI can rank the first 12 by opening and payoff. Locked words must fit in the same section.")
+                Text("Local suggestions favor questions, numbers and complete sentences. AI can rank the first 12 by opening and payoff. Locked words must fit in the same section.").foregroundStyle(Color.muted)
             }
             ForEach(candidates) { idea in
                 Section {
-                    Text(idea.text).lineLimit(8)
+                    Text(idea.text).lineLimit(8).padding(.vertical, onMac ? 6 : 0)
                     Button(saved.contains(idea.id) ? "Saved in Projects" : "Save vertical draft") {
                         guard snapshot == model.project, let edits = model.project.isolate(Set(idea.words.map(\.id))) else {
-                            status = "The edit changed. Reopen Story Studio."
+                            trouble = "The edit changed. Reopen Story Studio."
                             return
                         }
                         let ok = model.saveCopy(title: model.project.title + " · Short \(idea.id + 1)") { copy in
@@ -45,13 +46,13 @@ struct StoryStudio: View {
                             copy.sounds.removeAll { $0.kind != .music }
                         }
                         if ok { saved.insert(idea.id) }
-                        else { status = "Couldn’t save the draft. Check storage." }
-                    }.disabled(saved.contains(idea.id) || ranking)
+                        else { trouble = "Couldn’t save the draft. Check storage." }
+                    }.dims().disabled(saved.contains(idea.id) || ranking)
                 }
             }
-            Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption)
-        }
-        .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Story Studio")
+            Text("Drafts keep background music and omit extra video, graphics, voiceovers and effects. Your source project stays unchanged.").font(.caption).foregroundStyle(Color.muted)
+        }.listRowBackground(Color.surface) }
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().messageBar($trouble).navigationTitle("Story Studio")
         .task(id: seconds) {
             let p = model.project, duration = Double(seconds)
             candidates = []
@@ -99,7 +100,8 @@ enum CreatorDefaults {
         var mark = Overlay(kind: .photo, file: name, size: 0.13, start: project.plan.source(at: 0))
         mark.x = 0.13
         mark.y = 0.14
-        mark.length = project.plan.length
+        // For the whole video, also when it gets longer later.
+        (mark.length, mark.hold) = (project.plan.length, .all)
         project.overlays.append(mark)
     }
 
@@ -107,31 +109,37 @@ enum CreatorDefaults {
         let store = UserDefaults.standard
         guard let id = store.string(forKey: chosen), let data = store.data(forKey: kits),
               let kit = read(data).first(where: { $0.id.uuidString == id }) else { return }
+        let plain = project
         kit.apply(to: &project)
         try attachLogo(kit, project: &project, folder: folder)
+        project.setApart(since: plain)
     }
 }
 
 struct CreatorProfiles: View {
     let model: EditorModel
+    @Environment(\.docked) private var docked
     @AppStorage(CreatorDefaults.kits) private var data = Data()
     @AppStorage(CreatorDefaults.chosen) private var active = ""
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var name = ""
     @State private var handle = ""
     @State private var logoItem: PhotosPickerItem?
     @State private var png: Data?
     @State private var status = ""
+    @State private var deleting: BrandPreset?
     private var kits: [BrandPreset] { CreatorDefaults.read(data) }
     var body: some View {
-        Form {
-            Section("Save this edit as a profile") {
-                TextField("Profile name", text: $name)
-                TextField("Optional opening handle", text: $handle)
+        Form { Group {
+            Section {
+                TextField("Profile name", text: $name, prompt: Text("Profile name").foregroundStyle(Color.muted))
+                TextField("Optional opening handle", text: $handle, prompt: textSize.hint("Optional opening handle", "Your handle"))
                 PhotosPicker(selection: $logoItem, matching: .images) {
                     Label(png == nil ? "Optional logo" : "Replace logo", systemImage: "photo")
                 }
                 if png != nil { Button("Remove selected logo") { png = nil; logoItem = nil } }
-                Button("Save profile") {
+                Button("Save profile", systemImage: "checkmark") {
+                    endTyping()
                     let kit = BrandPreset(name: String(name.prefix(48)), project: model.project, handle: String(handle.prefix(40)))
                     let url = CreatorDefaults.logo(kit.id)
                     if let png {
@@ -144,10 +152,9 @@ struct CreatorProfiles: View {
                         name = ""; handle = ""; png = nil; logoItem = nil
                         status = "Saved on this device."
                     } else { try? FileManager.default.removeItem(at: url) }
-                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (logoItem != nil && png == nil))
-                Text("Stores captions, framing, color, speed, audio settings and pacing. No clips or transcript are stored.").font(.caption)
-            }
-            if !status.isEmpty { Text(status) }
+                }.dims(icon: true).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (logoItem != nil && png == nil))
+                Text("Stores captions, framing, color, speed, audio settings and pacing. No clips or transcript are stored.").font(.caption).foregroundStyle(Color.muted)
+            } header: { Text("Save this edit as a profile").foregroundStyle(Color.muted) }
             ForEach(kits) { kit in
                 Section(kit.name) {
                     if !kit.handle.isEmpty { Text(kit.handle) }
@@ -167,24 +174,25 @@ struct CreatorProfiles: View {
                     }
                     Toggle("Use for new imports", isOn: Binding(get: { active == kit.id.uuidString },
                         set: { active = $0 ? kit.id.uuidString : "" }))
-                    Button("Delete profile", role: .destructive) {
-                        if write(kits.filter { $0.id != kit.id }) {
-                            if active == kit.id.uuidString { active = "" }
-                            try? FileManager.default.removeItem(at: CreatorDefaults.logo(kit.id))
-                            status = "Deleted " + kit.name
-                        }
-                    }
+                    Button("Delete profile", role: .destructive) { deleting = kit }
                 }
             }
             if model.canUndo { Button("Undo last edit") { model.undo() } }
-        }.scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Creator DNA")
+        }.listRowBackground(Color.frost) }
+        .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).background { (docked ? Color.surface : Color.paper).ignoresSafeArea() }
+        .toolPage(docked).messageBar($status).navigationTitle("Brand")
+        .popup { $0.alert("Delete this profile?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { kit in
+            Button("Delete", role: .destructive) { delete(kit) }
+            Button("Cancel", role: .cancel) {}
+        } message: { kit in Text("“\(kit.name)” is removed. Videos you styled with it stay as they are.") } }
         .task(id: logoItem) {
             guard let item = logoItem else { return }
             png = nil
-            let data = try? await item.loadTransferable(type: Data.self)
+            var data: Data?, why: (any Error)?
+            do { data = try await item.handed(Data.self) } catch { why = error }
             guard !Task.isCancelled else { return }
             guard let data, let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
-                status = "Couldn’t load the logo."; logoItem = nil; return
+                status = "Couldn’t load the logo. " + PickTrouble.why(1, why); logoItem = nil; return
             }
             let scale = min(1, 640 / max(image.size.width, image.size.height))
             let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
@@ -194,6 +202,13 @@ struct CreatorProfiles: View {
                 image.draw(in: CGRect(origin: .zero, size: size))
             }
         }
+    }
+
+    private func delete(_ kit: BrandPreset) {
+        guard write(kits.filter { $0.id != kit.id }) else { return }
+        if active == kit.id.uuidString { active = "" }
+        try? FileManager.default.removeItem(at: CreatorDefaults.logo(kit.id))
+        status = "Deleted " + kit.name
     }
 
     private func write(_ list: [BrandPreset]) -> Bool {
@@ -215,13 +230,13 @@ struct MembershipSection: View {
     }
     var body: some View {
         if let privacy = link("CapAIPrivacyURL"), let terms = link("CapAITermsURL") {
-            Section("Account") {
+            Section {
                 Link("Privacy policy", destination: privacy)
                 Link("Terms of use", destination: terms)
                 if let group = setting("CapAISubscriptionGroup") {
                     NavigationLink("Membership") { MembershipView(group: group, privacy: privacy, terms: terms) }
                 }
-            }
+            } header: { Text("Account").foregroundStyle(Color.muted) }
         }
     }
 }

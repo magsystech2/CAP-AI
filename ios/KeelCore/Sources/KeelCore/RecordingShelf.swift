@@ -29,7 +29,7 @@ public struct Recording: Identifiable, Equatable, Sendable {
         if let data = try? Data(contentsOf: folder.appending(path: Self.list)), let saved = try? JSONDecoder().decode(Manifest.self, from: data) {
             (brief, joined) = (saved.brief, saved.joined)
             files = saved.files.filter { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }
-            // A part can be here without being listed, when the phone was full or CapAI closed right then.
+            // A part can be here without being listed, when the phone was full or LineCut closed right then.
             if !joined { files += parts.filter { !files.contains($0) } }
         } else { files = parts }
         created = date(folder)

@@ -17,7 +17,7 @@ func marked(_ line: String, _ reason: Reason) -> String {
 }
 
 @Test func fillersComeFromTheClosedList() {
-    #expect(marked("Um, so I like, you know, uh hmm it", .filler) == "Um, uh hmm")
+    #expect(marked("Um, so I like, you know, uh hmm it", .filler) == "Um, you know, uh hmm")
 }
 
 @Test(arguments: [
@@ -31,7 +31,9 @@ func marked(_ line: String, _ reason: Reason) -> String {
     ("wait until you see the lid", ""),
     ("the first tip is to use light near a window. The second tip is to hold steady", ""),
     ("I want one for home then we drove to work and I want one there", ""),
-    ("I want one for home then we drove to work. | I want one for home and more", "I want one for home"),
+    // Cutting only the words they share would leave "then we drove to work" on its own.
+    ("I want one for home then we drove to work. | I want one for home and more", ""),
+    ("I take it to work every day. | I take it every single day to work", "I take it to work every day."),
 ]) func retakes(line: String, expected: String) { #expect(marked(line, .retake) == expected) }
 
 func project(_ line: String) -> Project { project(say(line)) }
@@ -241,7 +243,9 @@ func briefed(_ line: String, _ brief: String) -> Project { var it = project(line
 
 @Test func aBriefSplitsIntoLines() {
     #expect(BriefLine.split("Dark circles by noon. Is it heavy? No! \n\n It is.\nLasts 1.5 days") == ["Dark circles by noon.", "Is it heavy?", "Lasts 1.5 days"]) // "No!" and "It is." have nothing to look for
-    #expect(BriefLine.split((1...20).map { "point number \($0)" }.joined(separator: "\n")).count == 12)
+    let long = (1...50).map { "point number \($0)" }.joined(separator: "\n")
+    #expect(BriefLine.split(long).count == BriefLine.limit && BriefLine.unchecked(long) == 10)
+    #expect(BriefLine.unchecked("Dark circles by noon.") == 0)
 }
 
 @Test(arguments: [
@@ -251,17 +255,16 @@ func briefed(_ line: String, _ brief: String) -> Project { var it = project(line
     ("dark circles by noon", "it was dark. my circles are gone", false), // one word from each of two sentences
     ("Waterproof!", "and it is waterproof too", true),
 ]) func aBriefLineIsKept(line: String, said: String, kept: Bool) {
-    #expect(briefed(said, line).briefLines == [BriefLine(text: line, isKept: kept)])
+    #expect(briefed(said, line).briefLines.map(\.isKept) == [kept])
 }
 
 @Test func aMissingBriefLineComesBack() {
-    var it = briefed("the um cap does not leak at all. | the cap does not leak | um so it stays dry", "leak at all")
-    let retake = it.take.words.filter { $0.auto == .retake }.map(\.id)
-    let last = it.take.words.last!.id
-    it.edits.keep[last] = false
-    #expect(!retake.isEmpty && it.briefLines.map(\.isKept) == [false])
-    let back = it.restoring("leak at all")
-    #expect(back?.keep == Dictionary(uniqueKeysWithValues: retake.map { ($0, true) }).merging([last: false]) { $1 })
+    var it = briefed("the um cap does not leak. | it is blue. | um so it stays dry", "the cap does not leak")
+    let line = it.take.words.prefix(6).filter { $0.auto != .filler }.map(\.id), last = it.take.words.last!.id
+    for id in line + [last] { it.edits.keep[id] = false }
+    #expect(line.count == 5 && it.briefLines.map(\.state) == [.missing])
+    let back = it.restoring("the cap does not leak")
+    #expect(back?.keep == Dictionary(uniqueKeysWithValues: line.map { ($0, true) }).merging([last: false]) { $1 })
     it.edits = back ?? it.edits
     #expect(it.briefLines.map(\.isKept) == [true])
     #expect(captionWords(it).filter { $0 == "um" }.isEmpty)

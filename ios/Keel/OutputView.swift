@@ -39,25 +39,26 @@ struct OutputView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if !files.isEmpty {
-                    Section("Ready to share") {
+                    Section {
                         ShareLink(items: files, preview: { url in
                             SharePreview(url.lastPathComponent, image: Image(systemName: "film"))
                         }) { Label("Share all or save to Files", systemImage: "square.and.arrow.up") }
                         ForEach(files, id: \.self) { url in ShareLink(item: url, subject: Text(url.lastPathComponent)) { Text(url.lastPathComponent) } }
-                    }
+                    } header: { Text("Ready to share").foregroundStyle(Color.muted) }
                     Text("Save your files before closing. Temporary copies are removed when you leave.")
                 } else if task != nil {
-                    Section("Preparing files") {
-                        ProgressView(value: progress)
+                    Section {
+                        ProgressView(value: progress).accessibilityLabel("Export progress")
+                            .saysOnReturn { "Still preparing your files, \(Int(progress * 100)) percent" }
                         Button("Cancel", role: .cancel) { task?.cancel() }
-                    }
+                    } header: { Text("Preparing files").foregroundStyle(Color.muted) }
                 } else {
                     options
                 }
-            }
-            .scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
+            }.listRowBackground(Color.surface) }
+            .rowButtons().closeToTitle().scrollContentBackground(.hidden).tint(Color.brass).backdrop().navigationTitle("Export files")
             .toolbar { Button("Done") { dismiss() }.disabled(task != nil) }
             .interactiveDismissDisabled(task != nil)
             .onDisappear {
@@ -70,18 +71,18 @@ struct OutputView: View {
 
     @ViewBuilder private var options: some View {
         let ranges = split.ranges(duration: model.cutLength)
-        Section("Edited cut · " + clock(model.cutLength)) {
+        Section {
             Picker("Frame", selection: $format) {
                 ForEach(Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if format != .current { Text("Centers the crop around the clip’s focus. Your project stays unchanged.") }
-            Picker("Short side", selection: $resolution) {
-                Text("Up to 720p").tag(720)
-                Text("Up to 1080p").tag(1080)
+            Picker("Short side up to", selection: $resolution) {
+                Text("720p").tag(720)
+                Text("1080p").tag(1080)
             }
             Text("About " + estimate + ". The real size can differ.").font(.footnote).foregroundStyle(Color.muted)
-        }
-        Section("Split") {
+        } header: { Text("Edited cut · " + clock(model.cutLength)).foregroundStyle(Color.muted) }
+        Section {
             Picker("Output", selection: $mode) {
                 ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -90,17 +91,17 @@ struct OutputView: View {
             if mode == .chapters {
                 Slider(value: $mark, in: 0...max(1, model.cutLength), step: 1)
                 Button("Add boundary at " + clock(mark)) { markers.append(mark); markers.sort() }
-                    .disabled(mark <= 0 || mark >= model.cutLength || markers.contains(mark) || markers.count >= 119)
+                    .dims().disabled(mark <= 0 || mark >= model.cutLength || markers.contains(mark) || markers.count >= 119)
                 ForEach(markers, id: \.self) { time in
                     Button("Remove " + clock(time), role: .destructive) { markers.removeAll { $0 == time } }
                 }
             }
-        }
+        } header: { Text("Split").foregroundStyle(Color.muted) }
         Section {
             if ranges.isEmpty {
                 Text("Choose up to 120 files, each at least 0.1 seconds long.")
             } else {
-                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.white).frame(maxWidth: .infinity, minHeight: 34) }
+                Button { render() } label: { Text("Create \(ranges.count) MP4 " + (ranges.count == 1 ? "file" : "files")).font(.headline).foregroundStyle(Color.onWalnut).frame(maxWidth: .infinity, minHeight: 34) }
                     .mainButton().controlSize(.large).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                     .disabled(mode == .chapters && markers.isEmpty)
             }
@@ -109,6 +110,7 @@ struct OutputView: View {
     }
 
     private func render() {
+        guard !model.project.needsReview else { error = "Review the cuts first."; return }
         var project = model.project
         switch format {
         case .current: break
@@ -141,20 +143,21 @@ struct OutputView: View {
                 var outputs: [URL] = []
                 for (index, range) in ranges.enumerated() {
                     try Task.checkCancellation()
-                    let name = String(format: "CapAI-%03d.mp4", index + 1)
+                    let name = String(format: "LineCut-%03d.mp4", index + 1)
                     let url = base.deletingLastPathComponent().appending(path: name)
-                    try await video.export(to: url, segment: range) { value in
+                    try await Away.finish("files") { try await video.export(to: url, segment: range) { value in
                         Task { @MainActor in
                             if run == id { progress = max(progress, (Double(index) + value) / Double(ranges.count)) }
                         }
-                    }
+                    } }
                     outputs.append(url)
                 }
                 try Task.checkCancellation()
                 files = outputs
+                Spoken.say(outputs.count == 1 ? "Your file is ready to share" : "\(outputs.count) files are ready to share")
             } catch let failure {
                 if let first { ProjectStore.removeExport(first) }
-                if !Task.isCancelled { error = failure.localizedDescription }
+                if !Task.isCancelled { error = failure.localizedDescription; Spoken.say("That didn't save. \(error)") }
             }
         }
     }

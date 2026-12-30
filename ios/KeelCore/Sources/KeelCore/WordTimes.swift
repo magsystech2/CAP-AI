@@ -10,7 +10,8 @@ public struct RawWord: Equatable, Sendable {
 }
 
 /// Speech recognition says which words were spoken, but its pause edges are loose. So the edges of each
-/// phrase come from the sound itself, and the recogniser only places words inside a phrase.
+/// phrase come from the sound itself. Inside a phrase, a spoken copy of the same words shows where each one starts,
+/// and the recogniser places them when there is no copy.
 public enum WordTimes {
     static let hop = 0.01, pause = 0.28, tail = 0.12, stray = 0.6
     struct Timed { var text: String; var start: Double; var end: Double }
@@ -18,10 +19,10 @@ public enum WordTimes {
     /// Apple's recogniser marks words slightly early. This suited eight test voices with known word times best.
     public static let early = 0.04
 
-    public static func take(raw: [RawWord], pcm: [Float], rate: Double, early: Double = early) -> Take {
+    public static func take(raw: [RawWord], pcm: [Float], rate: Double, early: Double = early, copy: SpokenCopy? = nil) -> Take {
         let raw = raw.map { RawWord($0.text, $0.start + early, $0.end + early) }
         let sounds = findSounds(pcm, rate: rate)
-        let timed = settleFillers(place(raw, on: sounds), pcm, rate: rate)
+        let timed = settleFillers(place(raw, on: sounds, shapes: copy?.starts.count == raw.count ? copy?.shapes(pcm) : nil), pcm, rate: rate)
         let duration = Double(pcm.count) / rate
         return Take(words: words(timed, duration: duration), duration: duration)
     }
@@ -69,10 +70,10 @@ public enum WordTimes {
         return merged.filter { $0.length >= 0.07 }
     }
 
-    static func place(_ raw: [RawWord], on sounds: [Span]) -> [Timed] {
-        var groups = sounds.map { (sound: $0, words: [RawWord]()) }
+    static func place(_ raw: [RawWord], on sounds: [Span], shapes: SpokenCopy.Shapes? = nil) -> [Timed] {
+        var groups = sounds.map { (sound: $0, words: [RawWord](), at: [Int]()) }
         var from = 0
-        for word in raw {
+        for (number, word) in raw.enumerated() {
             let time = (word.start + word.end) / 2
             var best: Int?
             var distance = stray
@@ -84,14 +85,17 @@ public enum WordTimes {
             guard let best else { continue } // a word over silence was not said
             from = best
             groups[best].words.append(word)
+            groups[best].at.append(number)
         }
-        return groups.flatMap { sound, words -> [Timed] in
+        return groups.flatMap { sound, words, at -> [Timed] in
             guard !words.isEmpty else { return [Timed(text: "", start: sound.start, end: sound.end)] }
+            var near = words.map(\.start)
+            if let shapes, at[at.count - 1] - at[0] == at.count - 1, let found = shapes.starts(of: at[0]..<at[0] + at.count, in: sound, near: near) { near = found }
             let room = min(0.02, sound.length / Double(words.count + 1))
             var starts = [sound.start]
             for index in words.indices.dropFirst() {
                 let highest = sound.end - room * Double(words.count - index)
-                starts.append(min(highest, max(starts[index - 1] + room, words[index].start)))
+                starts.append(min(highest, max(starts[index - 1] + room, near[index])))
             }
             return words.indices.map {
                 Timed(text: words[$0].text, start: starts[$0], end: $0 + 1 < starts.count ? starts[$0 + 1] : sound.end)
@@ -145,18 +149,53 @@ public enum WordTimes {
             cursor = item.end
         }
         if duration - cursor >= pause { rest(duration) }
-        return markRetakes(out)
+        return markRetakes(markAsides(out))
+    }
+
+    /// Marks "like" and "you know" where they only fill time: said on their own, between commas or pauses.
+    /// "I like it" and "do you know" mean something, so they are never marked.
+    static func markAsides(_ words: [Word]) -> [Word] {
+        var out = words
+        func ends(_ word: Word, _ marks: String) -> Bool { word.text.last.map { marks.contains($0) } ?? false }
+        for first in out.indices {
+            for phrase in [["you", "know"], ["like"]] {
+                let last = first + phrase.count - 1
+                guard last < out.count, (first...last).allSatisfy({ out[$0].kind == .word && out[$0].auto == nil && plain(out[$0].text) == phrase[$0 - first] }) else { continue }
+                let before = first > 0 ? out[first - 1] : nil, after = last + 1 < out.count ? out[last + 1] : nil
+                let apart = before.map { $0.kind == .pause || $0.auto == .filler || ends($0, ",.?!") } ?? true
+                let closed = ends(out[last], ",") || after?.kind == .pause || after?.auto == .filler || (before.map { ends($0, ",") } == true && ends(out[last], ".?!"))
+                // Opening a sentence, only a comma says that it stands alone.
+                let opens = before.map { ends($0, ".?!") } ?? true
+                guard apart, closed, !opens || ends(out[last], ",") else { continue }
+                for at in first...last { out[at].auto = .filler }
+            }
+        }
+        return out
     }
 
     /// Marks the earlier attempt when a line is said again. The last complete take wins.
     static func markRetakes(_ words: [Word]) -> [Word] {
-        struct Spoken { var at: Int; var key: String; var start: Double; var opens: Bool }
+        let marked = repeats(in: words).cut
+        return words.enumerated().map { index, word in
+            var word = word
+            if marked.contains(index) { word.auto = .retake }
+            return word
+        }
+    }
+
+    /// Two lines that begin the same and then say different things.
+    struct Alike: Equatable { var early: Range<Int>; var late: Range<Int> }
+
+    /// Which words are only an earlier try, and which lines just begin the same. "We ship on Monday. We ship on Friday."
+    /// can be a slip or two facts, so both stay and the person is asked. Everything is a position in `words`.
+    static func repeats(in words: [Word]) -> (cut: Set<Int>, alike: [Alike]) {
+        struct Spoken { var at: Int; var key: String; var text: String; var start: Double; var opens: Bool }
         var spoken: [Spoken] = []
         for (at, word) in words.enumerated() where word.kind == .word && word.auto != .filler {
             let before = at > 0 ? words[at - 1] : nil
             let opens = before == nil || before!.kind != .word || before!.auto == .filler
                 || before!.text.last.map { ".!?".contains($0) } == true
-            spoken.append(Spoken(at: at, key: plain(word.text), start: word.start, opens: opens))
+            spoken.append(Spoken(at: at, key: plain(word.text), text: word.text, start: word.start, opens: opens))
         }
         let count = spoken.count
         func same(_ a: Int, _ b: Int) -> Int {
@@ -165,10 +204,32 @@ public enum WordTimes {
             return run
         }
         func cue(_ index: Int) -> Bool {
-            let key = spoken[index].key
-            return key == "wait" || key == "sorry" || (key == "over" && index > 0 && spoken[index - 1].key == "start")
+            let key = spoken[index].key, before = index > 0 ? spoken[index - 1] : nil
+            if key == "over" { return before?.key == "start" }
+            guard key == "wait" || key == "sorry" else { return false }
+            // "I can't wait" and "not sorry" are part of what is said.
+            guard let before, !spoken[index].opens, before.text.last.map({ ",;:".contains($0) }) != true else { return true }
+            return !(key == "wait" ? ["cant", "cannot", "couldnt", "dont", "didnt", "wont", "not", "to", "the", "a", "no", "long", "i", "you", "we", "they"]
+                                   : ["not", "never", "feel", "felt"]).contains(before.key)
         }
-        var drop = Set<Int>()
+        func ends(_ index: Int) -> Bool { !spoken[index].text.hasSuffix("..") && spoken[index].text.last.map { ".!?".contains($0) } == true }
+        func claim(_ range: Range<Int>) -> Claim { Claim(range.map { spoken[$0].text }.joined(separator: " ")) }
+        /// The later try, up to the end of its sentence.
+        func later(_ next: Int, _ run: Int) -> Range<Int> {
+            var end = next + run - 1
+            while end + 1 < min(count, next + 24), !ends(end) { end += 1 }
+            return next..<end + 1
+        }
+        /// Whether nothing goes missing with the earlier try: all of it is said again, or it was given up halfway through a long line.
+        func isSaidAgain(_ first: Int, _ next: Int, _ run: Int) -> Bool {
+            let between = next - first - run
+            guard between > 0 else { return true }
+            let early = claim(first..<next), late = claim(later(next, run)), lost = early.lost(in: late)
+            guard early.deniesTheSame(as: late), !lost.contains(where: \.isFact) else { return false }
+            let gone = lost.count + early.lostLight(in: late)
+            return gone == 0 || (!ends(next - 1) && run >= 5 && gone <= (between <= 3 ? 3 : 1))
+        }
+        var drop = Set<Int>(), alike: [Alike] = []
 
         var first = 0
         while first < count {
@@ -178,10 +239,13 @@ public enum WordTimes {
                 let run = same(first, next), between = next - first - run
                 // "The first tip is to… The second tip is to…" is a list. A retake starts its line again.
                 if run >= 3, between <= 12, between <= 3 || (spoken[first].opens && spoken[next].opens) {
-                    let cued = (first + run..<max(first + run, next)).contains(where: cue)
-                    let until = cued || between <= 3 ? next : first + run
-                    drop.formUnion(first..<until)
-                    jump = until
+                    if (first + run..<max(first + run, next)).contains(where: cue) || isSaidAgain(first, next, run) {
+                        drop.formUnion(first..<next)
+                        jump = next
+                    } else {
+                        if between <= run { alike.append(Alike(early: first..<next, late: later(next, run))) }
+                        jump = first + run
+                    }
                     break
                 }
                 next += 1
@@ -192,16 +256,17 @@ public enum WordTimes {
             search: for first in max(0, end - 12)..<max(max(0, end - 12), end - 1) {
                 var next = end + 1
                 while next < count, spoken[next].start - spoken[end].start <= 8 {
-                    if same(first, next) >= 2 { drop.formUnion(first..<next); break search }
+                    let run = same(first, next)
+                    // "In the" can come back in any sentence. It has to be the very words before the cue, or say something.
+                    if run >= 2, first + run >= end || !claim(first..<first + run).items.isEmpty { drop.formUnion(first..<next); break search }
                     next += 1
                 }
             }
         }
-        let marked = Set(drop.map { spoken[$0].at })
-        return words.enumerated().map { index, word in
-            var word = word
-            if marked.contains(index) { word.auto = .retake }
-            return word
-        }
+        // Three lines in a row that begin the same are meant that way.
+        let starts = Set(alike.map(\.early.lowerBound)), follows = Set(alike.map(\.late.lowerBound))
+        let pairs = alike.filter { !starts.contains($0.late.lowerBound) && !follows.contains($0.early.lowerBound) && drop.isDisjoint(with: $0.early) && drop.isDisjoint(with: $0.late) }
+        func positions(_ range: Range<Int>) -> Range<Int> { spoken[range.lowerBound].at..<spoken[range.upperBound - 1].at + 1 }
+        return (Set(drop.map { spoken[$0].at }), pairs.map { Alike(early: positions($0.early), late: positions($0.late)) })
     }
 }

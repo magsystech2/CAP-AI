@@ -4,16 +4,19 @@ import Foundation
 
 /// Draws a template's shots: the layouts, the background, what falls in front, and the move from one shot to the next.
 struct Stage: @unchecked Sendable {
-    struct Shot { var dressing: Dressing; var placed: Placing; var index: Int; var length: Double }
+    struct Shot { var dressing: Dressing; var placed: Placing; var index: Int; var length: Double; var layers: PhotoLayers? = nil }
 
     let size: CGSize
     private let paper: CIImage?
     private let far: CIImage?
     private let near: CIImage?
     private let fall: Double
+    /// One long flight through all the photos.
+    private let flies: Bool
 
     init(_ template: Template, size: CGSize) {
         self.size = size
+        flies = template == .moments
         if case .colors(let top, let bottom) = template.paper { paper = Self.gradient(top, bottom, size) } else { paper = nil }
         switch template.decor {
         case .none: (far, near, fall) = (nil, nil, 0)
@@ -26,12 +29,13 @@ struct Stage: @unchecked Sendable {
 
     /// How long a shot takes to come in.
     static func entry(_ dressing: Dressing, length: Double) -> Double {
-        switch dressing.entrance { case .cut: 0; case .flash: min(0.25, length * 0.6); default: min(0.45, length * 0.5) }
+        switch dressing.entrance { case .cut: 0; case .flash: min(0.25, length * 0.6); case .through: min(0.55, length * 0.5); default: min(0.45, length * 0.5) }
     }
     /// Whether the shot before is still seen while this one comes in.
     static func showsBefore(_ entrance: Dressing.Entrance) -> Bool { entrance != .cut && entrance != .flash }
 
     func draw(_ shot: Shot, _ frame: CIImage, at: Double, now: Double, before: (shot: Shot, frame: CIImage)?) -> CIImage {
+        if flies, shot.dressing.move != nil { return flown(shot, frame, at: at, now: now, before: before) }
         var (back, front) = parts(shot, frame, at: at)
         let entry = Self.entry(shot.dressing, length: shot.length), share = entry > 0 ? min(1, max(0, at / entry)) : 1
         if share < 1, let before, Self.showsBefore(shot.dressing.entrance) {
@@ -53,6 +57,52 @@ struct Stage: @unchecked Sendable {
         return out.cropped(to: whole)
     }
 
+    // MARK: Flying through
+
+    /// The next photo is already there while the one before goes by: first its background, then whoever stands in front, large and out of focus.
+    private func flown(_ shot: Shot, _ frame: CIImage, at: Double, now: Double, before: (shot: Shot, frame: CIImage)?) -> CIImage {
+        let new = passed(shot, frame, share: at / max(0.1, shot.length))
+        var out = flat(new.back, new.front)
+        let entry = Self.entry(shot.dressing, length: shot.length), t = min(1, max(0, at / max(0.01, entry)))
+        if t < 1, let before, shot.dressing.entrance == .through {
+            // It never stops, or the jump would start with a jolt.
+            let old = passed(before.shot, before.frame, share: 1 + at / max(0.1, before.shot.length))
+            func smooth(_ from: Double, _ to: Double) -> Double { let x = min(1, max(0, (t - from) / (to - from))); return x * x * (3 - 2 * x) }
+            func gone(_ image: CIImage, _ scale: Double, _ alpha: Double, blur: Double) -> CIImage {
+                guard alpha > 0.004 else { return .empty() }
+                let soft = blur > 0.0005 ? image.clampedToExtent().applyingGaussianBlur(sigma: blur * size.width).cropped(to: whole) : image, x = old.toward.x * size.width, y = (1 - old.toward.y) * size.height
+                return clear(soft.transformed(by: CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x * (1 - scale), ty: y * (1 - scale))).cropped(to: whole), alpha)
+            }
+            // With nobody in front all of it goes by, or the jump would only be a fade.
+            let back = old.front == nil ? gone(old.back, 1 + 0.35 * t + 1.6 * t * t, 1 - smooth(0.15, 0.9), blur: 0.02 * t) : gone(old.back, 1 + 0.15 * t + 0.75 * t * t, 1 - smooth(0, 0.62), blur: 0.012 * t)
+            out = back.composited(over: out)
+            if let front = old.front { out = gone(front, 1 + 0.2 * t + 2 * t * t, 1 - smooth(0.35, 1), blur: 0.03 * t * t).composited(over: out) }
+        }
+        // One look over all of them, so nothing changes from photo to photo.
+        out = shot.placed.colored(out.cropped(to: whole))
+        let edge = CIFilter(name: "CIRadialGradient", parameters: [kCIInputCenterKey: CIVector(x: size.width / 2, y: size.height / 2), "inputRadius0": size.height * 0.26, "inputRadius1": size.height * 0.62,
+                                                                   "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0), "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0.24)])?.outputImage
+        return FilmFinish.grain(edge?.cropped(to: whole).composited(over: out) ?? out, strength: 0.2, at: now, size: size).cropped(to: whole)
+    }
+
+    /// A photo's two parts as the camera sees them, without the project's colors, and the point it flies to.
+    private func passed(_ shot: Shot, _ frame: CIImage, share: Double) -> (back: CIImage, front: CIImage?, toward: CGPoint) {
+        let turn = shot.index % 2 == 0 ? 1.0 : -1, t = min(1.4, max(0, share)), low = shot.dressing.wordsOnTop == true && size.height > size.width * 1.5
+        if let layers = shot.layers, let seen = layers.pass(t, turn: turn, zoom: shot.placed.zoom) {
+            // The shade is behind the words but over everyone.
+            guard low else { return (seen.back, seen.front, layers.toward) }
+            return (shaded(seen.back), seen.front.map { shaded($0).applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: $0]) }, layers.toward)
+        }
+        // A video can't be pulled apart, so all of it moves.
+        var plain = shot.placed
+        plain.finish.resetColor()
+        let picture = plain.place(frame).cropped(to: whole), scale = 1.1 + 0.08 * t, side = turn * 0.08 * (t - 0.5) * size.width
+        let moved = about(picture, scale: scale).transformed(by: CGAffineTransform(translationX: side, y: 0)).cropped(to: whole)
+        return (low ? shaded(moved) : moved, nil, CGPoint(x: 0.5, y: 0.5))
+    }
+
+    // MARK: Prints and full pictures
+
     private var whole: CGRect { CGRect(origin: .zero, size: size) }
     private func flat(_ back: CIImage, _ front: CIImage?) -> CIImage { (front.map { $0.composited(over: back) } ?? back).cropped(to: whole) }
 
@@ -63,32 +113,44 @@ struct Stage: @unchecked Sendable {
         case .blur: return (dark(blurred(shot.placed.place(frame).cropped(to: whole)), shot.dressing.dim), nil)
         case .inset:
             let back = dark(gray(shot.placed.place(frame).cropped(to: whole), 0), 0.25)
-            return (back, put(print(shot.placed.upright(frame)), at: CGPoint(x: size.width / 2, y: size.height / 2), turn: 0, scale: 0.72 + 0.08 * share))
+            return (back, put(print(shot.placed.upright(frame)), at: CGPoint(x: size.width / 2, y: size.height / 2), turn: 0, scale: (roomy ? 0.86 : 0.72) + 0.08 * share))
         case .full, .develop, .card, .stack: break
         }
+        // Only a tall picture has the height for words above the prints.
+        let low = shot.dressing.wordsOnTop == true && size.height > size.width * 1.5
         guard shot.dressing.layout == .card || shot.dressing.layout == .stack else {
-            if let move = shot.dressing.move { return (dark(move.draw(shot.placed.place(frame), share: share, size: size), shot.dressing.dim), nil) }
+            if let move = shot.dressing.move {
+                let apart = shot.layers?.draw(share, zoom: shot.placed.zoom).map(shot.placed.colored)
+                return (dark(move.draw(apart ?? shot.placed.place(frame), share: share, size: size, moved: apart != nil), shot.dressing.dim), nil)
+            }
             // Every picture drifts a little, in and out by turns, so photos don't look frozen.
             var placed = shot.placed
             placed.zoom *= shot.index % 2 == 0 ? 1 + 0.09 * share : 1.09 - 0.09 * share
             // Black and white first, then the color comes.
             let color = shot.dressing.layout == .develop ? (share - 0.35) / 0.3 : 1
-            return (dark(gray(placed.place(frame).cropped(to: whole), color), shot.dressing.dim), nil)
+            let picture = dark(gray(placed.place(frame).cropped(to: whole), color), shot.dressing.dim)
+            return (low ? shaded(picture) : picture, nil)
         }
-        let print = print(shot.placed.upright(frame)), tilt = shot.dressing.tilt + (shot.index % 2 == 0 ? 1.5 : -1.5) * share
-        let middle = CGPoint(x: size.width / 2, y: size.height * 0.485), grow = 1 + 0.04 * share
+        let print = print(shot.placed.upright(frame), low: low), tilt = shot.dressing.tilt + (shot.index % 2 == 0 ? 1.5 : -1.5) * share
+        let stacked = shot.dressing.layout == .stack
+        let middle = CGPoint(x: size.width / 2, y: size.height * (roomy ? (stacked ? 0.43 : 0.5) : low ? 0.447 : 0.485)), grow = 1 + 0.04 * share
         var front = put(print, at: middle, turn: tilt, scale: grow)
-        if shot.dressing.layout == .stack {
-            let left = put(print, at: CGPoint(x: middle.x - size.width * 0.15, y: middle.y + size.height * 0.1), turn: tilt + 13 - 3 * share, scale: 0.8)
-            let right = put(print, at: CGPoint(x: middle.x + size.width * 0.16, y: middle.y - size.height * 0.09), turn: tilt - 11 + 3 * share, scale: 0.8)
+        if stacked {
+            let left = put(print, at: CGPoint(x: middle.x - size.width * 0.15, y: middle.y + size.height * (roomy || low ? 0.05 : 0.1)), turn: tilt + 13 - 3 * share, scale: 0.8)
+            let right = put(print, at: CGPoint(x: middle.x + size.width * 0.16, y: middle.y - size.height * (roomy ? 0.04 : 0.09)), turn: tilt - 11 + 3 * share, scale: 0.8)
             front = put(print, at: middle, turn: tilt, scale: grow * 0.86).composited(over: right).composited(over: left)
         }
-        return (paper ?? blurred(shot.placed.place(frame).cropped(to: whole)), front)
+        let back = paper ?? blurred(shot.placed.place(frame).cropped(to: whole))
+        // Words over it need the whole picture darker.
+        return shot.dressing.dim > 0 ? (dark(flat(back, front), shot.dressing.dim), nil) : (back, front)
     }
 
+    /// A wide picture without a border of its own has room for larger prints.
+    private var roomy: Bool { size.width > size.height && paper == nil }
+
     /// The picture with a white edge and a soft shadow, around its own middle.
-    private func print(_ picture: CIImage) -> CIImage {
-        let scale = min(size.width * 0.76 / picture.extent.width, size.height * 0.54 / picture.extent.height), edge = size.width * 0.024
+    private func print(_ picture: CIImage, low: Bool = false) -> CIImage {
+        let scale = min(size.width * 0.76 / picture.extent.width, size.height * (roomy ? 0.76 : low ? 0.47 : 0.54) / picture.extent.height), edge = roomy ? size.height * 0.02 : size.width * 0.024
         let small = picture.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let centered = small.transformed(by: CGAffineTransform(translationX: -small.extent.midX, y: -small.extent.midY))
         let sheet = centered.extent.insetBy(dx: -edge, dy: -edge)
@@ -113,7 +175,7 @@ struct Stage: @unchecked Sendable {
         case .fade: return clear(new, ease).composited(over: leaving)
         case .slide: return shift(new, (1 - ease) * 1.2, 0).composited(over: shift(old, -ease * 1.2, 0)).composited(over: loose ? CIImage.empty() : old)
         case .rise: return shift(new, 0, -(1 - ease)).composited(over: leaving)
-        case .zoom: return clear(about(new, scale: 1 + 0.4 * (1 - ease)), ease).composited(over: loose ? leaving : about(old, scale: 1 + 0.3 * ease))
+        case .zoom, .through: return clear(about(new, scale: 1 + 0.4 * (1 - ease)), ease).composited(over: loose ? leaving : about(old, scale: 1 + 0.3 * ease))
         case .strips:
             guard !loose else { return clear(new, ease).composited(over: leaving) }
             var out = old
@@ -140,6 +202,12 @@ struct Stage: @unchecked Sendable {
     }
     private func dark(_ image: CIImage, _ dim: Double) -> CIImage {
         dim <= 0 ? image : CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: dim)).cropped(to: whole).composited(over: image)
+    }
+    /// White words at the top would be lost on a bright sky.
+    private func shaded(_ image: CIImage) -> CIImage {
+        let shade = CIFilter(name: "CISmoothLinearGradient", parameters: ["inputPoint0": CIVector(x: 0, y: size.height), "inputPoint1": CIVector(x: 0, y: size.height * 0.58),
+                                                                          "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 0.62), "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)])?.outputImage
+        return shade?.cropped(to: whole).composited(over: image) ?? image
     }
     /// Made small first: a blur hides that, and it is many times quicker.
     private func blurred(_ image: CIImage) -> CIImage {
@@ -182,9 +250,14 @@ struct Stage: @unchecked Sendable {
         for _ in 0..<8 { _ = random() }
         return canvas(size) { context in
             for index in 0..<count {
-                // One in each band, so they spread out, and none across the seam.
+                // One in each band, so they spread out.
                 let point = CGPoint(x: random() * size.width, y: size.height * (0.03 + 0.94 * (Double(index) + random()) / Double(count)))
-                draw(context, point, size.width, random)
+                // Whatever crosses the seam comes back in on the other side.
+                let before = state
+                for shift in [-1.0, 0, 1] {
+                    state = before
+                    draw(context, CGPoint(x: point.x, y: point.y + shift * size.height), min(size.width, size.height), random)
+                }
             }
         }
     }

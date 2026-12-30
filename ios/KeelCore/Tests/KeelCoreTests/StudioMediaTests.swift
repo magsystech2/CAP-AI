@@ -4,8 +4,8 @@ import Foundation
 import Testing
 @testable import KeelCore
 
-/// Writes a short one-color video, with no sound track at all.
-func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double) async throws {
+/// Writes a short one-color video, with no sound track at all. The right half can have those colors the other way around.
+func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double, halves: Bool = false) async throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240])
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
@@ -20,7 +20,7 @@ func film(_ url: URL, red: UInt8, green: UInt8, blue: UInt8, seconds: Double) as
         let buffer = made!
         CVPixelBufferLockBaseAddress(buffer, [])
         let bytes = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(buffer)
-        for y in 0..<240 { for x in 0..<320 { let at = y * row + x * 4; (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (blue, green, red, 255) } }
+        for y in 0..<240 { for x in 0..<320 { let at = y * row + x * 4, turned = halves && x >= 160; (bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]) = (turned ? red : blue, green, turned ? blue : red, 255) } }
         CVPixelBufferUnlockBaseAddress(buffer, [])
         adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
     }
@@ -128,7 +128,7 @@ func silentProject(_ folder: URL) async throws -> Project {
 @Test func subtitlesJoinWordsTheWayEachLanguageDoes() {
     func line(_ words: [String]) -> String { Caption(parts: words.map { .init(id: 0, text: $0, start: 0, end: 1) }, end: 1).text }
     #expect(line(["hello", "there"]) == "hello there")
-    #expect(line(["今日", "は", "CapAI", "です"]) == "今日は CapAI です")
+    #expect(line(["今日", "は", "LineCut", "です"]) == "今日は LineCut です")
 }
 
 @Test func onlyUnusedBRollIsRemoved() throws {
@@ -211,4 +211,21 @@ func silentProject(_ folder: URL) async throws -> Project {
     #expect(Media.steady(15, shortest: 1.0 / 30) == 15 && Media.steady(28, shortest: 0) == 28 && Media.steady(0, shortest: 0) == 30)
     // One part is handed back as it is.
     #expect(try await Media.join([films[0]], in: folder) == films)
+}
+
+@Test func filmFinishWarmsTheEdgeAndKeepsTheRest() throws {
+    let size = CGSize(width: 90, height: 160), gray = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: CGRect(origin: .zero, size: size)), context = CIContext()
+    func mean(_ image: CIImage, _ area: CGRect) -> [Int] {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        context.render(image.cropped(to: area).applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: area)]), toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return pixel.map(Int.init)
+    }
+    let left = CGRect(x: 0, y: 0, width: 40, height: 160), edge = CGRect(x: 84, y: 0, width: 6, height: 160), base = mean(gray, left)
+    let lit = FilmFinish.draw(gray, grain: false, light: true, at: 1, size: size), warm = mean(lit, edge)
+    #expect(warm[0] > base[0] + 60 && warm[0] > warm[2] + 40)
+    #expect(abs(mean(lit, left)[0] - base[0]) < 4)
+    // Grain changes the texture, not how bright the picture is.
+    #expect(abs(mean(FilmFinish.draw(gray, grain: true, light: false, at: 1, size: size), left)[0] - base[0]) < 14)
+    #expect(FilmFinish.draw(gray, grain: true, light: true, at: 1, size: size).extent == CGRect(origin: .zero, size: size))
+    #expect(try JSONDecoder().decode(Finish.self, from: Data("{\"zoom\":\"off\"}".utf8)).grain == nil)
 }

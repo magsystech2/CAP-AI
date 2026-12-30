@@ -14,9 +14,10 @@ struct CameraView: View {
     let done: (Recording) -> Void
     let files: () -> Void
     let photos: ([PhotosPickerItem]) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @AppStorage("script") private var script = ""
-    @AppStorage("scriptSpeed") private var speed = 40.0
+    @AppStorage("scriptPace") private var pace = Pace.normal
     @AppStorage("scriptSize") private var scriptSize = 22.0
     @AppStorage("frontCamera") private var front = true
     @AppStorage("cameraGrid") private var grid = false
@@ -42,7 +43,11 @@ struct CameraView: View {
     @State private var parts: [Part] = []
     @State private var countdown = 0
     @State private var scriptHeight = 0.0
+    /// How long it takes to say the whole script.
+    @State private var reading = 1.0
     @State private var began = Date.now
+    /// Stopped right after it began, so nothing could be filmed.
+    @State private var tooShort = false
     @State private var zoom = 1.0
     @State private var zoomStart = 1.0
     @State private var bright = 0.0
@@ -95,8 +100,8 @@ struct CameraView: View {
             }
         }
         .environment(\.colorScheme, .dark).preferredColorScheme(.dark)
-        .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: [KeyPress(key: " ", act: press)]).accessibilityHidden(true) } }
-        .statusBarHidden(light && isFront)
+        .background { if onMac { PageKeys(isOn: sheet == nil && !leaving, keys: keys).accessibilityHidden(true) } }
+        .statusBarHidden() // the clock was hard to read over a bright picture
         .task { await start(); if prompting && isReady { sheet = .script } }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
@@ -117,17 +122,19 @@ struct CameraView: View {
         .onChange(of: picked) { _, items in if !items.isEmpty { closed = true; photos(items); dismiss() } }
         .sheet(item: $sheet) { kind in
             switch kind {
-            case .script: ScriptSheet(script: $script, speed: $speed, size: $scriptSize)
+            case .script: ScriptSheet(script: $script, pace: $pace, size: $scriptSize)
             case .settings: CameraSettings(lens: lens, duo: $wantsDuo, follows: $follows, framing: $framing, inset: Binding(get: { inset }, set: { inset = $0 }), uhd: $uhd, fps: $fps, steady: $steady, mic: $mic, bright: Binding(get: { bright }, set: { bright = $0; camera.brightness($0) }))
             }
         }
-        .confirmationDialog("Throw away this take?", isPresented: $leaving, titleVisibility: .visible) {
+        .popup { $0.alert("Throw away this take?", isPresented: $leaving) {
             Button("Throw away", role: .destructive) { discard(); dismiss() }
-        } message: { Text("What you filmed isn't saved yet.") }
-        .confirmationDialog("Delete the last part?", isPresented: $redoing, titleVisibility: .visible) {
-            Button("Delete last part", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
-        } message: { Text("You can film it again right after.") }
-        .alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("What you filmed isn't saved yet.") } }
+        .popup { $0.alert("Delete the last part?", isPresented: $redoing) {
+            Button("Delete", role: .destructive) { if parts.popLast() != nil { recording.removeLast() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You can film it again right after.") } }
+        .popup { $0.alert("That part didn't save", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {}.keyboardShortcut(.defaultAction) } message: { Text(notice ?? "") } }
     }
 
     // MARK: Picture
@@ -155,19 +162,25 @@ struct CameraView: View {
             .id(ObjectIdentifier(camera))
             .overlay { if grid { gridLines } }
             .overlay(alignment: .topLeading) { focusMark }
-            .overlay { if light && isFront { RoundedRectangle(cornerRadius: 28).strokeBorder(.white, lineWidth: 34).allowsHitTesting(false) } }
+            .overlay { if light && isFront { ScreenLight(gap: duo == nil ? nil : inset.rect(in: size)).fill(.white).allowsHitTesting(false) } }
             .frame(width: size.width, height: size.height)
             .clipShape(.rect(cornerRadius: 28))
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) { if duo != nil { smallPicture(size) } }
             .frame(maxWidth: .infinity, maxHeight: onMac ? .infinity : nil)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge) // the marks on the picture keep their place
         .ignoresSafeArea()
     }
 
     /// The handles of the small picture. The camera draws the picture itself, so what shows is what gets filmed.
     private func smallPicture(_ size: CGSize) -> some View {
         let place = inset.rect(in: size), still = isReady && parts.isEmpty
+        // Wider or narrower, while the upper right corner stays where it is.
+        func stretch(_ old: CGRect, to width: Double) {
+            let across = min(max(width, Inset.widths.lowerBound * size.width), Inset.widths.upperBound * size.width)
+            inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
+        }
         return Color.clear.contentShape(.rect)
             .overlay(alignment: .topTrailing) {
                 if isReady { Button("Turn off the second camera", systemImage: "xmark") { wantsDuo = false }.buttonStyle(CornerButton()).offset(x: 14, y: -14) }
@@ -181,20 +194,24 @@ struct CameraView: View {
                         .gesture(DragGesture(coordinateSpace: .global).onChanged { move in
                             let from = insetStart ?? inset.settled(in: size)
                             insetStart = from
-                            // The upper right corner stays where it is.
-                            let old = from.rect(in: size), across = min(max(old.width - move.translation.width, Inset.widths.lowerBound * size.width), Inset.widths.upperBound * size.width)
-                            inset = Inset(x: (old.maxX - across / 2) / size.width, y: (old.minY + across / Inset.shape / 2) / size.height, width: across / size.width)
+                            let old = from.rect(in: size)
+                            stretch(old, to: old.width - move.translation.width)
                         }.onEnded { _ in insetStart = nil; inset = inset.settled(in: size) })
-                        .accessibilityHidden(true)
+                        .accessibilityElement()
+                        .accessibilityLabel("Size of the small picture").accessibilityValue("\(Int((inset.width * 100).rounded())) percent")
+                        .accessibilityAdjustableAction { way in
+                            stretch(place, to: place.width + (way == .increment ? 0.05 : -0.05) * size.width)
+                            inset = inset.settled(in: size)
+                        }
                 }
             }
             .overlay(alignment: .bottomTrailing) {
                 if follows && (isReady || state == .recording) {
                     Button { framing = framing.next } label: {
                         Text(framing == .wide ? "Wide" : framing == .medium ? "Medium" : "Close").font(.caption.bold()).foregroundStyle(.white)
-                            .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                            .padding(.horizontal, 9).frame(height: 28).background(.black.opacity(0.65), in: .capsule).ownFace().frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                     }
-                    .buttonStyle(.plain).padding(.trailing, 4).offset(y: 14)
+                    .quietButton().padding(.trailing, 4).offset(y: 14)
                     .accessibilityLabel("Face zoom, \(framing.rawValue)")
                 }
             }
@@ -258,18 +275,31 @@ struct CameraView: View {
                 if script.isEmpty { Spacer(minLength: 0) } else { prompter.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scriptBox = $0; clearScript() } }
                 if shown && !railOnLeft { rail.padding(.top, duo == nil ? 0 : -56) } else if !shown { Color.clear.frame(width: 52, height: 1) }
             }
-            .animation(.snappy, value: railOnLeft)
+            .animation(reduceMotion ? nil : .snappy, value: railOnLeft)
             .padding(.top, 8)
             Spacer(minLength: 0)
             if state == .counting { Text("\(countdown)").font(.system(size: 96, weight: .bold)).foregroundStyle(.white).shadow(radius: 8) }
             Spacer(minLength: 0)
-            if lens.steps.count > 1 { zoomSteps.padding(.bottom, 10) }
-            if state != .recording && state != .counting && parts.isEmpty { lengths.padding(.bottom, 38) } else { meter.padding(.bottom, 38) }
+            Group {
+                if lens.steps.count > 1 { zoomSteps.padding(.bottom, 10) }
+                if state != .recording && state != .counting && parts.isEmpty { lengths.padding(.bottom, 38) } else { meter.padding(.bottom, 38) }
+            }
+            .frame(maxWidth: .infinity, alignment: rows)
             bottom
         }
+        .animation(reduceMotion ? nil : .snappy, value: rows)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
         .padding(.horizontal, 16).padding(.vertical, onMac ? 12 : 0)
+        .padding(.top, !onMac && screen.width > 0 && screen.minY < 20 ? 10 : 0) // an iPhone with a Home button has no edge of its own up there
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// The zoom and what's below it step aside too, when the small picture comes under them.
+    private var rows: Alignment {
+        guard duo != nil, screen.width > 0 else { return .center }
+        let width = screen.width + 32, place = inset.rect(in: CGSize(width: width, height: width * 16 / 9)), end = screen.maxY - 110
+        guard place.minY - 22 < end, place.maxY + 22 > end - 98, abs(place.midX - width / 2) < place.width / 2 + 14 + 122 else { return .center }
+        return place.midX > width / 2 ? .leading : .trailing
     }
 
     /// The tools step aside when the small picture comes under them.
@@ -282,7 +312,7 @@ struct CameraView: View {
     private var top: some View {
         HStack {
             if state == .recording || state == .counting { Color.clear.frame(width: 48, height: 48) } else {
-                Button("Close", systemImage: "xmark") { if parts.isEmpty { discard(); dismiss() } else { leaving = true } }.disabled(state == .saving).accessibilityLabel("Close")
+                Button("Close", systemImage: "xmark") { leave() }.keyTag("Esc", .foot).disabled(state == .saving).accessibilityLabel("Close")
             }
             Spacer()
             if state == .recording {
@@ -305,19 +335,19 @@ struct CameraView: View {
     /// The tools down the side, as in other video cameras.
     private var rail: some View {
         VStack(spacing: 2) {
-            tool("Switch camera", "arrow.triangle.2.circlepath") { if duo != nil { swap() } else { front.toggle(); apply(flipping: true) } }
+            tool("Switch camera", "arrow.triangle.2.circlepath") { turn() }.keyTag("F", .foot)
             if DuoCamera.isSupported { tool(wantsDuo ? "Second camera on" : "Second camera off", wantsDuo ? "pip.fill" : "pip", on: wantsDuo) { wantsDuo.toggle() } }
-            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.disabled(!isFront && !lens.hasLight)
+            tool(light ? "Light on" : "Light off", light ? "bolt.fill" : "bolt.slash", on: light) { setLight(!light) }.keyTag("L", .foot).disabled(!isFront && !lens.hasLight)
             Menu {
                 Picker("Timer", selection: $delay) { Text("No timer").tag(0); Text("3 seconds").tag(3); Text("10 seconds").tag(10) }
             } label: {
                 Image(systemName: "timer").railIcon(delay > 0)
                     .overlay(alignment: .bottomTrailing) { if delay > 0 { Text("\(delay)").font(.caption2.bold()).foregroundStyle(.white).shadow(radius: 2).padding(6) } }
             }
-            .flatMenu()
+            .flatMenu().keyTag("T", .foot)
             .accessibilityLabel("Timer, \(delay == 0 ? "off" : "\(delay) seconds")")
-            tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }
-            tool("Grid", "grid", on: grid) { grid.toggle() }.accessibilityAddTraits(grid ? .isSelected : [])
+            tool("Script", "text.alignleft", on: !script.isEmpty) { sheet = .script }.keyTag("S", .foot)
+            tool("Grid", "grid", on: grid) { grid.toggle() }.keyTag("G", .foot).accessibilityAddTraits(grid ? .isSelected : [])
             if duo == nil { // two cameras film in HD at 30
             Button { uhd.toggle() } label: {
                 VStack(spacing: -1) { Text(uhd && lens.has4K ? "4K" : "HD").font(.subheadline.bold()); Text("\(fps == 60 && lens.has60 ? 60 : 30)").font(.caption2.bold()) }
@@ -325,9 +355,9 @@ struct CameraView: View {
             }
             .disabled(!lens.has4K).accessibilityLabel("Quality, \(uhd && lens.has4K ? "4K" : "HD")")
             }
-            tool("Camera settings", "gearshape.fill") { sheet = .settings }
+            tool("Camera settings", "gearshape.fill") { sheet = .settings }.keyTag(",", .foot)
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .disabled(!isReady)
         .glassEffect(.filming, in: .capsule)
     }
@@ -346,15 +376,17 @@ struct CameraView: View {
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
                         .padding(.top, 16).padding(.horizontal, 10)
                         .onGeometryChange(for: Double.self) { $0.size.height } action: { scriptHeight = $0 }
-                        // The last line stays in sight.
-                        .offset(y: -min(read * speed, max(0, scriptHeight - 60)))
+                        // The line to say by now stays near the lens, and the last one in sight.
+                        .offset(y: -min(max(0, scriptHeight * min(1, read / reading) - 45), max(0, scriptHeight - 60)))
                 }
                 .clipped()
         }
-        .background(.black.opacity(0.45), in: .rect(cornerRadius: 16))
+        .background(.black.opacity(0.6), in: .rect(cornerRadius: 16))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Script")
+        .onChange(of: script, initial: true) { _, now in reading = Pace.seconds(for: now, at: pace) }
+        .onChange(of: pace) { _, now in reading = Pace.seconds(for: script, at: now) }
     }
 
     private var zoomSteps: some View {
@@ -366,10 +398,10 @@ struct CameraView: View {
                 Button { zoom = step; camera.zoom(step, smooth: true) } label: {
                     Text((on ? zoom : step).formatted(.number.precision(.fractionLength(0...1))) + "x")
                         .font(.footnote.bold().monospacedDigit()).foregroundStyle(on ? Color.brass : .white)
-                        .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule)
+                        .frame(width: 44, height: 34).background(.white.opacity(on ? 0.2 : 0), in: .capsule).ownFace()
                         .padding(.vertical, 5).contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
+                .quietButton().accessibilityLabel("Zoom \(step.formatted())").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(.horizontal, 5).glassEffect(.filming, in: .capsule)
@@ -381,10 +413,10 @@ struct CameraView: View {
             ForEach([(60.0, "60s"), (180, "3m"), (900, "15m"), (3595, "60m")], id: \.0) { seconds, name in
                 Button { limit = seconds } label: {
                     Text(name).font(.subheadline.bold()).foregroundStyle(limit == seconds ? .black : .white).shadow(color: .black.opacity(limit == seconds ? 0 : 0.6), radius: 3)
-                        .frame(minWidth: 56, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule)
+                        .frame(minWidth: rows == .center ? 56 : 48, minHeight: 36).background(limit == seconds ? .white : .clear, in: .capsule).ownFace()
                         .padding(.vertical, 4).contentShape(.rect)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
+                .quietButton().accessibilityLabel("Film up to \(name)").accessibilityAddTraits(limit == seconds ? .isSelected : [])
             }
         }
         .padding(.horizontal, 4).glassEffect(.filming, in: .capsule)
@@ -412,7 +444,7 @@ struct CameraView: View {
                 if state == .recording || state == .counting { Color.clear } else if parts.isEmpty {
                     Button { closed = true; files(); dismiss() } label: { side("folder", "Files") }.accessibilityLabel("Choose from Files")
                 } else {
-                    Button { redoing = true } label: { side("delete.backward", "Redo") }.accessibilityLabel("Delete the last part")
+                    Button { redoing = true } label: { side("delete.backward", "Redo") }.keyTag("⌫", .corner).accessibilityLabel("Delete the last part")
                 }
             }
             .frame(width: 64, height: 64).disabled(!isReady)
@@ -425,15 +457,15 @@ struct CameraView: View {
                 } else {
                     Button { finish() } label: {
                         VStack(spacing: 3) {
-                            Image(systemName: "checkmark").font(.title3.bold()).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle)
+                            Image(systemName: "checkmark").font(.title3.bold()).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(Color.onIvory).frame(width: 46, height: 46).background(Color.ivory, in: .circle).ownFace()
                             Text("Done").font(.caption2.weight(.semibold)).foregroundStyle(.white)
                         }
-                    }
+                    }.keyTag("Return", .above)
                 }
             }
             .frame(width: 64, height: 64).disabled(!isReady)
         }
-        .buttonStyle(.plain)
+        .quietButton()
         .padding(.horizontal, 8).padding(.bottom, 8)
     }
 
@@ -456,11 +488,26 @@ struct CameraView: View {
             }
             .frame(width: 84, height: 84).contentShape(.circle)
         }
-        .disabled(!canPress)
+        .keyTag("Space", .foot).disabled(!canPress)
         .accessibilityLabel(state == .recording ? "Pause filming" : state == .counting ? "Cancel the timer" : parts.isEmpty ? "Start filming" : "Film the next part")
     }
 
     // MARK: Actions
+
+    /// The same as the buttons, and off when they are.
+    private var keys: [KeyPress] {
+        let still = state != .recording && state != .counting && state != .saving
+        var list = [KeyPress(key: " ", act: press)]
+        if still { list.append(KeyPress(key: KeyPress.escape, act: leave)) }
+        guard isReady else { return list }
+        list += [KeyPress(key: "f", act: turn), KeyPress(key: "t") { delay = delay == 0 ? 3 : delay == 3 ? 10 : 0 }, KeyPress(key: "s") { sheet = .script },
+                 KeyPress(key: "g") { grid.toggle() }, KeyPress(key: ",") { sheet = .settings }]
+        if isFront || lens.hasLight { list.append(KeyPress(key: "l") { setLight(!light) }) }
+        if !parts.isEmpty { list += [KeyPress(key: "\r") { finish() }, KeyPress(key: "\u{8}") { redoing = true }] }
+        return list
+    }
+    private func leave() { if parts.isEmpty { discard(); dismiss() } else { leaving = true } }
+    private func turn() { if duo != nil { swap() } else { front.toggle(); apply(flipping: true) } }
 
     private var canPress: Bool { state == .recording || state == .counting || (isReady && limit - filmed >= 1) }
     private func press() {
@@ -484,10 +531,10 @@ struct CameraView: View {
         let one = Camera()
         do { lens = try await one.start(front: front, quality: quality, mic: mic); camera = one; state = .ready }
         catch Camera.Trouble.denied { state = denied }
-        catch { state = .problem("CapAI can't find a camera on this device. You can still choose a video you already have.", settings: false) }
+        catch { state = .problem("LineCut can't find a camera on this device. You can still choose a video you already have.", settings: false) }
     }
 
-    private var denied: Phase { .problem("CapAI needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
+    private var denied: Phase { .problem("LineCut needs the camera and microphone to film. You can allow both in Settings.", settings: true) }
 
     /// Between one camera and two, everything starts again. Parts already filmed stay.
     private func changeCameras() {
@@ -560,16 +607,23 @@ struct CameraView: View {
         }
     }
 
-    private func stop() { state = .saving; camera.stopRecording() }
+    private func stop() {
+        (tooShort, state) = (Date.now.timeIntervalSince(began) < 1, .saving)
+        camera.stopRecording()
+    }
 
     private func keep(_ url: URL?) async {
         guard !closed else { if let url { try? FileManager.default.removeItem(at: url) }; return }
         state = .saving
         let length = if let url { (try? await AVURLAsset(url: url).load(.duration).seconds) ?? 0 } else { 0.0 }
-        if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(Part(url: safe, length: length)) }
+        if let url, length > 0.2, let safe = try? recording.add(url, brief: script.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            parts.append(Part(url: safe, length: length))
+            Spoken.say("Filming stopped. \(Spoken.time(length)) saved")
+        }
         else {
-            if let url { try? FileManager.default.removeItem(at: url) }
-            notice = parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
+            // A good film that couldn't be put away stays, and is found again when LineCut opens the next time.
+            if let url, length <= 0.2 { try? FileManager.default.removeItem(at: url) }
+            notice = tooShort ? "It was too short. Film for at least a second." : parts.isEmpty ? "Check that your \(thisDevice) has free space, then try again." : "The parts before it are safe. Check that your \(thisDevice) has free space, then film it again."
         }
         state = .ready
     }
@@ -592,29 +646,28 @@ struct CameraView: View {
     }
 
     private func trouble(_ text: String, settings: Bool) -> some View {
-        VStack(spacing: 18) {
-            Spacer()
+        ScrollView { VStack(spacing: 18) {
             Image(systemName: "video.slash").font(.largeTitle).accessibilityHidden(true)
-            Text(text).multilineTextAlignment(.center)
+            Text(text).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if settings, let url = URL(string: UIApplication.openSettingsURLString) { Link("Open Settings", destination: url).mainButton() }
             Button("Go back") { dismiss() }.plainButton()
-            Spacer()
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .padding(32)
+        .padding(32) }
+        .defaultScrollAnchor(.center, for: .alignment).scrollBounceBehavior(.basedOnSize)
     }
 }
 
 /// The round buttons on the corners of the small picture.
 private struct CornerMark: ViewModifier {
     func body(content: Content) -> some View {
-        content.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(.black.opacity(0.65), in: .circle)
+        content.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.white).frame(width: 28, height: 28).background(.black.opacity(0.65), in: .circle).ownFace()
             .frame(width: 44, height: 44).contentShape(.rect)
     }
 }
 private struct CornerButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(CornerMark()).opacity(configuration.isPressed ? 0.6 : 1) }
+    func makeBody(configuration: Configuration) -> some View { configuration.label.modifier(CornerMark()).opacity(configuration.isPressed ? 0.6 : 1).hoverGlow() }
 }
 
 private extension Image {
@@ -626,7 +679,7 @@ private extension Image {
 
 private extension Glass {
     /// Dark enough that white icons read over a bright picture.
-    static var filming: Glass { .regular.tint(.black.opacity(0.4)) }
+    static var filming: Glass { .regular.tint(.black.opacity(0.58)) }
 }
 
 struct CircleIcon: LabelStyle {
@@ -649,15 +702,16 @@ struct CameraSettings: View {
     @Binding var bright: Double
     @State private var mics: [Mic] = []
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 if DuoCamera.isSupported {
                     Section {
-                        Toggle(isOn: $duo) { Label("Two cameras", systemImage: "pip") }
+                        Toggle(isOn: $duo) { name("Two cameras", "pip") }
                         if duo {
-                            Toggle(isOn: $follows) { Label("Keep my face centered", systemImage: "face.dashed") }
+                            Toggle(isOn: $follows) { name("Keep my face centered", "face.dashed") }
                             if follows {
                                 Picker("Face zoom", selection: $framing) { Text("Wide").tag(Framing.wide); Text("Medium").tag(Framing.medium); Text("Close").tag(Framing.close) }.pickerStyle(.segmented)
                             }
@@ -667,27 +721,27 @@ struct CameraSettings: View {
                                 Button("Upper right") { corner(0.81, 0.2) }
                                 Button("Lower left") { corner(0.19, 0.72) }
                                 Button("Lower right") { corner(0.81, 0.72) }
-                            } label: { Label("Move to a corner", systemImage: "arrow.up.left.and.arrow.down.right") }
+                            } label: { name("Move to a corner", "arrow.up.left.and.arrow.down.right") }
                         }
-                    } footer: { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }
+                    } footer: { Group { if duo { Text("Two cameras film in HD at 30 frames. The small picture becomes part of the video, so place it before you film.") } }.foregroundStyle(Color.muted) }
                 }
                 Section {
                     LabeledContent { Picker("Quality", selection: $uhd) { Text("HD").tag(false); Text("4K").tag(true) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has4K || duo) }
-                        label: { Label("Quality", systemImage: "4k.tv") }
+                        label: { name("Quality", "4k.tv") }
                     LabeledContent { Picker("Frame rate", selection: $fps) { Text("30").tag(30); Text("60").tag(60) }.pickerStyle(.segmented).frame(width: 130).disabled(!lens.has60 || duo) }
-                        label: { Label("Frame rate", systemImage: "speedometer") }
-                    Toggle(isOn: $steady) { Label("Stabilization", systemImage: "gyroscope") }
-                } header: { Text("Video") } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.") }
-                Section("Sound") {
+                        label: { name("Frame rate", "speedometer") }
+                    Toggle(isOn: $steady) { name("Steady video", "gyroscope") }
+                } header: { Text("Video").foregroundStyle(Color.muted) } footer: { Text("4K and 60 frames look sharper and smoother, but take much more space and longer to export.").foregroundStyle(Color.muted) }
+                Section {
                     Picker(selection: $mic) {
                         Text("Automatic").tag("")
                         ForEach(mics) { Text($0.name).tag($0.id) }
                         if !mic.isEmpty, !mics.contains(where: { $0.id == mic }) { Text("Not connected").tag(mic) }
-                    } label: { Label("Microphone", systemImage: "mic") }
-                }
+                    } label: { name("Microphone", "mic") }
+                } header: { Text("Sound").foregroundStyle(Color.muted) }
                 Section { Dial(title: "Brightness", value: bright, range: -2...2, shown: abs(bright) < 0.05 ? "Normal" : bright.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always()))) { bright = $0 } }
-                    footer: { Text("While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.") }
-            }
+                    footer: { Text(onMac ? "While filming, click to focus, hold to lock, drag up or down for brightness, and pinch to zoom." : "While filming, tap to focus, hold to lock, slide up or down for brightness, and pinch to zoom.").foregroundStyle(Color.muted) }
+            }.listRowBackground(Color.surface) }
             .navigationTitle("Camera settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -696,29 +750,86 @@ struct CameraSettings: View {
         .onAppear { mics = Camera.mics }
     }
 
+    /// A row's name. It leaves its picture out at the largest text sizes, so that no word has to break.
+    @ViewBuilder private func name(_ title: String, _ symbol: String) -> some View {
+        if textSize.isAccessibilitySize { Text(title) } else { Label(title, systemImage: symbol) }
+    }
+
     private func corner(_ x: Double, _ y: Double) { inset = Inset(x: x, y: y, width: inset.width) }
+}
+
+/// How fast someone speaks, in words a minute. The size of the text doesn't change it.
+enum Pace {
+    static let normal = 140.0
+    static let range = 80.0...220.0
+
+    static func name(_ pace: Double) -> String { pace < 115 ? "Slow" : pace < 165 ? "Normal" : "Fast" }
+
+    static func seconds(for script: String, at pace: Double) -> Double {
+        var words = 0
+        // Also counts in languages that write without spaces.
+        script.enumerateSubstrings(in: script.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in words += 1 }
+        return Double(max(1, words)) / pace * 60
+    }
 }
 
 struct ScriptSheet: View {
     @FocusState private var typing: Bool
-    @Binding var script: String
-    @Binding var speed: Double
+    @Binding var saved: String
+    @Binding var pace: Double
     @Binding var size: Double
+    /// The saved script comes back late, which dropped letters while typing, so it is only read once.
+    @State private var script: String
+    @State private var choosing = false
+    @State private var problem: String?
+    @State private var old: String?
     @Environment(\.dismiss) private var dismiss
+
+    init(script: Binding<String>, pace: Binding<Double>, size: Binding<Double>) {
+        (_saved, _pace, _size) = (script, pace, size)
+        _script = State(initialValue: script.wrappedValue)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section { TextField("Paste or write what you want to say", text: $script, axis: .vertical).lineLimit(6...).focused($typing).onAppear { typing = script.isEmpty } }
-                    footer: { Text("It rolls up the screen while you film, and waits when you pause.") }
+            Form { Group {
+                Section { LinesField(name: "Paste or write what you want to say", text: $script, lines: 6...12).focused($typing).onAppear { typing = script.isEmpty } }
+                    footer: { Text(problem ?? "It rolls up the screen while you film, and waits when you pause.").foregroundStyle(Color.muted) }
                 Section {
-                    Dial(title: "Rolling speed", value: speed, range: 15...90, shown: speed < 32 ? "Slow" : speed < 55 ? "Normal" : "Fast") { speed = $0 }
+                    Button("Bring in a script file", systemImage: "doc.text") { (typing, choosing) = (false, true) }
+                    if !script.isEmpty { Button("Clear script", systemImage: "xmark.circle", role: .destructive) { old = script; script = "" }.listItemTint(.red) }
+                    if let old { Button("Undo", systemImage: "arrow.uturn.backward") { script = old; self.old = nil } }
+                } footer: { Text("Text, RTF or PDF. It replaces the script above.").foregroundStyle(Color.muted) }
+                Section {
+                    Dial(title: "Rolling speed", value: pace, range: Pace.range, shown: Pace.name(pace) + (script.isEmpty ? "" : ", takes " + Duration.seconds(Pace.seconds(for: script, at: pace)).formatted(.time(pattern: .minuteSecond)))) { pace = $0 }
                     Dial(title: "Text size", value: size, range: 16...40, shown: size < 20 ? "Small" : size < 28 ? "Normal" : "Large") { size = $0 }
                 }
+            }.listRowBackground(Color.surface) }
+            .fileImporter(isPresented: $choosing, allowedContentTypes: ScriptFile.types) { result in
+                guard case .success(let url) = result else { return }
+                do {
+                    let text = try ScriptFile.read(url)
+                    (old, script, problem) = (script.isEmpty ? nil : script, text, nil)
+                } catch { problem = error.localizedDescription }
             }
+            .onChange(of: script) { _, now in saved = now }
             .navigationTitle("Script").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(Color.onFilm).presentationBackground(Color(white: 0.11))
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The white frame that lights a selfie. It leaves the small picture free.
+struct ScreenLight: Shape {
+    var corner: CGFloat = 28
+    var width: CGFloat = 34
+    let gap: CGRect?
+
+    func path(in rect: CGRect) -> Path {
+        let frame = Path(roundedRect: rect, cornerRadius: corner, style: .continuous).subtracting(Path(rect.insetBy(dx: width, dy: width)))
+        guard let gap else { return frame }
+        return frame.subtracting(Path(roundedRect: gap, cornerRadius: gap.width * 0.12))
     }
 }

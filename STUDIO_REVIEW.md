@@ -1,4 +1,4 @@
-# CapAI Studio review
+# LineCut Studio review
 
 Combined first pass for roadmap items 2–12. No production purchases or cloud services are enabled.
 

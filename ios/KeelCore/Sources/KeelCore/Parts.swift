@@ -1,7 +1,7 @@
 @preconcurrency import AVFoundation
 
 extension Media {
-    /// Turns parts filmed one after another into one film, without encoding them again. A take in one piece lets CapAI
+    /// Turns parts filmed one after another into one film, without encoding them again. A take in one piece lets LineCut
     /// notice a line repeated in a later part. Parts filmed at another size, turn or frame rate stay a film of their own.
     /// On success the parts it joined are removed, unless they are still needed.
     public static func join(_ parts: [URL], in folder: URL, removing: Bool = true) async throws -> [URL] {

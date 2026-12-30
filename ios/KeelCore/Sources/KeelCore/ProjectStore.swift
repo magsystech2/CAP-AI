@@ -61,7 +61,7 @@ public final class ProjectStore {
 
     private var unfinished: URL { folder.appending(path: ".unfinished") }
 
-    /// Joining several videos takes minutes. If CapAI closes meanwhile, the copies would stay behind without a project.
+    /// Joining several videos takes minutes. If LineCut closes meanwhile, the copies would stay behind without a project.
     public func markUnfinished() { try? Data().write(to: unfinished) }
     public func markFinished() { try? FileManager.default.removeItem(at: unfinished) }
     /// Only while nothing was saved: a project that has a manifest is never thrown away.
@@ -90,7 +90,7 @@ public final class ProjectStore {
     private static var exports: URL { FileManager.default.temporaryDirectory.appending(path: "Exports") }
 
     /// A path of its own for each export, under the name people see when they share it.
-    public static func exportURL(_ name: String = "CapAI cut.mp4") throws -> URL {
+    public static func exportURL(_ name: String = "LineCut video.mp4") throws -> URL {
         let folder = exports.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appending(path: name)
@@ -101,6 +101,6 @@ public final class ProjectStore {
     /// Clears what earlier launches left, including the single file older versions wrote.
     public static func removeAllExports() {
         try? FileManager.default.removeItem(at: exports)
-        for name in ["CapAI cut.mp4", "Keel cut.mp4"] { try? FileManager.default.removeItem(at: .temporaryDirectory.appending(path: name)) }
+        for name in ["LineCut video.mp4", "CapAI cut.mp4", "Keel cut.mp4"] { try? FileManager.default.removeItem(at: .temporaryDirectory.appending(path: name)) }
     }
 }

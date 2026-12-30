@@ -142,6 +142,13 @@ public enum StudioAction: String, CaseIterable, Sendable {
     /// Keeps what the request really mentions, one edit per group, presets first so the finer edits land on top.
     static func settle(_ picked: [StudioAction], for prompt: String) -> [StudioAction] {
         let said = prompt.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != ":" }
+        func says(_ starts: [String]) -> Bool { said.contains { word in starts.contains { word.hasPrefix($0) } } }
+        let picked = picked.map { action -> StudioAction in
+            // The model mixes up which way the pauses go.
+            if action == .loose, says(["short", "tight", "less", "fewer", "remov", "cut", "trim", "fast", "quick"]) { return .tight }
+            if action == .tight, says(["long", "more", "loose", "slow", "relax"]), !says(["short", "tight"]) { return .loose }
+            return action
+        }
         var groups = Set<Int>()
         let fit = picked.filter { action in
             guard action.cues.contains(where: { cue in said.contains { $0.hasPrefix(cue) } }) else { return false }
@@ -174,7 +181,7 @@ public enum StudioAction: String, CaseIterable, Sendable {
         \(menu)
         """)
         let prompt = String(prompt.prefix(500))
-        let response = try await session.respond(to: prompt, generating: Proposal.self, options: GenerationOptions(samplingMode: .greedy))
+        let response = try await session.respond(to: prompt, generating: Proposal.self, options: Assistant.options)
         return settle(response.content.indices.compactMap { allCases.indices.contains($0) ? allCases[$0] : nil }, for: prompt)
     }
 }
@@ -224,11 +231,13 @@ extension Project {
 
     /// Compare recorded clips against the brief, preferring fewer disfluencies on ties.
     public func rankedTakes() -> [Int] {
-        let required = BriefLine.split(brief)
+        let required = BriefLine.split(brief).map(Claim.init)
         let scores = clips.enumerated().map { index, clip -> (Int, Int, Int) in
             let words = take.words.filter { $0.start >= clip.start && $0.start < clip.end }
             let text = words.filter { $0.kind == .word }.map(\.text).joined(separator: " ")
-            let hits = required.filter { BriefLine.matches($0, text) }.count
+            // A line said right is worth two that only come close.
+            let said = BriefLine.sentences(text).map(Claim.init)
+            let hits = required.reduce(0) { sum, line in sum + (said.map { BriefLine.compare(line, $0).state.rawValue }.max() ?? 0) }
             return (index, hits, words.filter { $0.auto == .filler || $0.auto == .retake }.count)
         }
         return scores.sorted { a, b in

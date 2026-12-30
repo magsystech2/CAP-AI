@@ -85,6 +85,7 @@ public struct CutVideo: @unchecked Sendable {
             withExtendedLifetime(asset) {}
         }
         let windows = finish.duckMusic == true || finish.quietPauses == true ? project.speechWindows(plan, voices: spoken) : []
+        let aims = project.aims(plan.pieces)
         var cursor = CMTime.zero, played = 0.0
         var instructions: [FrameInstruction] = []
         var zoomed = false, lastLength = 0.0
@@ -117,11 +118,11 @@ public struct CutVideo: @unchecked Sendable {
                 let at = cursor + time((audible.start - range.start).seconds / plan.speed)
                 try source.audioOut.insertTimeRange(audible, of: original, at: at)
                 if target != range.duration {
-                    source.audioOut.scaleTimeRange(CMTimeRange(start: at, duration: audible.duration), toDuration: time(audible.duration.seconds / plan.speed))
+                    source.audioOut.scaleTimeRange(CMTimeRange(start: at, duration: audible.duration), toDuration: min(time(audible.duration.seconds / plan.speed), end - at))
                 }
             }
             if target != range.duration, filled > .zero {
-                source.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: filled), toDuration: filled == range.duration ? target : time(filled.seconds / plan.speed))
+                source.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: filled), toDuration: filled == range.duration ? target : min(time(filled.seconds / plan.speed), target))
             }
 
             // Two short dips at a join hide clicks without changing any length.
@@ -146,7 +147,7 @@ public struct CutVideo: @unchecked Sendable {
             if index > 0, lastLength >= 1 { zoomed.toggle() }
             lastLength = piece.span.length
             let near = zoomed, began = cursor.seconds, shot = end.seconds - cursor.seconds
-            let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: CGPoint(x: clip.focusX, y: clip.focusY), finish: finish)
+            let placed = Placing(turn: source.turn, size: size, zoom: 1, focus: aims[index], finish: finish)
             let interval = CMTimeRange(start: cursor, end: end)
             let visibleLayers = layers.filter { !interval.intersection($0.range).isEmpty }
             // While one shot gives way to the next, the first holds its last frame on its own track.
@@ -159,9 +160,16 @@ public struct CutVideo: @unchecked Sendable {
                 old.videoOut.scaleTimeRange(CMTimeRange(start: cursor, duration: one), toDuration: time(Stage.entry(dressing, length: shot) + 0.05))
                 held = (old.videoOut.trackID, last.shot)
             }
-            let scene = Stage.Shot(dressing: dressing, placed: placed, index: index, length: shot)
-            before = (scene, piece.clip, visible)
             let behind = finish.portraitBlur == true || finish.replaceBackground == true
+            // A photo that moves in 3D is pulled apart before the first frame is needed.
+            var parts: PhotoLayers?
+            if stage != nil, dressing.move == .photo3D {
+                parts = try await PhotoLayers.of(source.asset, source.picture, placed: placed, hidden: behind ? finish.replaceBackground == true ? 2 : 1 : 0) {
+                    behind ? portraitBackground($0, replace: finish.replaceBackground == true) : $0
+                }
+            }
+            let scene = Stage.Shot(dressing: dressing, placed: placed, index: index, length: shot, layers: parts)
+            before = (scene, piece.clip, visible)
             instructions.append(FrameInstruction(track: source.videoOut.trackID, layers: visibleLayers.map { $0.id } + (held.map { [$0.track] } ?? []), range: interval) { [held] frame, extras, now in
                 let zoom = finish.scale(near: near, wasNear: wasNear, at: now - began, length: shot)
                 var image: CIImage
@@ -183,6 +191,7 @@ public struct CutVideo: @unchecked Sendable {
                         .transformed(by: CGAffineTransform(translationX: layer.origin.x, y: layer.origin.y))
                     image = inset.composited(over: image)
                 }
+                image = FilmFinish.draw(image, grain: finish.grain == true, light: finish.light == true, at: now, size: size)
                 return painter.paint(image, at: now, size: size).cropped(to: CGRect(origin: .zero, size: size))
             })
             cursor = end
@@ -239,6 +248,8 @@ public struct CutVideo: @unchecked Sendable {
             }
             volumes.append(volume)
         }
+        // Anything a rounding hair past the last picture has nothing to show, and then the system refuses to save the whole video.
+        if composition.duration > cursor { composition.removeTimeRange(CMTimeRange(start: cursor, end: composition.duration)) }
         let mix = AVMutableAudioMix()
         mix.inputParameters = volumes
 
@@ -261,7 +272,7 @@ public struct CutVideo: @unchecked Sendable {
         return filled.dropFirst().reduce(first) { $0.union($1) }
     }
 
-    public func item() -> AVPlayerItem {
+    @MainActor public func item() -> AVPlayerItem {
         let item = AVPlayerItem(asset: asset)
         item.audioMix = mix
         item.videoComposition = video
@@ -291,8 +302,9 @@ public struct CutVideo: @unchecked Sendable {
         }
         try Task.checkCancellation()
         try? FileManager.default.removeItem(at: url)
+        let states = session.states(updateInterval: 0.2)
         let watch = Task {
-            for await state in session.states(updateInterval: 0.2) {
+            for await state in states {
                 if case .exporting(let progress) = state { onProgress(progress.fractionCompleted) }
             }
         }
@@ -304,7 +316,11 @@ public struct CutVideo: @unchecked Sendable {
             try await Media.verifyMovie(url, expected: expected)
         }
         catch is CancellationError { throw CancellationError() }
-        catch { throw Task.isCancelled ? CancellationError() : MediaError.exportFailed(error.localizedDescription) }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            // The room can run out on the way, long after the check above.
+            throw MediaError.exportFailed(error.isOutOfSpace ? "There isn't enough free space. Make some room and try again." : error.localizedDescription)
+        }
     }
 }
 
@@ -330,9 +346,25 @@ struct Placing: Sendable {
         return image
     }
 
-    private func colored(_ image: CIImage) -> CIImage {
-        guard finish.brightness != 0 || finish.contrast != 1 || finish.saturation != 1 else { return image }
-        return image.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: finish.brightness, kCIInputContrastKey: finish.contrast, kCIInputSaturationKey: finish.saturation])
+    func colored(_ image: CIImage) -> CIImage {
+        guard !finish.hasPlainColor else { return image }
+        func bent(_ image: CIImage, _ curve: [Double], red: Double = 1, blue: Double = 1) -> CIImage {
+            func vector(_ gain: Double) -> CIVector { CIVector(x: curve[0] * gain, y: curve[1] * gain, z: curve[2] * gain, w: curve[3] * gain) }
+            return image.applyingFilter("CIColorPolynomial", parameters: ["inputRedCoefficients": vector(red), "inputGreenCoefficients": vector(1), "inputBlueCoefficients": vector(blue), "inputAlphaCoefficients": CIVector(x: 0, y: 1, z: 0, w: 0)])
+        }
+        func held(_ dial: Double) -> Double { min(1, max(-1, dial)) }
+        var image = image
+        // More light lifts the middle and leaves black black, as a longer exposure would. The same amount added everywhere is a gray haze.
+        let light = held(finish.brightness / 0.2), warm = held(finish.warmth), punch = held((finish.contrast - 1) / 0.25)
+        if light != 0 || warm != 0 {
+            image = bent(image, light >= 0 ? [0, 1 + 2 * light, -3 * light, light] : [0, pow(2, 1.6 * light), 0, 0], red: pow(2, 0.4 * warm), blue: pow(2, -0.6 * warm))
+        }
+        if punch != 0 {
+            // The curve turns back down past white, so nothing may be brighter than that.
+            let eye = image.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorClamp")
+            image = bent(eye, [0, 1 - punch, 3 * punch, -2 * punch]).applyingFilter("CISRGBToneCurveToLinear")
+        }
+        return finish.saturation == 1 ? image : image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: finish.saturation])
     }
 
     func place(_ raw: CIImage) -> CIImage {

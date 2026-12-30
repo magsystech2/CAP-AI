@@ -10,7 +10,7 @@ for config in Debug Release; do
     xcodebuild -quiet -project Keel.xcodeproj -scheme Keel -configuration "$config" \
         -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$derived" \
         CODE_SIGNING_ALLOWED=NO SWIFT_STRICT_CONCURRENCY=complete build
-    app="$derived/Build/Products/$config-maccatalyst/CapAI.app/Contents"
+    app="$derived/Build/Products/$config-maccatalyst/LineCut.app/Contents"
     plist="$app/Info.plist"
     plutil -lint "$plist"
     for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryAddUsageDescription CFBundleShortVersionString; do

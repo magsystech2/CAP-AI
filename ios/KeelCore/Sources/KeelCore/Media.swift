@@ -2,14 +2,15 @@
 import Speech
 
 public enum MediaError: LocalizedError {
-    case noVideo, noSound, tooLong, tooLongTogether, unreadable, exportFailed(String)
+    case noVideo, noSound, tooShort, tooLong, tooLongTogether, unreadable, exportFailed(String)
     public var errorDescription: String? {
         switch self {
         case .noVideo: "This file has no video in it. Choose a video instead."
         case .noSound: "This video has no sound, so there is nothing to cut."
+        case .tooShort: "This video is only a single moment, too short to cut. Choose a longer one."
         case .tooLongTogether: "A project can hold up to 60 minutes. Trim a clip in Photos, or start another project."
-        case .tooLong: "CapAI cuts videos up to 60 minutes. Trim this one in Photos and try again."
-        case .unreadable: "CapAI couldn't read this video. Try saving it to Photos again first."
+        case .tooLong: "LineCut cuts videos up to 60 minutes. Trim this one in Photos and try again."
+        case .unreadable: "LineCut couldn't read this video. Try saving it to Photos again first."
         case .exportFailed(let why): "The video couldn't be saved. \(why)"
         }
     }
@@ -31,6 +32,7 @@ public enum Media {
         let (size, turn, fps, range, shortest) = try await video.load(.naturalSize, .preferredTransform, .nominalFrameRate, .timeRange, .minFrameDuration)
         let duration = min(try await asset.load(.duration).seconds, range.end.seconds)
         guard duration.isFinite, duration > 0 else { throw MediaError.unreadable }
+        guard duration >= 0.1 else { throw MediaError.tooShort }
         guard duration <= limit else { throw MediaError.tooLong }
         let shown = CGRect(origin: .zero, size: size).applying(turn)
         return SourceInfo(duration: duration, width: abs(shown.width), height: abs(shown.height),
@@ -83,7 +85,7 @@ public enum Media {
 
 public struct Heard: Sendable {
     public var words: [RawWord]
-    /// The older model leaves "um" and "uh" out of its text, so CapAI can't mark them.
+    /// The older model leaves "um" and "uh" out of its text, so LineCut can't mark them.
     public var hearsFillers: Bool
 }
 
@@ -92,14 +94,31 @@ public enum Transcriber {
     public static func words(_ pcm: [Float], language: String = "en-US", onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Heard? {
         let requested = Locale(identifier: language)
         if SpeechTranscriber.isAvailable, let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) {
-            let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
-            return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: true)
+            let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.alternativeTranscriptions], attributeOptions: [.audioTimeRange])
+            return Heard(words: try await run(module, module.results, pcm, onDownload) { fuller($0.text, $0.alternatives) }, hearsFillers: true)
         }
         if let locale = await DictationTranscriber.supportedLocale(equivalentTo: requested) {
             let module = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [.audioTimeRange])
             return Heard(words: try await run(module, module.results, pcm, onDownload) { $0.text }, hearsFillers: false)
         }
         return nil
+    }
+
+    /// The model's first guess often skips a soft "uh" that its other guesses have. One of those is used
+    /// only when every other word is the same.
+    static func fuller(_ best: AttributedString, _ others: [AttributedString]) -> AttributedString {
+        func split(_ text: AttributedString) -> (words: [String], fillers: Int) {
+            let all = String(text.characters).split(whereSeparator: \.isWhitespace).map { WordTimes.plain(String($0)) }.filter { !$0.isEmpty }
+            let words = all.filter { !WordTimes.fillers.contains($0) }
+            return (words, all.count - words.count)
+        }
+        let first = split(best)
+        var pick = best, most = first.fillers
+        for other in others where other.runs.allSatisfy({ $0.audioTimeRange != nil || other[$0.range].characters.allSatisfy(\.isWhitespace) }) {
+            let next = split(other)
+            if next.fillers > most, !next.words.isEmpty, next.words == first.words { (pick, most) = (other, next.fillers) }
+        }
+        return pick
     }
 
     private static func run<Results: AsyncSequence & Sendable>(
@@ -189,9 +208,27 @@ extension Media {
     /// Long takes are read in parts of about five minutes, so an hour never sits in memory.
     static let part = 300.0
 
-    public static func read(_ asset: AVURLAsset, duration: Double, language: String = "en-US",
+    /// Reads `duration` seconds from `start` on. The times in the answer count from there.
+    public static func read(_ asset: AVURLAsset, from start: Double = 0, duration: Double, language: String = "en-US",
                             onPart: @Sendable (Int, Int) async -> Void = { _, _ in },
                             onDownload: @Sendable @escaping (Double) -> Void = { _ in }) async throws -> Reading {
+        try await read(asset, from: start, duration: duration, language: language, part: part, onPart: onPart) {
+            try await Transcriber.words($0, language: language, onDownload: onDownload)
+        }
+    }
+
+    /// Hears one part twice before giving up on it, because a hiccup shouldn't cost five minutes of words.
+    /// Nothing heard without a failure means that this device can't read speech at all.
+    private static func hear(_ samples: [Float], with ears: @Sendable ([Float]) async throws -> Heard?) async throws -> (heard: Heard?, failed: Bool) {
+        for _ in 0..<2 {
+            do { return (try await ears(samples), false) } catch { try Task.checkCancellation() }
+        }
+        return (nil, true)
+    }
+
+    static func read(_ asset: AVURLAsset, from start: Double = 0, duration: Double, language: String, part: Double,
+                     onPart: @Sendable (Int, Int) async -> Void = { _, _ in },
+                     ears: @Sendable ([Float]) async throws -> Heard?) async throws -> Reading {
         guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
             return Reading(take: .silent(duration), recognized: false, hearsFillers: false)
         }
@@ -202,17 +239,24 @@ extension Media {
             let left = duration - at, last = left <= part * 1.1
             number += 1
             await onPart(number, last ? number : number - 1 + Int((left / (part * 0.95)).rounded(.up)))
-            var samples = try await pcm(asset, duration: last ? left : part, offset: at)
+            var samples = try await pcm(asset, duration: last ? left : part, offset: start + at)
             if !last { samples.removeLast(samples.count - quietest(samples)) }
-            let heard = try? await Transcriber.words(samples, language: language, onDownload: onDownload)
+            let (heard, failed) = try await hear(samples, with: ears)
             try Task.checkCancellation()
-            var next = WordTimes.take(raw: heard?.words ?? [], pcm: samples, rate: rate)
+            let raw = heard?.words ?? []
+            let copy = await SpokenCopy.make(raw.map(\.text), language: language)
+            try Task.checkCancellation()
+            var next = WordTimes.take(raw: raw, pcm: samples, rate: rate, copy: copy)
             if last { next.duration = left }
+            // A silent part has no words to miss.
+            if failed, next.words.contains(where: { $0.kind == .sound }) { next.unread = [Span(0, next.duration)] }
             take.join(next)
             if let heard { recognized = true; fillers = fillers && heard.hearsFillers }
             at += next.duration
         }
         take.duration = duration
+        // Without any words at all there is nothing to fill in. The whole video can be read again.
+        take.unread = recognized ? Span.joined(take.unread ?? []) : nil
         if take.words.allSatisfy({ $0.kind == .pause }) { take = .silent(duration) }
         // The filler list and the retake rules are English. "Er" is a real word in German.
         if english { take.words = WordTimes.markRetakes(take.words) }

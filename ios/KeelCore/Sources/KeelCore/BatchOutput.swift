@@ -23,6 +23,7 @@ public struct BatchOutput: Sendable {
     public func render(folder: URL, painter: CaptionPainter, shortSide: Double,
                        progress: @escaping @Sendable (Double) -> Void) async throws -> [URL] {
         try Task.checkCancellation()
+        guard !project.needsReview else { throw MediaError.exportFailed("Review its cuts first.") }
         guard !ranges.isEmpty else { throw MediaError.exportFailed("Choose fewer or longer parts.") }
         let video = try await CutVideo.build(project, plan: project.plan, folder: folder,
             painter: painter, finish: project.finish, sounds: project.sounds, shortSide: shortSide)

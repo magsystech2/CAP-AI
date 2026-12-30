@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import KeelCore
 import SwiftUI
 
 /// What the chosen camera can do, for the buttons on screen.
@@ -159,6 +160,8 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
     let session = AVCaptureSession()
     private let output = AVCaptureMovieFileOutput()
     private var picture: AVCaptureDeviceInput?
+    /// How far the camera's pictures are turned to stand upright.
+    private var turn: CGFloat = 90
     private var finished: (@Sendable (URL?) -> Void)?
     /// Asked to stop before the film had started rolling.
     private var stopsEarly = false
@@ -208,7 +211,8 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
         #else
         guard let device = kinds.lazy.compactMap({ kind in found.first { $0.deviceType == kind } }).first else { throw Trouble.missing }
         #endif
-        if picture?.device != device {
+        let isNew = picture?.device != device
+        if isNew {
             let input = try AVCaptureDeviceInput(device: device)
             let old = picture
             if let old { session.removeInput(old) }
@@ -231,7 +235,10 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
         lens = { var now = steps(device, front: front); (now.has4K, now.has60) = (lens.has4K, lens.has60); return now }()
         zoomToOne(device)
         if let link = output.connection(with: .video) {
-            if !onMac, link.isVideoRotationAngleSupported(90) { link.videoRotationAngle = 90 }
+            if !onMac {
+                if isNew { turn = link.uprightAngle(for: device) }
+                if link.isVideoRotationAngleSupported(turn) { link.videoRotationAngle = turn }
+            }
             if link.isVideoStabilizationSupported { link.preferredVideoStabilizationMode = quality.steady ? .auto : .off }
         }
         return lens
@@ -257,7 +264,7 @@ final class Camera: CameraBase, AVCaptureFileOutputRecordingDelegate, @unchecked
             stopsEarly = false
             output.maxRecordedDuration = CMTime(seconds: seconds, preferredTimescale: 600)
             output.minFreeDiskSpaceLimit = 500 * 1024 * 1024 // stop while the film can still be saved
-            output.startRecording(to: .temporaryDirectory.appending(path: "\(UUID().uuidString).mov"), recordingDelegate: self)
+            output.startRecording(to: Leftovers.newFilm(), recordingDelegate: self)
         }
     }
 
@@ -349,4 +356,18 @@ struct CameraPreview: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: Host, context: Context) { view.owner = self; view.setNeedsLayout() }
+}
+
+extension AVCaptureConnection {
+    /// How far this camera's pictures have to be turned to stand upright in an iPhone held upright. Not 90 degrees for
+    /// every camera: the selfie camera of the iPhone 17 and later sits differently. Ask before the connection has been turned.
+    func uprightAngle(for camera: AVCaptureDevice) -> CGFloat {
+        #if !targetEnvironment(macCatalyst)
+        if #available(iOS 27.0, *) {
+            return AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: nil).videoRotationAngleRelative(toDeviceOrientation: .portrait)
+        }
+        #endif
+        // Untouched, a camera delivers its picture a quarter turn short of upright.
+        return (videoRotationAngle + 90).truncatingRemainder(dividingBy: 360)
+    }
 }
